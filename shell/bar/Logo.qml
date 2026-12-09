@@ -1,103 +1,46 @@
 import QtQuick
 import qs.services
-import qs.ink
+import qs.ui
 
-// The masthead: the skull tile, turned -3deg as the site's logo, and the
-// wordmark beside it. Hover turns the tile the other way (+3deg); a click
-// opens the menu. A new theme spins the tile once, as if freshly pressed.
+// The site's logo: a red tile with the skull, tilted -3°, straightening the
+// other way on hover; then the masthead. A click opens the launcher.
 Item {
     id: root
 
-    readonly property string word: Settings.masthead.trim().substring(0, 16)
-    readonly property int tile: 26
-    readonly property bool hovered: mouse.containsMouse
+    implicitWidth: row.implicitWidth
+    implicitHeight: row.implicitHeight
 
-    implicitWidth: tile + 2 + (word !== "" ? mark.implicitWidth + 10 : 0)
-    implicitHeight: tile + 2
+    Row {
+        id: row
+        spacing: 11
 
-    Item {
-        id: tileBox
-        width: root.tile + 2
-        height: root.tile + 2
-        rotation: root.hovered ? 3 : -3
-
-        Behavior on rotation {
-            NumberAnimation { duration: Motion.fast; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.out }
+        Tile {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            height: 30
+            icon: "skull"
+            iconSize: 17
+            fill: Theme.red
+            ink: Theme.onRed
+            tilt: area.containsMouse ? 3 : -3
         }
 
-        readonly property real lift: mouse.pressed ? 1.5 : root.hovered ? -1 : 0
-
-        Rectangle {
-            x: 2
-            y: 2
-            width: root.tile
-            height: root.tile
-            radius: 4
-            color: Theme.shadow
-        }
-
-        Rectangle {
-            id: face
-            x: tileBox.lift
-            y: tileBox.lift
-            width: root.tile
-            height: root.tile
-            radius: 4
-            color: Theme.alert
-            border.width: 2
-            border.color: Theme.line
-
-            Behavior on x { NumberAnimation { duration: Motion.fast; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: Motion.fast; easing.type: Easing.OutCubic } }
-
-            Icon {
-                anchors.centerIn: parent
-                name: "skull"
-                size: 16
-                color: Theme.onAlert
-            }
-        }
-
-        RotationAnimation on rotation {
-            id: spin
-            running: false
-            from: -363
-            to: -3
-            duration: Motion.enabled ? 900 : 0
-            easing.type: Easing.OutBack
-            easing.overshoot: 1.2
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: Settings.masthead
+            color: Theme.fg
+            font.family: Theme.display
+            font.pixelSize: 19
+            font.weight: Font.Bold
+            font.letterSpacing: -0.4
         }
     }
-
-    Text {
-        id: mark
-        visible: root.word !== ""
-        x: root.tile + 11
-        anchors.verticalCenter: tileBox.verticalCenter
-        text: root.word
-        color: Theme.fg
-        font.family: Theme.display
-        font.pixelSize: 17
-        font.weight: Font.Bold
-        font.letterSpacing: -0.3
-    }
-
-    Splat { id: splat; x: tileBox.width / 2; y: tileBox.height / 2; color: Theme.hilite }
 
     MouseArea {
-        id: mouse
+        id: area
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: m => {
-            splat.burst()
-            Riso.toggle(m.button === Qt.RightButton ? "power" : "menu", "")
-        }
-    }
-
-    Connections {
-        target: Theme
-        function onSerialChanged() { if (Motion.enabled) spin.restart() }
+        onClicked: Ui.toggle("launcher")
     }
 }

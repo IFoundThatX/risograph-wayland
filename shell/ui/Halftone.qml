@@ -1,0 +1,34 @@
+import QtQuick
+import qs.services
+
+// .halftone: a grid of dots, the risograph screen. Painted once per size
+// or colour change (the software renderer keeps the image).
+Canvas {
+    id: root
+
+    property color dot: Theme.fg
+    property real spacing: 10
+    property real dotRadius: 1.4
+
+    renderStrategy: Canvas.Immediate
+    onDotChanged: requestPaint()
+    onSpacingChanged: requestPaint()
+    onDotRadiusChanged: requestPaint()
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+
+    onPaint: {
+        const c = getContext("2d");
+        c.reset();
+        c.fillStyle = root.dot;
+        const s = root.spacing, r = root.dotRadius;
+        c.beginPath();
+        for (let y = s / 2; y < height; y += s) {
+            for (let x = s / 2; x < width; x += s) {
+                c.moveTo(x + r, y);
+                c.arc(x, y, r, 0, 2 * Math.PI);
+            }
+        }
+        c.fill();
+    }
+}

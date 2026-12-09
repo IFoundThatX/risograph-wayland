@@ -1,0 +1,30 @@
+# Risograph · Light — the site's `:root` tokens (styles/globals.css), as hex.
+# Read by the shell and by `riso theme`; KEY=#RRGGBB, nothing else.
+NAME=Light
+VARIANT=light
+WALLPAPER=newsprint
+
+# surfaces
+BG=#F7F4ED
+CARD=#FCFBF8
+MUTED=#E9E5DD
+ACCENT=#EDE9DE
+FG=#221C16
+MUTED_FG=#696059
+# borders and hard shadows (--line), never the text colour
+LINE=#241E19
+# fills that stay constant across themes (--ink / --paper)
+INK=#1B1713
+PAPER=#F7F4ED
+# the three plates (red at 46% lightness so cream on red passes AA),
+# plus violet (insane, important) and green (tips)
+RED=#D12F1A
+CYAN=#20A0B6
+YELLOW=#F6C228
+VIOLET=#8D52E0
+GREEN=#2EB860
+# text on the red plate (--primary-foreground)
+ON_RED=#FCFBF8
+# terminal title bar and body (the site's code blocks: term, zinc-950)
+TERM=#101014
+CODE=#09090B

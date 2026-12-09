@@ -1,0 +1,17 @@
+# Risograph: sway for CTF work and videos.
+#
+# This file only stitches the parts together; the installer keeps it up to
+# date. Put your own settings in ~/.config/sway/config.d/*.conf: they are
+# read last, so they win. `riso help` lists the desktop's commands and
+# SUPER / shows every key binding.
+
+# Debian and Kali hand the session to systemd and D-Bus from here.
+include /etc/sway/config.d/*
+
+include ~/.local/share/risograph/sway/base.conf
+include ~/.local/share/risograph/sway/keys.conf
+
+# Written by `riso theme` and `riso display`: colours and screen modes.
+include ~/.config/sway/risograph/*.conf
+
+include ~/.config/sway/config.d/*.conf

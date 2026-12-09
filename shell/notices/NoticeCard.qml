@@ -1,262 +1,220 @@
 import QtQuick
 import Quickshell
+import Quickshell.Services.Notifications
 import qs.services
-import qs.ink
-import "markup.js" as Markup
+import qs.ui
 
-// One notice, printed as the site's caption box: a raised card with a 6px
-// strip down its left edge in the notice's ink (cyan, as the site's toast;
-// red when critical; the rule's grey when low).
-//
-// Hover lifts it (and stops its clock); a click runs its default action, or
-// closes it; right-click closes it. Critical notices come with a starburst.
-Item {
+// A notification as the site's alert box: a coloured title strip with the
+// halftone screen (cyan, red when critical, muted when low), the summary in
+// the display face, the body, the actions as small buttons. It pops in,
+// waits while the pointer is on it, and leaves on time.
+Raised {
     id: root
 
-    required property var notice
-    property bool hovered: mouse.containsMouse || closeMouse.containsMouse
-    property double now: Date.now()
-    property bool roomy: true           // there is room outside the card (composited)
-
-    readonly property bool critical: notice.urgency === 2
-    readonly property color strip: critical ? Theme.alert : notice.urgency === 0 ? Theme.line : Theme.accent
+    required property var modelData
+    readonly property var n: modelData
+    readonly property bool critical: n.urgency === NotificationUrgency.Critical
+    readonly property bool low: n.urgency === NotificationUrgency.Low
+    readonly property color strip: critical ? Theme.red : (low ? Theme.muted : Theme.cyan)
+    readonly property color stripInk: critical ? Theme.onRed : (low ? Theme.fg : Theme.stampInk)
+    readonly property string when: Qt.formatTime(new Date(), "HH:mm")
     readonly property string picture: {
-        if (notice.image) return notice.image
-        const icon = notice.appIcon
-        if (!icon) return ""
-        if (icon.startsWith("/")) return "file://" + icon
-        if (icon.startsWith("file://") || icon.startsWith("image://")) return icon
-        return Quickshell.iconPath(icon, true)
+        if (n.image) return n.image;
+        const icon = n.appIcon || "";
+        if (icon.startsWith("/")) return "file://" + icon;
+        if (icon.startsWith("file://")) return icon;
+        return icon ? Quickshell.iconPath(icon, true) : "";
+    }
+    readonly property var defaultAction: n.actions.find(a => a.identifier === "default") || null
+    readonly property var buttons: n.actions.filter(a => a.identifier !== "default" && a.text)
+
+    width: 380
+    height: body.y + body.height + 16
+    elev: Theme.elevMedium
+
+    // Pop in: the site's pop-in keyframes.
+    opacity: 0
+    transform: Translate { id: slide; y: 10 }
+    Component.onCompleted: enter.start()
+
+    ParallelAnimation {
+        id: enter
+        NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.pop / 2 }
+        NumberAnimation { target: slide; property: "y"; to: 0; duration: Theme.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.popCurve }
+        NumberAnimation { target: root; property: "rotation"; from: Theme.motion ? -1 : 0; to: 0; duration: Theme.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.popCurve }
     }
 
-    implicitWidth: 360
-    implicitHeight: body.implicitHeight + card.rule * 2 + card.elev
+    Timer {
+        interval: Notifs.lifetime(root.n)
+        running: interval > 0 && !hover.hovered
+        onTriggered: root.n.expire()
+    }
 
-    Card {
-        id: card
-        anchors.fill: parent
-        elev: 4
-        // hover physics, as the site's raised elements: the face rises half
-        // its elevation off the shadow, which reads deeper
-        lift: root.hovered ? -2 : 0
-        strip: root.strip
-        fill: Theme.surface
-        Behavior on lift { NumberAnimation { duration: Motion.fast; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.out } }
+    HoverHandler { id: hover }
 
-        Item {
-            id: body
+    // ── The strip ─────────────────────────────────────────────────────────
+    Rectangle {
+        id: head
+        x: Theme.border
+        y: Theme.border
+        width: parent.width - 2 * Theme.border
+        height: 34
+        color: root.strip
+        topLeftRadius: Theme.radius - Theme.border
+        topRightRadius: Theme.radius - Theme.border
+        clip: true
+
+        Halftone {
             anchors.fill: parent
-            implicitHeight: Math.max(column.implicitHeight, pic.visible ? pic.height : 0) + 24
-
-            Rectangle {
-                id: pic
-                visible: root.picture !== "" && img.status !== Image.Error
-                x: 12
-                y: 12
-                width: 44
-                height: 44
-                radius: 4
-                color: Theme.surfaceAlt
-                border.width: 2
-                border.color: Theme.line
-                clip: true
-
-                Image {
-                    id: img
-                    anchors.fill: parent
-                    anchors.margins: 2
-                    source: root.picture
-                    sourceSize.width: 88
-                    sourceSize.height: 88
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
-                }
+            dot: Qt.rgba(Theme.line.r, Theme.line.g, Theme.line.b, 0.22)
+            spacing: 9
+            dotRadius: 1.3
+        }
+        Icon {
+            id: glyph
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.critical ? "triangle-alert" : "bell"
+            size: 15
+            color: root.stripInk
+        }
+        Text {
+            anchors.left: glyph.right
+            anchors.leftMargin: 9
+            anchors.right: time.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.n.appName || "Notice"
+            elide: Text.ElideRight
+            color: root.stripInk
+            font.family: Theme.mono
+            font.pixelSize: 12
+            font.weight: Font.Bold
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 12 * 0.1
+        }
+        Text {
+            id: time
+            anchors.right: close.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.when
+            color: root.stripInk
+            opacity: 0.75
+            font.family: Theme.mono
+            font.pixelSize: 11
+            font.weight: Font.Bold
+        }
+        MouseArea {
+            id: close
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            width: 24
+            height: 24
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.n.dismiss()
+            Icon {
+                anchors.centerIn: parent
+                name: "x"
+                size: 15
+                color: root.stripInk
+                opacity: close.containsMouse ? 1 : 0.7
             }
+        }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Theme.border
+            color: Theme.line
+        }
+    }
 
-            Column {
-                id: column
-                x: pic.visible ? pic.x + pic.width + 12 : 12
-                y: 10
-                width: parent.width - x - 12
-                spacing: 4
+    // ── The message ───────────────────────────────────────────────────────
+    Item {
+        id: body
+        x: 16
+        y: head.y + head.height + 14
+        width: parent.width - 32
+        height: Math.max(words.height, pic.visible ? pic.height : 0) + (actions.visible ? actions.height + 12 : 0)
 
-                // the slug: who sent it, and when
-                Row {
-                    width: parent.width
-                    spacing: 6
-
-                    Rectangle {
-                        width: appText.implicitWidth + 10
-                        height: 16
-                        radius: 3
-                        color: root.critical ? Theme.alert : "transparent"
-                        border.width: 1.5
-                        border.color: root.critical ? Theme.line : Theme.fgDim
-                        anchors.verticalCenter: parent.verticalCenter
-
-                        Text {
-                            id: appText
-                            anchors.centerIn: parent
-                            text: (root.notice.app || "notice").toUpperCase().substring(0, 24)
-                            color: root.critical ? Theme.onAlert : Theme.fgDim
-                            font.family: Theme.mono
-                            font.pixelSize: 9
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.8
-                        }
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: Markup.ago(root.notice.time, root.now)
-                        color: Theme.fgDim
-                        font.family: Theme.mono
-                        font.pixelSize: 9
-                        font.weight: Font.Bold
-                        font.letterSpacing: 0.8
-                    }
-                }
-
-                Text {
-                    width: parent.width - 18
-                    visible: text !== ""
-                    text: root.notice.summary
-                    color: Theme.fg
-                    font.family: Theme.display
-                    font.pixelSize: 15
-                    font.weight: Font.Bold
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
-
-                Text {
-                    width: parent.width
-                    visible: text !== ""
-                    text: Markup.clean(root.notice.body)
-                    color: Theme.fgDim
-                    font.family: Theme.body
-                    font.pixelSize: 12
-                    lineHeight: 1.15
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 5
-                    elide: Text.ElideRight
-                    textFormat: Text.StyledText
-                }
-
-                // a progress value (the "value" hint): dots, as everywhere
-                Meter {
-                    visible: root.notice.value >= 0
-                    value: root.notice.value / 100
-                    count: 24
-                    dot: 6
-                    inkColor: root.strip
-                }
-
-                Flow {
-                    visible: root.notice.buttons.length > 0
-                    width: parent.width
-                    spacing: 6
-                    topPadding: 4
-
-                    Repeater {
-                        model: root.notice.buttons
-                        delegate: Stamp {
-                            required property var modelData
-                            text: modelData.text.substring(0, 24)
-                            interactive: true
-                            fontSize: 10
-                            faceHeight: 22
-                            fill: Theme.surfaceAlt
-                            onClicked: Notices.invoke(root.notice, modelData.id)
-                        }
-                    }
-                }
-
-                // the fuse: the time left, burning down a dot at a time
-                Item {
-                    visible: root.notice.timeout > 0
-                    width: parent.width
-                    height: 8
-                    Fuse {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        progress: root.notice.timeout > 0 ? root.notice.remaining / root.notice.timeout : 1
-                        color: root.strip
-                        opacity: root.hovered ? 0.4 : 1
-                    }
-                }
-            }
-
-            MouseArea {
-                id: mouse
+        Raised {
+            id: pic
+            visible: root.picture !== "" && img.status !== Image.Error
+            width: 44
+            height: 44
+            elev: Theme.elevSmall
+            radius: Theme.radiusTile
+            fill: Theme.muted
+            clipFace: true
+            Image {
+                id: img
                 anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                cursorShape: root.notice.hasDefault ? Qt.PointingHandCursor : Qt.ArrowCursor
-                z: -1
-                onClicked: m => {
-                    if (m.button === Qt.LeftButton && root.notice.hasDefault) Notices.invoke(root.notice, "default")
-                    else Notices.dismiss(root.notice)
-                }
+                anchors.margins: Theme.border
+                source: root.picture
+                sourceSize: Qt.size(88, 88)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
             }
+        }
 
-            // close
-            Rectangle {
-                x: parent.width - width - 8
-                y: 8
-                width: 20
-                height: 20
-                radius: 3
-                color: closeMouse.containsMouse ? Theme.alert : "transparent"
-                Behavior on color { ColorAnimation { duration: Motion.fast } }
+        Column {
+            id: words
+            x: pic.visible ? pic.width + 14 : 0
+            width: parent.width - x
+            spacing: 4
 
-                Icon {
-                    anchors.centerIn: parent
-                    name: "x"
-                    size: 14
-                    color: closeMouse.containsMouse ? Theme.onAlert : Theme.fgDim
-                }
+            Text {
+                width: parent.width
+                text: root.n.summary
+                color: Theme.fg
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                font.family: Theme.display
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                visible: text !== ""
+                // Plain text: markup in a body is shown, never run.
+                text: root.n.body.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+                textFormat: Text.PlainText
+                color: Theme.mutedFg
+                wrapMode: Text.Wrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
+                lineHeight: 1.15
+                font.family: Theme.sans
+                font.pixelSize: 13
+            }
+        }
 
-                MouseArea {
-                    id: closeMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Notices.dismiss(root.notice)
+        Flow {
+            id: actions
+            visible: root.buttons.length > 0
+            anchors.bottom: parent.bottom
+            width: parent.width
+            spacing: 8
+            Repeater {
+                model: root.buttons
+                Btn {
+                    required property var modelData
+                    small: true
+                    text: modelData.text
+                    onClicked: modelData.invoke()
                 }
             }
         }
     }
 
-    // BAM: a critical notice arrives with a starburst on its corner
-    Starburst {
-        id: burst
-        visible: root.critical && root.roomy
-        x: -12
-        y: -12
-        width: 30
-        height: 30
-        spikes: 10
-        fill: Theme.alert
-        edge: Theme.line
-        rule: 2
-
-        Text {
-            anchors.centerIn: parent
-            text: "!"
-            color: Theme.onAlert
-            font.family: Theme.display
-            font.pixelSize: 15
-            font.weight: Font.Black
-        }
-
-        ParallelAnimation {
-            running: root.critical && Motion.enabled
-            NumberAnimation { target: burst; property: "scale"; from: 0; to: 1; duration: 520; easing.type: Easing.OutBack; easing.overshoot: 3 }
-            NumberAnimation { target: burst; property: "rotation"; from: -40; to: -8; duration: 520; easing.type: Easing.OutCubic }
+    // A click on the message: the app's default action, or away with it.
+    TapHandler {
+        onTapped: {
+            if (root.defaultAction) root.defaultAction.invoke();
+            else root.n.dismiss();
         }
     }
 }

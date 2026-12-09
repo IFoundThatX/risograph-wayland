@@ -1,277 +1,215 @@
-# Risograph Cyber · Wayland edition
+# Risograph
 
-The Quickshell shell of Risograph 3.0 as the whole desktop: on Wayland,
-Quickshell draws everything you see (the desk and its wallpaper, the hard
-shadow under every window, the bar, notices, OSD, keyboard panels and the
-lock screen) and sway only places windows and composites them, on the CPU.
-No X server, picom, i3lock, swaybg, swayidle, waybar, mako or rofi.
+A desktop for hacking on camera: [sway](https://swaywm.org) and a
+[Quickshell](https://quickshell.org) shell, made for a Kali VM that records
+CTF videos, and dressed like the CTF Vault writeups: paper and ink, hard
+offset shadows, rubber stamps, terminal title bars with three dots.
 
-The i3 edition (`../Risograph-Quickshell`) stays the X11 one. Both install
-the same `riso-*` commands, so a VM runs one edition at a time; each
-installer's rollback script brings back what was there before.
+Everything on screen is about the box you are on. Set it once and the bar,
+the desk, the terminals, the prompt, tmux and the screenshot folder all know
+its address, its name and how long you have been at it.
 
-## Can it be only Quickshell?
+## What is on screen
 
-Not quite, on any platform: Quickshell is a toolkit for shells, not a window
-manager. On X11 it cannot manage windows at all (that is i3's job in the i3
-edition). On Wayland it cannot be the compositor, but it can be everything
-else, which is what this edition does. Something still has to tile and
-composite: here that is sway.
+- **The bar.** The masthead (the skull opens the launcher), workspaces, the
+  box in the middle (name, RHOST, difficulty stamp, time on the box, USER and
+  ROOT stamps as they fall), your LHOST (the VPN address first: `tun`, `wg`;
+  a click copies it), REC and Quiet when they are on, the date and the clock.
+- **The desk.** On an empty workspace, the case card: the box's name, its
+  folder, LHOST and the clock, or the masthead and the first keys when no box
+  is set. Tiled windows cast the site's 6px hard shadow, cyan under the
+  focused one.
+- **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), every key
+  (`SUPER /`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
+  them work from the keyboard; `Esc` closes.
+- **Notices.** Notifications with their actions, a quiet mode that holds them
+  while you record, an on-screen display for volume, microphone, theme and
+  copies, and a USER / ROOT OWNED stamp slammed across the screen when a flag
+  falls.
+- **The lock.** A CLASSIFIED card over the wallpaper, password by PAM.
+- **Terminals.** foot in the site's palette. The prompt shows the box and
+  exports `RHOST`, `LHOST`, `TARGET` and `CASE`; tmux gets a status bar to
+  match.
 
-- **sway**, because it renders on the CPU (wlroots' pixman renderer: no GPU
-  and no llvmpipe, which is all a VM without 3D acceleration has), speaks
-  i3's IPC (Quickshell's i3 module drives it unchanged, `nop riso` keys
-  included), reads an i3-style config (the keys are the same), and is
-  packaged by Kali, Debian and Parrot.
-- **Hyprland** is Quickshell's most integrated compositor, but it needs a
-  GPU: in a VM that means 3D acceleration (VMware 3D, virgl), and through
-  llvmpipe it would cost far more than the shell itself.
-- Sway draws no effects. The risograph shadow is printed by the shell instead,
-  on the desk under the windows, in the gaps between tiles.
+## Install
+
+On Kali (or Debian with sway and Quickshell available):
+
+```sh
+git clone <this repository> risograph
+cd risograph
+./install.sh
+```
+
+It asks before anything that needs `sudo`: the packages
+(`sway quickshell foot grim slurp wl-clipboard jq libnotify-bin xwayland
+fontconfig`, and when available `wf-recorder swaylock xdg-desktop-portal-wlr
+tmux`) and a **Risograph** entry on the login screen. Then log out, pick
+Risograph in the session menu and log in. From a text console, `riso start`
+does the same.
+
+| Option | |
+| --- | --- |
+| `--yes` | no questions |
+| `--no-packages` | leave apt alone (install the list yourself) |
+| `--no-session` | no login-screen entry |
+| `--no-prompt` | leave `~/.bashrc` and `~/.zshrc` alone |
+| `--no-tmux` | leave the tmux config alone |
+
+What it writes: the program and its files in `~/.local/share/risograph`,
+`riso` in `~/.local/bin`, the fonts in `~/.local/share/fonts/risograph`,
+`~/.config/sway/config`, `~/.config/foot/foot.ini`, the GTK colour scheme,
+one marked line in `~/.bashrc` / `~/.zshrc` and in your tmux config.
+
+Every file it replaces is copied first, and the installer prints the way
+back: `~/.local/state/risograph/backup-<time>/rollback.sh` puts the copies
+back, takes the marked lines out (edits you made since stay) and removes what
+it added. Running `./install.sh` again upgrades in place and keeps your
+settings.
+
+## A box, start to finish
+
+1. `SUPER T`, type `10.10.11.42 inkblot htb hard`, `Enter`. The address field
+   takes the whole line in any order; the platform and difficulty buttons do
+   the same with the mouse. The clock starts.
+2. `SUPER Enter` opens a terminal in `~/ctf/inkblot`. `$RHOST`, `$LHOST`,
+   `$TARGET` and `$CASE` are set in it, and in every terminal already open at
+   the next prompt.
+3. **Hosts** in the target panel (or `riso target hosts`) adds `inkblot.htb`
+   to `/etc/hosts` inside a marked block, with sudo. Run it again on the next
+   box and the block is replaced, not added to.
+4. `SUPER N` opens `notes.md`, a writeup skeleton with the front matter the
+   writeups site expects in `_writeups/`.
+5. `Print` takes a region into `~/ctf/inkblot/shots/` and the clipboard.
+   `SUPER Shift R` records the screen (wf-recorder, x264) into `~/Videos`;
+   the same key stops it. `SUPER Shift N` holds notifications meanwhile.
+6. **User owned** and **Root owned** in the target panel stamp the screen and
+   keep the time each flag took. Owning one again only replays the stamp.
+
+## Keys
+
+`SUPER /` shows all of them, read from the same file sway reads. The ones
+for the job:
+
+| Keys | |
+| --- | --- |
+| `SUPER Enter` | terminal in the box's folder (`SUPER Shift Enter`: at home) |
+| `SUPER Space` | launcher: apps, actions, and `>` runs a command |
+| `SUPER T` | the target panel |
+| `SUPER C` / `SUPER X` | copy LHOST / RHOST |
+| `SUPER N` | the box's notes |
+| `Print`, `Shift Print`, `Ctrl Print` | screenshot a region, a window, the screen |
+| `SUPER Shift R` | record the screen, again to stop |
+| `SUPER Shift W` | wallpaper, theme, title bars, shadows, motion |
+| `SUPER Shift T` | dark or light |
+| `SUPER Shift N` | quiet: hold notifications |
+| `SUPER Esc` | lock |
+| `SUPER Shift E` | lock, log out, restart, shut down |
+| `SUPER H J K L` | focus (with `Shift`: move); arrows work too |
+| `SUPER 1` … `0` | workspaces (with `Shift`: send the window there) |
+| `SUPER F` | fullscreen |
+| `SUPER B` / `V` / `S` / `W` | split side by side, top and bottom; stacked; tabbed |
+
+Rebind anything in `~/.config/sway/config.d/` (`unbindsym` first, then
+`bindsym`); a line `## Group: What it does` above a binding puts it on the
+sheet.
+
+## riso
+
+The command behind every key, and the one to use in scripts:
+
+```text
+box
+  riso target IP [NAME] [PLATFORM] [LEVEL]    set the box; the rest in any order
+      PLATFORM: htb thm pg ctf     LEVEL: easy medium hard insane
+  riso target                     show it, with LHOST and the clock
+  riso target own user|root       capture a flag (undo clears both)
+  riso target hosts [NAME...]     add it to /etc/hosts (NAME.htb, NAME.thm); remove
+  riso target timer [reset]       time on the box
+  riso target env                 export lines: eval "$(riso target env)"
+  riso target clear
+  riso case                       the box's folder (cd "$(riso case)")
+  riso notes                      open its notes.md (a writeup skeleton)
+
+capture
+  riso shot [region|window|screen|all]   saved to the box's shots/, copied
+  riso rec [start [screen|region]|stop|toggle|status]   wf-recorder, x264
+
+look
+  riso theme [dark|light|toggle]
+  riso wall [NAME|next|prev|list]
+  riso set KEY VALUE | riso get KEY | riso settings
+
+session
+  riso term [--home] [-- CMD]     terminal in the box's folder
+  riso open browser|burp|files    riso copy [lhost|rhost]
+  riso lock | riso dnd [on|off] | riso restart | riso doctor
+  riso vol [up|down|mute|mic] | riso bright [up|down]
+  riso display [list|auto|1920x1080]
+```
+
+## Settings
+
+`riso settings` lists them; `riso set KEY VALUE` changes one and applies it.
+They live in `~/.config/risograph/settings`.
+
+| Key | Default | |
+| --- | --- | --- |
+| `THEME` | `dark` | `dark` or `light` |
+| `WALLPAPER_DARK`, `WALLPAPER_LIGHT` | `press-at-night`, `newsprint` | one per theme, a name from `riso wall list` |
+| `MASTHEAD` | `CTF Vault` | the name on the bar and the desk |
+| `TITLEBARS`, `SHADOWS`, `MOTION`, `DESK_CARD` | `on` | `on`, `off` or `toggle` |
+| `DND` | `off` | quiet mode |
+| `IDLE_LOCK`, `IDLE_MINUTES` | `off`, `10` | lock when idle (a fullscreen video holds it off) |
+| `FONT_SIZE` | `12` | the terminal's, in points |
+| `TERM_THEME` | `dark` | `dark`: terminals stay dark like the site's code panels; `match`: they follow the theme |
+| `RENDERER` | `software` | `gl` for a VM with working 3D (next login) |
+| `CURSOR` | `auto` | `software` if the pointer is invisible or lags (next login) |
+| `CASES`, `SHOTS`, `VIDEOS` | `~/ctf`, `~/Pictures/Screenshots`, `~/Videos` | where boxes, screenshots without a box, and recordings go |
+| `REC_AUDIO` | `off` | record the desktop's sound too |
 
 ## In a VM
 
-Measured in an isolated sway session (pixman renderer) at 1920×1080:
+- **Rendering.** sway draws with pixman and the shell with Qt's software
+  renderer: no 3D acceleration needed, and nothing to break on VirtualBox,
+  VMware or QEMU. With working 3D, `riso set RENDERER gl`.
+- **Screen size.** The virtual screen's own size is used. `riso display
+  1920x1080` sets any other (a virtual GPU takes any mode) and keeps it for
+  the next login; `riso display auto` goes back.
+- **Guest tools.** `spice-vdagent`, `VBoxClient` or `vmware-user` start with
+  the session when installed, for the shared clipboard. Xwayland is on for
+  them, and for the X11 tools a CTF needs.
+- **Keyboard.** The layout comes from `/etc/default/keyboard` (Kali's
+  installer writes it).
 
-| | Wayland edition |
-| --- | --- |
-| shell memory (PSS), fresh | ~63 MB: ~37 MB its own (the wallpaper alone is 8 MB), ~22 MB Qt's libraries (shared with any other Qt program), ~12 MB window buffers it shares with sway |
-| after two rounds of every panel | ~73 MB, then flat (the panel sheet keeps its buffers for the next panel) |
-| shell threads at rest | 7 (two are Qt's Wayland event threads) |
-| shell at idle | no frames between the clock's minute rolls (12 wakeups in 50 s); the roll is ~28 small frames, ~10–30 ms CPU a minute |
-| sway at idle | ~56 wakeups a minute, ~0 ms CPU; ~64 MB RSS, 40 MB of it the clients' shared buffers |
-| opening and closing a panel | shell ~120 ms CPU, sway ~30 ms (before this round: ~350 ms and ~70 ms) |
-| typing in the launcher: open, 7 letters, 3 moves, 7 deletes, close (4.8 s) | shell 0.32–0.40 s CPU, sway 0.06–0.08 s |
+## Make it yours
 
-The i3 edition measured ~42 MB fresh: there the X server holds the wallpaper,
-which on Wayland is the shell's own desk, and its window buffers.
+- **sway:** any `~/.config/sway/config.d/*.conf` is read after Risograph's:
+  keys, outputs, input, rules.
+- **Wallpapers:** a `.jpg` or `.png` in `~/.config/risograph/wallpapers/`
+  shows up in the picker and in `riso wall list`.
+- **Colours:** copy `themes/dark.theme` (or `light.theme`) into
+  `~/.config/risograph/themes/`, change the `#RRGGBB` values, and run
+  `riso theme dark`: sway, foot, GTK and the shell follow.
+- **The prompt:** `RISO_PROMPT=off` before the marked line in your rc file
+  keeps your own; the variables (`RHOST`, …) come with `eval "$(riso target
+  env)"`.
 
-### Why it stays smooth
+## When something is off
 
-In a VM, every pixel that changes costs three times: the shell paints it (on
-the CPU), sway composites it again with every window over it (on the CPU),
-and the virtual GPU ships it to the host's window (SPICE, VNC, VMware's
-display), which is the slowest part. So the shell is built to change as few
-pixels per frame as it can:
+- `riso doctor` checks the tools, fonts, themes, wallpaper, the running
+  shell and PAM.
+- The shell's log is `$XDG_RUNTIME_DIR/risograph/shell.log`; `riso restart`
+  starts it again (the session restarts it by itself if it crashes).
+- If the shell dies while the screen is locked, sway keeps the screen
+  locked; the shell comes back and takes the lock again, or `swaylock` does
+  if the shell keeps failing.
 
-- **Nothing fades the whole screen.** The dimmed sheet behind a panel is laid
-  down in the panel's first frame and lifted after it, instead of fading
-  through a dozen full-screen frames; a new wallpaper is rolled on in bands,
-  top to bottom, each band printed once; the theme's colours ease only on
-  the bar, the panels and the notices, while the full-screen surfaces (the
-  desk's paper, the panel sheet) take the new colour at once.
-- **Shadows are only what shows.** A window's hard shadow is two 4px strips
-  (its right edge and its bottom), not a window-sized block behind it, so a
-  window opening, closing or being resized changes a few thin strips of the
-  desk, not the whole area under it.
-- **Only translation and opacity move.** Qt's software renderer draws text
-  from cached glyphs; a card that turns or scales while it moves has every
-  letter rasterised again in every frame. Panels and notices now drop in and
-  land on their own shadows instead of tilting and scaling; motion is
-  rounded to whole pixels, so text stays crisp. (The fixed tilts, the OSD's
-  -1.4°, cost nothing after the first frame.)
-- **What a card covers is not drawn.** Each card has a square, solid core,
-  which the software renderer counts as opaque, so the halftoned sheet under
-  a panel is not repainted each time the panel changes.
-- **Lists change in place.** A panel's rows are matched by key: a switch
-  that flips re-stamps its own badge, a row that goes leaves the others where
-  they are, and the list never rebuilds or scrolls back to the top.
-- **A locked screen left alone draws nothing.** The caret blinks while
-  someone types, then holds still.
+## Credits
 
-Measured on this rig, a panel's frames went from 1–6 ms each to under 1 ms
-(all but the first, full-screen one, ~4 ms), and opening and closing a panel
-from about 350 ms of shell CPU to about 120 ms.
-
-Caveats worth knowing before switching a VM to Wayland:
-
-- **Host clipboard and window resize** go through the hypervisor's guest
-  agents. They are X11 programs (spice-vdagent, VBoxClient, vmware-user);
-  `riso-session` starts them under Xwayland, and sway keeps the X11 and
-  Wayland clipboards in step, but this is **untested** on real hypervisors.
-  Resizing the VM window reaches sway as a new preferred mode from the
-  virtual GPU (virtio-gpu, vmwgfx); also untested here.
-- A floating window over tiled ones casts no visible shadow: the desk is
-  under all windows, and sway has no layer between tiles and floats.
-- foot, the default terminal, reads the theme when a window opens; terminals
-  already open keep their colours after a theme switch (kitty, if you use it,
-  still recolours live).
-
-## What Quickshell draws
-
-| | |
-| --- | --- |
-| desk | one per output, under every window: the paper, the theme's wallpaper composition (rolled on in bands when it changes) and the hard shadow of each visible window, which grows out from under a new window as it opens |
-| bar | skull tile and wordmark, workspace tabs under a sliding plate, the focused window typed out, target, VPN or LAN address, volume, quiet mode, rolling clock |
-| notices | speech-balloon cards under the bar, all in one surface (so the stack slides smoothly): urgency strip, markup, images, action stamps, progress meters, a burning fuse for the timeout, a starburst on critical ones; only the cards take clicks |
-| OSD | volume as halftone dots, switches stamped ON or OFF, "COPIED" |
-| panels | apps (with `=` calculator and `>` run), menu, system, keys, windows, clipboard history, clipboard and primary, target, background, theme, capture, toggles, notice history |
-| lock screen | a classified file on the desk: rolling clock, SESSION LOCKED tab, what you type shown only as redaction bars, DENIED slammed on a wrong password, GRANTED on the right one |
-| services | notification server, idle lock, clipboard history (memory only, password managers skipped), VPN and LAN addresses, output changes, dynamic tiling |
-
-The motion is the site's curves, kept to what a CPU paints cheaply: a panel
-drops 16px onto the sheet in 400 ms on `cubic-bezier(.34,1.56,.64,1)`, held
-5px above the paper, and lands, its face pressing past its shadow's edge for
-a moment; it leaves in 140 ms, lifting off as it fades. Notices rise 10px on
-the same curve and drop 8px as they leave; lists reveal 22 ms apart; a theme
-change eases every ink on the bar and the panels in 420 ms.
-`riso-ctl set MOTION off` stills all of it.
-
-## The lock screen
-
-The lock is `ext-session-lock`: once sway confirms it, sway shows nothing
-but the lock sheets and no input reaches any window until the shell says so.
-
-- The password goes to PAM through the system's `login` stack, as swaylock
-  and the console use it, so the distribution's rules (delays, faillock)
-  apply. It is held only until PAM asks for it.
-- If the shell dies while locked, sway keeps the session locked (a red
-  screen) and `riso-session` brings the shell back, which locks again at
-  once. If the shell will not stay up while locked, `riso-session` hands the
-  lock to swaylock, when it is installed, so the screen can still be unlocked.
-- `SUPER Ctrl L` or `riso-ctl lock`; `riso-ctl lock suspend` suspends once the
-  lock is confirmed, so the machine always wakes up locked.
-- `IDLE_LOCK=on` locks after ten minutes without input; a video or anything
-  else that inhibits idle holds it off.
-
-## Install / Rollback
-
-```sh
-./install.sh                 # install, validate, write a rollback script
-./install.sh --yes           # also install missing apt packages without asking
-./install.sh --no-packages   # never touch apt
-```
-
-```sh
-~/.local/share/risograph/backups/<timestamp>/rollback.sh
-```
-
-Then log out and pick **Risograph** on the login screen. The installer offers
-to add that entry (`/usr/share/wayland-sessions/risograph.desktop`, with
-sudo, only when it can ask you); without it, log in on a console and run
-`riso-start`. `riso-start` decides what must be set before sway starts:
-the pixman renderer, the keyboard layout from `/etc/default/keyboard` (sway
-does not read it, the console and Xorg do), and the environment apps need
-(Firefox and Qt on Wayland, Java's `_JAVA_AWT_WM_NONREPARENTING` so Burp and
-Ghidra do not draw grey windows under a tiler).
-
-Run from an i3 session, the installer stops that session's shell first
-(Quickshell reloads changed files, and this shell only runs on Wayland), then
-installs; the i3 session stays up, without its shell, until you log out.
-
-Quickshell must be 0.3 or later, with its Wayland, i3, PAM and notification
-modules; the installer loads them to check. Debian sid and Kali package it.
-`riso-build-quickshell` builds it from source with Wayland, sway IPC, PAM and
-notifications enabled; it downloads the source and is **untested** on a real
-Kali or Parrot VM, so read it first.
-
-## Keys (`SUPER + K` shows every one)
-
-The i3 edition's keys, read from `~/.config/sway/keybindings`:
-
-| Key | |
-| --- | --- |
-| `SUPER Space` | apps: fuzzy search; `=2^16` calculates, `>nmap -sV host` runs in a terminal |
-| `SUPER Alt Space` | menu: every panel |
-| `SUPER Escape` | system: lock, log out, suspend, reboot, power off, restart the shell |
-| `SUPER K` | keys; Enter runs the binding |
-| `SUPER Tab` | windows, with their workspace |
-| `SUPER V` / `SUPER Ctrl V` | clipboard history / clipboard and primary now |
-| `SUPER Alt T` | target |
-| `SUPER Ctrl Space` / `SUPER Shift Ctrl Space` | background / theme (worn as you pass it) |
-| `SUPER Ctrl C` | capture: region, window, display, display in 5 s (grim, slurp) |
-| `SUPER Ctrl O` | toggles: motion, tiling, shadows, quiet mode, clipboard history, idle lock, bar |
-| `SUPER Ctrl L` | lock |
-| `SUPER Return` / ``SUPER ` `` | terminal (foot) / scratch terminal |
-| `SUPER 1..5` | workspaces; the bar's tabs go to the same ones |
-| `SUPER Shift C` / `SUPER Shift R` | reload sway / restart the shell |
-
-Volume and brightness keys work while locked.
-
-## Settings and `riso-ctl`
-
-```sh
-riso-ctl status                 # what the shell is doing
-riso-ctl set SHADOWS toggle     # MOTION AUTOTILE SHADOWS DND CLIPBOARD IDLE_LOCK: on|off|toggle
-riso-ctl set RENDERER gl        # software (default) | gl: sway and the shell, at the next login
-riso-ctl set MASTHEAD "HTB LAB" # the wordmark beside the logo
-riso-ctl lock [suspend]
-riso-ctl check                  # compile the installed shell (inside sway)
-riso-ctl restart
-riso-display 1600x900           # the focused output's mode (auto: back to the config)
-```
-
-`RENDERER=gl` is for a VM with 3D acceleration: sway then composites with
-the GPU and the shell renders with OpenGL.
-
-## Themes, wallpapers, target, prompt
-
-As in the i3 edition: seven themes from eight tokens each, rendered into
-sway, foot, kitty, GTK, tmux and Neovim (`riso-theme <name>`); wallpaper
-compositions recoloured to the theme and rendered at the output's size;
-`riso-target`, the VPN address on the bar, and the prompt with `$LHOST`,
-`$RHOST` and `$TARGET`.
-
-## Validation
-
-`install.sh` ends with a report:
-
-```
-> Validating
-  + scripts          ok
-  + prompt           ok
-  + sway             ok
-  + foot             ok
-  + pam              ok
-  + shell            ok
-  + fonts            ok
-  + tmux             ok
-  + neovim           ok
-  + previews         ok
-  + paper grain      ok
-  + themes           ok
-```
-
-`sway -C` checks the config (headless: it needs no seat), `foot
---check-config` the terminal's; "pam" makes sure the lock screen has a stack
-to ask; "shell" compiles every QML file against the compositor (skipped
-outside a session: run `riso-ctl check` in sway).
-
-## Layout
-
-```
-install.sh
-shell/shell.qml                    # Quickshell entry (qs -c risograph)
-shell/desk/                        # wallpaper and window shadows, per output
-shell/lock/                        # ext-session-lock + PAM
-shell/services/                    # singletons: sway, notices, net, audio, clipboard, display, theme, settings
-shell/ink/                         # the drawing vocabulary (Stamp, Card, Plate, Halftone, Ticker, ...)
-shell/bar/  shell/notices/  shell/overlays/  shell/stage/
-config/sway/{keybindings,workspaces,autostart,input}
-templates/                         # sway.config, foot.ini, kitty, GTK, tmux, nvim
-themes/  fonts/  config/risograph/prompt.sh
-scripts/riso-start                 # the login session: environment, then sway
-scripts/riso-*                     # installed to ~/.local/bin
-```
-
-## Notes
-
-- Every window of the shell is a layer surface: the desk on the background
-  layer, the bar on top, notices, OSD and panels as overlays (above
-  full-screen windows). The panels take the keyboard only while they are up.
-- Programs started from a panel get the session's environment, not the
-  shell's (software renderer, Wayland platform).
-- Untested: real hypervisors (guest agents, resize, clipboard sharing);
-  `riso-build-quickshell`; sway older than 1.9, which may lack the idle
-  notification protocol that idle locking uses.
-- No credentials, keys or secrets; nothing is downloaded at runtime.
-
-## Sources
-
-- Quickshell packages: [Debian sid](https://packages.debian.org/sid/quickshell),
-  [Debian tracker](https://tracker.debian.org/quickshell),
-  [Kali pool](https://ftp.nl.freebsd.org/os/Linux/distr/kali/pool/main/q/quickshell/)
-- Building Quickshell:
-  [BUILD.md (upstream)](https://git.outfoxxed.me/quickshell/quickshell/src/branch/master/BUILD.md),
-  [BUILD.md (GitHub mirror)](https://raw.githubusercontent.com/quickshell-mirror/quickshell/master/BUILD.md)
-- Icons: [lucide](https://lucide.dev) (ISC, `shell/ink/LUCIDE-LICENSE`)
+- Design: the CTF Vault writeups' field-comic design system.
+- Fonts (in `fonts/`, with their licences): Space Grotesk, Inter and
+  JetBrains Mono under the SIL Open Font License; icons from
+  [Lucide](https://lucide.dev) (ISC), a subset rebuilt by `tools/icons.py`.
+- Wallpapers: photographs from [Unsplash](https://unsplash.com), credited
+  one by one in [`wallpapers/CREDITS.md`](wallpapers/CREDITS.md).

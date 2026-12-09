@@ -1,90 +1,78 @@
 pragma Singleton
+
 import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// ~/.config/risograph/settings, as riso-ctl writes it (KEY=value lines).
-//
-// The shell never writes the file itself: changes go through riso-ctl, which
-// validates them. The new value shows at once, before riso-ctl has finished,
-// so a toggle answers the key press instead of the round trip.
+// ~/.config/risograph/settings, read live. The shell never writes it: every
+// change goes through `riso set`, which checks the value and updates sway,
+// foot and GTK too.
 Singleton {
     id: root
 
     readonly property var defaults: ({
-        MOTION: "on", AUTOTILE: "on", SHADOWS: "on", DND: "off",
-        CLIPBOARD: "on", IDLE_LOCK: "off", MASTHEAD: "IFTX", CLOCK: "24h",
-        SCALE: "auto", RENDERER: "software"
+        THEME: "dark",
+        WALLPAPER_DARK: "press-at-night",
+        WALLPAPER_LIGHT: "newsprint",
+        MASTHEAD: "CTF Vault",
+        TITLEBARS: "on",
+        SHADOWS: "on",
+        MOTION: "on",
+        DESK_CARD: "on",
+        DND: "off",
+        IDLE_LOCK: "off",
+        IDLE_MINUTES: "10",
+        FONT_SIZE: "12",
+        TERM_THEME: "dark",
+        CASES: "~/ctf",
+        SHOTS: "~/Pictures/Screenshots",
+        VIDEOS: "~/Videos"
     })
-    readonly property var switches: ["MOTION", "AUTOTILE", "SHADOWS", "DND", "CLIPBOARD", "IDLE_LOCK"]
+    property var values: defaults
 
-    property var values: ({})
-    readonly property bool loaded: file.ready
+    readonly property string theme: values.THEME === "light" ? "light" : "dark"
+    readonly property string wallpaper: theme === "light" ? values.WALLPAPER_LIGHT : values.WALLPAPER_DARK
+    readonly property string masthead: values.MASTHEAD
+    readonly property bool titlebars: values.TITLEBARS !== "off"
+    readonly property bool shadows: values.SHADOWS !== "off"
+    readonly property bool motion: values.MOTION !== "off"
+    readonly property bool deskCard: values.DESK_CARD !== "off"
+    readonly property bool dnd: values.DND === "on"
+    readonly property bool idleLock: values.IDLE_LOCK === "on"
+    readonly property int idleMinutes: Math.max(1, parseInt(values.IDLE_MINUTES) || 10)
+    readonly property string termTheme: values.TERM_THEME === "match" ? "match" : "dark"
 
-    readonly property bool motion: value("MOTION") === "on"
-    readonly property bool autotile: value("AUTOTILE") === "on"
-    readonly property bool shadows: value("SHADOWS") === "on"
-    readonly property bool dnd: value("DND") === "on"
-    readonly property bool clipboard: value("CLIPBOARD") === "on"
-    readonly property bool idleLock: value("IDLE_LOCK") === "on"
-    readonly property string masthead: value("MASTHEAD")
-    readonly property bool clock12: value("CLOCK") === "12h"
-
-    function value(key) {
-        const v = values[key]
-        return (v === undefined || v === "") ? (defaults[key] || "") : v
+    function get(key: string): string {
+        return values[key] !== undefined ? values[key] : "";
     }
 
-    // A switch changed, whoever changed it (a key, a panel, riso-ctl in a
-    // terminal): the OSD stamps it.
-    signal switched(string key, bool isOn)
-
-    function set(key, v) {
-        const next = Object.assign({}, values)
-        next[key] = v
-        values = next
-        queue.push([Paths.tool("riso-ctl"), "set", key, v])
-        pump()
+    // riso set KEY VALUE (or toggle); the file watcher brings the result back.
+    function set(key: string, value: string): void {
+        Quickshell.execDetached([Paths.riso, "set", key, value]);
     }
 
-    property var before: ({})
-    onValuesChanged: {
-        if (loaded) {
-            for (const k of switches) {
-                const now = value(k) === "on"
-                if (before[k] !== undefined && before[k] !== now) switched(k, now)
-            }
+    function parse(text: string): void {
+        const v = Object.assign({}, defaults);
+        for (const line of text.split("\n")) {
+            const eq = line.indexOf("=");
+            if (eq < 1 || line.startsWith("#")) continue;
+            const key = line.slice(0, eq).trim();
+            const val = line.slice(eq + 1).trim();
+            if (key in defaults && val !== "") v[key] = val;
         }
-        const snap = {}
-        for (const k of switches) snap[k] = value(k) === "on"
-        before = snap
+        values = v;
     }
 
-    function toggle(key) { set(key, value(key) === "on" ? "off" : "on") }
-
-    function reload() { file.reload() }
-
-    property var queue: []
-    function pump() {
-        if (writer.running || queue.length === 0) return
-        writer.command = queue.shift()
-        writer.running = true
+    FileView {
+        id: file
+        path: Paths.config + "/settings"
+        watchChanges: true
+        printErrors: false
+        blockLoading: true
+        onFileChanged: reload()
+        onLoaded: root.parse(text())
+        onLoadFailed: root.parse("")
     }
 
-    // riso-ctl writes the file; RISO_FROM_SHELL spares it the IPC ping back
-    // to us.
-    property Process writer: Process {
-        environment: ({ RISO_FROM_SHELL: "1" })
-        stdout: SplitParser {}
-        stderr: SplitParser { onRead: line => console.warn("riso-ctl:", line) }
-        onExited: {
-            if (root.queue.length === 0) root.file.reload()
-            root.pump()
-        }
-    }
-
-    property WatchedFile file: WatchedFile {
-        path: Paths.conf + "/settings"
-        onUpdated: root.values = pairs()
-    }
+    Component.onCompleted: parse(file.text())
 }
