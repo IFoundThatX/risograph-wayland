@@ -1,0 +1,234 @@
+# Bindings follow Omarchy's layout so the muscle memory carries across.
+# i3 has no equivalent for Hyprland-only ideas (pseudo-tiling, cursor zoom,
+# per-window opacity), so those are left out rather than faked.
+#
+# Two kinds of binding:
+#   exec ...        programs: they work with or without the shell
+#   nop riso ...    the shell's own commands. i3 runs nothing for a nop; the
+#                   shell hears the binding on i3's socket and acts on it,
+#                   so these keys cost no process at all.
+#
+# SUPER + K shows this file as a sheet: "# ---- name ----" starts a section,
+# and a "#:" line describes the binding under it. Keep them when editing.
+
+set $riso ~/.local/bin
+
+# ---- launching ----
+#: terminal
+bindsym $mod+Return exec --no-startup-id $riso/riso-launch terminal
+#: terminal in tmux (session "main")
+bindsym $mod+Mod1+Return exec --no-startup-id $riso/riso-launch tmux
+#: web browser
+bindsym $mod+b exec --no-startup-id $riso/riso-launch browser
+#: file manager
+bindsym $mod+f exec --no-startup-id $riso/riso-launch files
+#: editor
+bindsym $mod+n exec --no-startup-id $riso/riso-launch editor
+#: activity monitor
+bindsym $mod+t exec --no-startup-id $riso/riso-launch monitor
+#: scratch terminal (show / hide)
+bindsym $mod+grave exec --no-startup-id $riso/riso-launch scratch
+#: send the window to the scratchpad
+bindsym $mod+Shift+grave move scratchpad
+
+# ---- panels ----
+#: apps (=2+2 calculates, >cmd runs in a terminal)
+bindsym $mod+space nop riso toggle launcher
+#: main menu
+bindsym $mod+Mod1+space nop riso toggle menu
+#: system: lock, log out, suspend, reboot, power off
+bindsym $mod+Escape nop riso toggle power
+#: this sheet
+bindsym $mod+k nop riso toggle keys
+#: window switcher
+bindsym $mod+Tab nop riso toggle windows
+#: clipboard history
+bindsym $mod+v nop riso toggle clip
+#: clipboard and primary selection, as they are now
+bindsym $mod+Control+v nop riso toggle selection
+#: set or clear the target
+bindsym $mod+Mod1+t nop riso toggle target
+#: background picker
+bindsym $mod+Control+space nop riso toggle wallpaper
+#: theme picker (each theme shows as you pass it)
+bindsym $mod+Shift+Control+space nop riso toggle theme
+#: capture menu
+bindsym $mod+Control+c nop riso toggle capture
+#: toggles: quiet, tiling, idle lock, compositor, motion, clipboard
+bindsym $mod+Control+o nop riso toggle toggles
+
+# ---- session ----
+#: lock
+bindsym $mod+Control+l exec --no-startup-id $riso/riso-lock
+#: show / hide the bar
+bindsym $mod+Shift+space nop riso bar
+#: idle lock on / off
+bindsym $mod+Control+i nop riso set IDLE_LOCK toggle
+#: dynamic tiling on / off
+bindsym $mod+Shift+a nop riso set AUTOTILE toggle
+
+# ---- notices ----
+#: close the newest notice
+bindsym $mod+comma nop riso dismiss
+#: close every notice
+bindsym $mod+Shift+comma nop riso dismiss-all
+#: quiet mode on / off
+bindsym $mod+Control+comma nop riso set DND toggle
+#: open the newest notice (its default action)
+bindsym $mod+Mod1+comma nop riso act
+#: bring back the last notice
+bindsym $mod+Shift+Mod1+comma nop riso restore
+#: notice history
+bindsym $mod+Control+Mod1+comma nop riso toggle history
+
+# ---- capture ----
+#: screenshot a region
+bindsym Print exec --no-startup-id $riso/riso-screenshot select
+#: screenshot the window
+bindsym Shift+Print exec --no-startup-id $riso/riso-screenshot window
+#: screenshot the display
+bindsym Control+Print exec --no-startup-id $riso/riso-screenshot full
+
+# ---- windows ----
+#: close the window
+bindsym $mod+w kill
+#: close the window
+bindsym $mod+Shift+q kill
+#: split direction toggle
+bindsym $mod+j layout toggle split
+#: tabbed / split toggle
+bindsym $mod+e layout toggle tabbed split
+#: stacking layout
+bindsym $mod+s layout stacking
+#: floating toggle
+bindsym $mod+Shift+v floating toggle
+#: focus the parent container
+bindsym $mod+a focus parent
+#: jump to the urgent window
+bindsym $mod+u [urgent=latest] focus
+#: full screen
+bindsym Shift+F11 fullscreen toggle
+#: split vertically next
+bindsym $mod+semicolon split v
+#: split horizontally next
+bindsym $mod+Shift+b split h
+
+# focus: arrows, plus h / l (j and k are taken by layout and the key sheet)
+#: focus left
+bindsym $mod+Left focus left
+#: focus down
+bindsym $mod+Down focus down
+#: focus up
+bindsym $mod+Up focus up
+#: focus right
+bindsym $mod+Right focus right
+#: focus left
+bindsym $mod+h focus left
+#: focus right
+bindsym $mod+l focus right
+
+#: move the window left
+bindsym $mod+Shift+Left move left
+#: move the window down
+bindsym $mod+Shift+Down move down
+#: move the window up
+bindsym $mod+Shift+Up move up
+#: move the window right
+bindsym $mod+Shift+Right move right
+#: move the window left
+bindsym $mod+Shift+h move left
+#: move the window down
+bindsym $mod+Shift+j move down
+#: move the window up
+bindsym $mod+Shift+k move up
+#: move the window right
+bindsym $mod+Shift+l move right
+
+#: next window
+bindsym Mod1+Tab focus next
+#: previous window
+bindsym Mod1+Shift+Tab focus prev
+
+# resize straight from the keyboard, no submode round trip
+#: narrower
+bindsym $mod+minus resize shrink width 100 px or 5 ppt
+#: wider
+bindsym $mod+equal resize grow width 100 px or 5 ppt
+#: shorter
+bindsym $mod+Shift+minus resize shrink height 100 px or 5 ppt
+#: taller
+bindsym $mod+Shift+equal resize grow height 100 px or 5 ppt
+
+# ---- workspaces ----
+#: workspace 1
+bindsym $mod+1 workspace $ws1
+#: workspace 2
+bindsym $mod+2 workspace $ws2
+#: workspace 3
+bindsym $mod+3 workspace $ws3
+#: workspace 4
+bindsym $mod+4 workspace $ws4
+#: workspace 5
+bindsym $mod+5 workspace $ws5
+
+#: move the window to workspace 1
+bindsym $mod+Shift+1 move container to workspace $ws1
+#: move the window to workspace 2
+bindsym $mod+Shift+2 move container to workspace $ws2
+#: move the window to workspace 3
+bindsym $mod+Shift+3 move container to workspace $ws3
+#: move the window to workspace 4
+bindsym $mod+Shift+4 move container to workspace $ws4
+#: move the window to workspace 5
+bindsym $mod+Shift+5 move container to workspace $ws5
+
+#: next workspace
+bindsym $mod+Control+Right workspace next
+#: previous workspace
+bindsym $mod+Control+Left workspace prev
+#: last workspace
+bindsym $mod+Control+Tab workspace back_and_forth
+#: previous workspace
+bindsym --whole-window $mod+button4 workspace prev
+#: next workspace
+bindsym --whole-window $mod+button5 workspace next
+
+# ---- i3 itself ----
+#: reload the i3 config
+bindsym $mod+Shift+c reload
+#: restart i3 (the shell reconnects)
+bindsym $mod+Shift+r restart
+#: resize mode (h j k l, arrows; Enter or Escape leaves)
+bindsym $mod+r mode "RESIZE"
+
+# ---- media ----
+#: volume up (the OSD follows)
+bindsym XF86AudioRaiseVolume exec --no-startup-id $riso/riso-volume up
+#: volume down
+bindsym XF86AudioLowerVolume exec --no-startup-id $riso/riso-volume down
+#: mute
+bindsym XF86AudioMute exec --no-startup-id $riso/riso-volume mute
+#: brighter
+bindsym XF86MonBrightnessUp exec --no-startup-id brightnessctl set +10%
+#: dimmer
+bindsym XF86MonBrightnessDown exec --no-startup-id brightnessctl set 10%-
+#: play / pause
+bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
+#: next track
+bindsym XF86AudioNext exec --no-startup-id playerctl next
+#: previous track
+bindsym XF86AudioPrev exec --no-startup-id playerctl previous
+
+mode "RESIZE" {
+    bindsym h resize shrink width 10 px or 10 ppt
+    bindsym j resize grow height 10 px or 10 ppt
+    bindsym k resize shrink height 10 px or 10 ppt
+    bindsym l resize grow width 10 px or 10 ppt
+    bindsym Left resize shrink width 10 px or 10 ppt
+    bindsym Down resize grow height 10 px or 10 ppt
+    bindsym Up resize shrink height 10 px or 10 ppt
+    bindsym Right resize grow width 10 px or 10 ppt
+    bindsym Return mode "default"
+    bindsym Escape mode "default"
+    bindsym $mod+r mode "default"
+}

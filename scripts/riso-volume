@@ -1,0 +1,43 @@
+#!/bin/sh
+# riso-volume up|down|mute — change the default output's level.
+#
+# The shell hears the change by itself (pactl subscribe) and shows the OSD;
+# where it cannot (no pactl), it is told the new level directly.
+set -eu
+RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
+. "$RISO_DIR/riso-lib"
+
+step=5
+case "${1:-}" in
+    up|down|mute) ;;
+    *) printf 'usage: riso-volume up|down|mute\n' >&2; exit 2 ;;
+esac
+
+if riso_have pactl; then
+    # PulseAudio, or PipeWire's pulse layer: up to 150%, as the keys allow
+    case $1 in
+        up)   pactl set-sink-mute @DEFAULT_SINK@ 0
+              cur=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | sed -n 's/^Volume:[^0-9]*[0-9]* \/ *\([0-9]*\)%.*/\1/p')
+              if [ "${cur:-0}" -lt 150 ]; then pactl set-sink-volume @DEFAULT_SINK@ "+${step}%"; fi ;;
+        down) pactl set-sink-volume @DEFAULT_SINK@ "-${step}%" ;;
+        mute) pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
+    esac
+    exit 0
+fi
+
+if riso_have wpctl; then
+    case $1 in
+        up)   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+              wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ "${step}%+" ;;
+        down) wpctl set-volume @DEFAULT_AUDIO_SINK@ "${step}%-" ;;
+        mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+    esac
+    # "Volume: 0.45 [MUTED]"
+    out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || true)
+    v=$(printf '%s' "$out" | sed -n 's/^Volume: *\([0-9.]*\).*/\1/p')
+    case $out in *MUTED*) m=muted ;; *) m='' ;; esac
+    riso_shell_call osd volume "${v:-0}" $m >/dev/null 2>&1 || :
+    exit 0
+fi
+
+riso_die "no audio control found (pactl or wpctl)"

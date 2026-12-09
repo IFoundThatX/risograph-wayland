@@ -1,0 +1,69 @@
+#!/bin/sh
+# riso-preview <wallpaper> | all — cached 320x180 PNG previews of wallpapers.
+#
+#   riso-preview halftone   prints the path to that wallpaper's preview
+#   riso-preview all        prints "name<TAB>path<TAB>composition|personal"
+#                           for every wallpaper, drawing missing previews
+#                           (the shell's background panel reads this as it
+#                           streams in)
+#
+# Compositions are previewed in the current theme's colours, so their cache
+# key carries the theme; everything is invalidated by timestamps, not wiped.
+set -eu
+RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
+. "$RISO_DIR/riso-lib"
+
+[ -n "${1:-}" ] || { printf 'usage: riso-preview <wallpaper>|all\n' >&2; exit 2; }
+
+CACHE="$RISO_CACHE/previews"
+mkdir -p "$CACHE"
+riso_active
+riso_read "$RISO_CONF/theme" theme
+theme=${theme:-riso-dark}
+SCREEN_W=320; SCREEN_H=180; export SCREEN_W SCREEN_H
+
+render_svg() { # <svg template> <png>
+    riso_have rsvg-convert || return 1
+    _t="$2.$$.svg"
+    riso_render "$1" "$_t" && rsvg-convert "$_t" -o "$2"
+    _rc=$?
+    rm -f "$_t"
+    return $_rc
+}
+
+thumb() { # <image> <png>
+    if riso_have magick; then
+        magick "$1" -thumbnail '320x180^' -gravity center -extent 320x180 "$2"
+    elif riso_have convert; then
+        convert "$1" -thumbnail '320x180^' -gravity center -extent 320x180 "$2"
+    else
+        cp -f "$1" "$2"
+    fi
+}
+
+preview() { # <name> — the path on stdout, drawn if needed
+    riso_preview_cached "$1" && return 0
+    if   [ -f "$WPDIR/$1.svg" ]; then out="$CACHE/wp-$1@$theme.png"; render_svg "$WPDIR/$1.svg" "$out" || return 1
+    elif [ -f "$PERSONAL/$1" ];  then out="$CACHE/wp-$1.png"; thumb "$PERSONAL/$1" "$out" || return 1
+    elif [ -f "$WPDIR/$1" ];     then out="$CACHE/wp-$1.png"; thumb "$WPDIR/$1" "$out" || return 1
+    else return 1
+    fi
+    printf '%s\n' "$out"
+}
+
+if [ "$1" = all ]; then
+    for f in "$WPDIR"/*.svg; do
+        [ -f "$f" ] || continue
+        n=${f##*/}; n=${n%.svg}
+        p=$(preview "$n") && printf '%s\t%s\tcomposition\n' "$n" "$p"
+    done
+    for f in "$PERSONAL"/* "$WPDIR"/*.png "$WPDIR"/*.jpg "$WPDIR"/*.jpeg "$WPDIR"/*.webp; do
+        [ -f "$f" ] || continue
+        n=${f##*/}
+        case $n in *.png|*.jpg|*.jpeg|*.webp|*.PNG|*.JPG|*.JPEG|*.WEBP|*.svg) ;; *) continue ;; esac
+        p=$(preview "$n") && printf '%s\t%s\tpersonal\n' "$n" "$p"
+    done
+    exit 0
+fi
+
+preview "$1"

@@ -1,0 +1,150 @@
+#!/bin/sh
+# riso-ctl — control the running shell (Quickshell) and its settings.
+#
+#   open <panel> | toggle <panel> | close
+#        panels: launcher menu power clip selection theme wallpaper keys
+#                target toggles windows history capture
+#   dismiss | dismiss-all | act      newest balloon: close / close all / run
+#                                    its default action (else close)
+#   restore | history                bring back the last closed notice / open
+#                                    the notice history
+#   clip | clip-clear                clipboard history / forget it
+#   pause | resume                   hold notices (riso-lock uses these)
+#   bar [on|off]                     show / hide the bar
+#   notice <title> [body] [low|normal|critical] [tag]
+#   osd volume|brightness <0..1.5> [muted]
+#   set <KEY> <value|toggle>         persist a setting; the shell follows it
+#   get <KEY> | settings             read settings
+#   status | reload [theme|settings|target|net|shell|all] | welcome
+#   quit | restart
+#   check                            compile the installed shell, panels and
+#                                    all, against the display; creates nothing
+#
+# Settings live in ~/.config/risograph/settings (KEY=value, shell syntax):
+#   MOTION AUTOTILE COMPOSITOR DND CLIPBOARD IDLE_LOCK   on|off
+#   MASTHEAD <text>   CLOCK 24h|12h   SCALE auto|<factor>
+#   RENDERER software|gl  (software: Qt's CPU renderer, the VM default)
+set -eu
+RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
+. "$RISO_DIR/riso-lib"
+
+call() { # <command words...> — into the shell, which must be running
+    riso_shell_call "$@" && return 0
+    [ $? -eq 2 ] && return 1
+    riso_err "the shell is not running (start it with: riso-ctl restart)"
+    return 1
+}
+
+set_setting() { # <KEY> <value|toggle>
+    key=$1; value=$2
+    case $key in
+        MOTION|AUTOTILE|COMPOSITOR|DND|CLIPBOARD|IDLE_LOCK)
+            case $value in
+                on|off) ;;
+                toggle)
+                    riso_settings
+                    eval "cur=\$$key"
+                    [ "$cur" = on ] && value=off || value=on ;;
+                *) riso_die "$key takes on, off or toggle" ;;
+            esac ;;
+        CLOCK) case $value in 24h|12h) ;; *) riso_die "CLOCK takes 24h or 12h" ;; esac ;;
+        SCALE) case $value in auto|[0-9]*) ;; *) riso_die "SCALE takes auto or a number" ;; esac ;;
+        RENDERER) case $value in software|gl) ;; *) riso_die "RENDERER takes software or gl" ;; esac ;;
+        MASTHEAD) case $value in *[\"\'\$\`\\]*) riso_die "MASTHEAD: no quotes, \$ or backslashes" ;; esac ;;
+        *) riso_die "unknown setting: $key" ;;
+    esac
+    mkdir -p "$RISO_CONF"
+    tmp="$SETTINGS.$$"
+    {
+        if [ -r "$SETTINGS" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                case $line in "$key="*) ;; *) printf '%s\n' "$line" ;; esac
+            done < "$SETTINGS"
+        else
+            printf '# Risograph shell settings (riso-ctl set KEY VALUE).\n'
+        fi
+        case $value in
+            *' '*) printf '%s="%s"\n' "$key" "$value" ;;
+            *)     printf '%s=%s\n' "$key" "$value" ;;
+        esac
+    } > "$tmp" && mv -f "$tmp" "$SETTINGS"
+
+    # The shell watches the file; a file it never saw before needs a word.
+    # (The shell's own changes come with RISO_FROM_SHELL: it reads it itself.)
+    [ -n "${RISO_FROM_SHELL:-}" ] || riso_shell_call reload settings >/dev/null 2>&1 || :
+
+    # The one setting the shell does not own: the X idle timer and xss-lock.
+    if [ "$key" = IDLE_LOCK ] && riso_session; then
+        if [ "$value" = on ] && riso_have xss-lock; then
+            xset s 600 600 2>/dev/null || true
+            xset +dpms dpms 900 900 900 2>/dev/null || true
+            pgrep -x xss-lock >/dev/null 2>&1 ||
+                setsid xss-lock -- "$RISO_BIN/riso-lock" >/dev/null 2>&1 </dev/null &
+        else
+            pkill -x xss-lock 2>/dev/null || true
+            xset s off -dpms 2>/dev/null || true
+        fi
+    fi
+    printf '%s=%s\n' "$key" "$value"
+}
+
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+case $cmd in
+    open|toggle)
+        [ "$#" -ge 1 ] || riso_die "usage: riso-ctl $cmd <panel>"
+        call "$cmd" "$@" ;;
+    close|dismiss|dismiss-all|act|restore|history|clip|clip-clear|pause|resume|welcome)
+        call "$cmd" ;;
+    bar)          call bar "${1:-}" ;;
+    reload)       call reload "${1:-all}" ;;
+    osd)
+        [ "$#" -ge 2 ] || riso_die "usage: riso-ctl osd volume|brightness <0..1.5> [muted]"
+        call osd "$@" ;;
+    notice)
+        [ "$#" -ge 1 ] || riso_die "usage: riso-ctl notice <title> [body] [low|normal|critical] [tag]"
+        riso_notify "$1" "${2:-}" "${3:-normal}" "${4:-}" ;;
+    status)
+        riso_shell_call status || { printf 'the shell is not running\n'; exit 1; } ;;
+    set)
+        [ "$#" -eq 2 ] || riso_die "usage: riso-ctl set <KEY> <value|toggle>"
+        set_setting "$1" "$2" ;;
+    get)
+        [ "$#" -eq 1 ] || riso_die "usage: riso-ctl get <KEY>"
+        case $1 in ''|*[!A-Z_]*) riso_die "not a setting name: $1" ;; esac
+        riso_settings
+        eval "printf '%s\n' \"\${$1:-}\"" ;;
+    settings)
+        riso_settings
+        for k in MOTION AUTOTILE COMPOSITOR DND CLIPBOARD IDLE_LOCK MASTHEAD CLOCK SCALE RENDERER; do
+            eval "printf '%-11s %s\n' $k \"\$$k\""
+        done ;;
+    quit)         call quit ;;
+    restart)
+        # riso-session runs the shell again at once when it leaves this way
+        if pgrep -x riso-session >/dev/null 2>&1 && riso_shell_call restart >/dev/null 2>&1; then
+            exit 0
+        fi
+        # no session loop (or no shell): start one; qs -n refuses a second shell
+        riso_shell_call quit >/dev/null 2>&1 && sleep 0.3
+        setsid "$RISO_BIN/riso-session" --shell >/dev/null 2>&1 </dev/null &
+        ;;
+    check)
+        dir="$CONF/quickshell/risograph"
+        [ -f "$dir/shell.qml" ] || riso_die "no shell installed at $dir"
+        riso_have qs || riso_die "Quickshell (qs) is not installed"
+        [ -n "${DISPLAY:-}" ] || riso_die "the check needs a display (its bar is an X11 dock)"
+        files=$(cd "$dir" && find . -name '*.qml' ! -name shell.qml ! -path './services/*' |
+                sed 's|^\./||' | sort | tr '\n' ' ')
+        out=$(RISO_CHECK="$files" QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+              QS_DISABLE_CRASH_HANDLER=1 timeout 30 qs --no-color -p "$dir" 2>&1 || true)
+        case $out in
+            *RISO-CHECK-OK*)
+                riso_ok "the shell compiles ($(printf '%s\n' "$out" | sed -n 's/.*RISO-CHECK-OK //p' | head -n 1))" ;;
+            *)
+                printf '%s\n' "$out" | sed -n 's/.*RISO-CHECK-ERROR //p; s/.*caused by //p' >&2
+                riso_die "the shell does not compile" ;;
+        esac ;;
+    -h|--help|help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" ;;
+    *) riso_die "unknown command: $cmd (riso-ctl --help)" ;;
+esac

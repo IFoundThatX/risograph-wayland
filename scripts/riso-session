@@ -1,0 +1,144 @@
+#!/bin/sh
+# riso-session — what a login needs, then the shell, supervised.
+#
+# Started once by i3 (exec, not exec_always). It sets up the X session the
+# way a small VM wants it, starts the guest agents i3 would otherwise never
+# run, then runs the shell (Quickshell: `qs -c risograph`) and restarts it if
+# it crashes. It stops when the shell exits cleanly (riso-ctl quit) or the X
+# server is gone, so it can never outlive the session spinning in a loop.
+#
+#   riso-session           full login setup, then the shell
+#   riso-session --shell   only the supervised shell (riso-ctl restart)
+set -u
+RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
+. "$RISO_DIR/riso-lib"
+
+login() {
+    # D-Bus-activated services (notifications, portals) need the display.
+    if riso_have dbus-update-activation-environment; then
+        dbus-update-activation-environment --systemd DISPLAY XAUTHORITY \
+            XDG_CURRENT_DESKTOP 2>/dev/null ||
+        dbus-update-activation-environment DISPLAY XAUTHORITY 2>/dev/null || true
+    fi
+    riso_have xsetroot && xsetroot -cursor_name left_ptr
+
+    riso_settings
+    if riso_have xset; then
+        if [ "$IDLE_LOCK" = on ] && riso_have xss-lock; then
+            xset s 600 600; xset +dpms dpms 900 900 900
+            xss-lock -- "$RISO_BIN/riso-lock" >/dev/null 2>&1 </dev/null &
+        else
+            # a VM left alone should not blank to a black, unlocked screen
+            xset s off -dpms
+        fi
+    fi
+
+    "$RISO_BIN/riso-wallpaper" >/dev/null 2>&1 &
+
+    # i3 does not run XDG autostart, so hypervisor guest agents (clipboard,
+    # resize, drag and drop) would never start without this.
+    virt=none
+    riso_have systemd-detect-virt && virt=$(systemd-detect-virt 2>/dev/null || true)
+    case $virt in
+        kvm|qemu)
+            if riso_have spice-vdagent && ! pgrep -x spice-vdagent >/dev/null 2>&1; then
+                spice-vdagent >/dev/null 2>&1 || true
+            fi ;;
+        oracle)
+            if riso_have VBoxClient-all; then VBoxClient-all >/dev/null 2>&1 || true
+            elif riso_have VBoxClient; then
+                for f in --clipboard --draganddrop --seamless --vmsvga; do
+                    VBoxClient "$f" >/dev/null 2>&1 || true
+                done
+            fi ;;
+        vmware)
+            if riso_have vmware-user-suid-wrapper && ! pgrep -f vmtoolsd.*vmusr >/dev/null 2>&1; then
+                vmware-user-suid-wrapper >/dev/null 2>&1 &
+            fi ;;
+    esac
+}
+
+# The shell's environment, from the settings.
+shell_env() {
+    riso_settings
+    # Qt's software renderer draws on the CPU into plain X images: ~42MB and
+    # next to nothing when idle. Without it a VM falls back to llvmpipe GL:
+    # ~117MB, 48 threads, ~115 wakeups a second at idle, and seventeen times
+    # the CPU while animating (RENDERER=gl to choose it anyway).
+    case $RENDERER in
+        gl) unset QT_QUICK_BACKEND ;;
+        *)  export QT_QUICK_BACKEND=software ;;
+    esac
+    export QT_QPA_PLATFORM=xcb
+    # Qt's MIT-SHM upload reaches the window without the damage picom
+    # repaints by: whole regions of a panel stayed stale on screen (picom 13,
+    # xrender). Plain PutImage is damaged correctly, and was cheaper in total
+    # (X server 0.26s vs 0.39s for the same five seconds of panel use).
+    export QT_XCB_NO_MITSHM=1
+    case $SCALE in
+        auto|'') unset QT_SCALE_FACTOR ;;
+        *)       export QT_SCALE_FACTOR="$SCALE" ;;
+    esac
+    # i3 hands its socket to what it starts; ask it when that was lost
+    if [ -z "${I3SOCK:-}" ] && riso_have i3; then
+        I3SOCK=$(i3 --get-socketpath 2>/dev/null) && export I3SOCK
+    fi
+    # app icons in the launcher: the GTK icon theme, which Qt cannot see on i3
+    if [ -z "${QS_ICON_THEME:-}" ]; then
+        _it=$(sed -n 's/^gtk-icon-theme-name *= *//p' "$CONF/gtk-3.0/settings.ini" 2>/dev/null | head -n 1)
+        [ -n "$_it" ] && export QS_ICON_THEME="$_it"
+    fi
+    # this loop supervises the shell; Quickshell's own crash handler would
+    # restart it behind our back
+    export QS_DISABLE_CRASH_HANDLER=1
+    export RISO_RUN RISO_BIN
+    mkdir -p "$RISO_RUN" "$RISO_STATE" "$RISO_CACHE"
+}
+
+# What shell_env changes is for the shell alone. The session's own values are
+# handed over as RISO_WAS_<name> (empty: it had none) and the shell gives them
+# back to every program it starts (Riso.spawn), so an app or a terminal opened
+# from a panel gets the environment a key would have given it.
+for _v in QT_QUICK_BACKEND QT_QPA_PLATFORM QT_XCB_NO_MITSHM QT_SCALE_FACTOR \
+          QS_ICON_THEME QS_DISABLE_CRASH_HANDLER; do
+    eval "export RISO_WAS_$_v=\"\${$_v:-}\""
+done
+
+welcome=0
+case ${1:-} in
+    --shell) ;;
+    *) login; welcome=1 ;;
+esac
+riso_have qs || riso_die "Quickshell (qs) is not installed: see install.sh"
+
+# The X socket tells whether the session still exists, without forking.
+disp=${DISPLAY:-}; disp=${disp#*:}; disp=${disp%%.*}
+xsock="/tmp/.X11-unix/X$disp"
+mark="$RISO_RUN/shell.restart"
+
+fails=0
+while :; do
+    shell_env
+    rm -f "$mark"
+    t0=$(date +%s)
+    RISO_WELCOME=$welcome qs -n -c risograph
+    rc=$?
+    welcome=0
+    if [ -e "$mark" ]; then                      # riso-ctl restart
+        rm -f "$mark"
+        fails=0
+        continue
+    fi
+    [ "$rc" -eq 0 ] && break                     # asked to quit, or already running
+    # It also dies when X goes away at logout; give X the moment it takes to
+    # remove its socket, then stop rather than respawn into a dead display.
+    sleep 2
+    [ -S "$xsock" ] || break
+    if [ $(( $(date +%s) - t0 )) -lt 30 ]; then fails=$((fails + 1)); else fails=0; fi
+    if [ "$fails" -ge 4 ]; then
+        riso_err "the shell keeps failing (exit $rc); giving up"
+        riso_have notify-send && notify-send -u critical "RISOGRAPH" \
+            "The shell keeps crashing. Run 'qs -c risograph' in a terminal to see why."
+        break
+    fi
+done

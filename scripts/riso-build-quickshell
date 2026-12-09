@@ -1,0 +1,117 @@
+#!/bin/sh
+# riso-build-quickshell — build and install Quickshell from source, for a
+# distribution whose Quickshell is missing or older than 0.3.
+#
+# Prefer the distribution's package when it is 0.3 or later (Debian sid and
+# Kali carry one: apt install quickshell). This is the fallback.
+#
+# Only what this shell uses is built: X11, i3 IPC and the notification
+# server. Wayland, Hyprland, PAM, polkit, greetd, Bluetooth, networking,
+# screencopy, the crash reporter and jemalloc are left out, which keeps the
+# build short and its dependencies to Qt 6, xcb and CLI11.
+#
+#   QS_REF=v0.3.2    the tag or branch to build (default: the newest v* tag)
+#   QS_JOBS=2        parallel compile jobs (default: the CPU count)
+#
+# Installs into /usr (binary in /usr/bin, QML modules in Qt's own QML
+# directory, so no import path has to be configured) with sudo, and keeps
+# cmake's list of what it installed in ~/.local/share/risograph/ so it can
+# be removed again:  xargs -d '\n' sudo rm -f < that-file
+#
+# UNTESTED on a real Kali or Parrot VM: written from Quickshell's BUILD.md.
+# Read it before running it; it downloads the source with git.
+set -eu
+RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
+. "$RISO_DIR/riso-lib"
+
+for a in "$@"; do
+    case $a in -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+done
+
+URLS="https://git.outfoxxed.me/quickshell/quickshell.git
+https://github.com/quickshell-mirror/quickshell.git"
+
+# ---- build dependencies (Debian names: Kali, Parrot, Debian, Ubuntu) ----
+DEPS="git cmake ninja-build pkg-config g++ qt6-base-dev qt6-base-private-dev
+qt6-declarative-dev qt6-declarative-private-dev qt6-shadertools-dev spirv-tools
+libcli11-dev libxcb1-dev qml6-module-qtquick-shapes qml6-module-qtquick-window
+qml6-module-qtqml-workerscript qt6-svg-plugins"
+
+if riso_have apt-get; then
+    absent=''
+    for p in $DEPS; do
+        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || absent="$absent $p"
+    done
+    if [ -n "$absent" ]; then
+        printf 'build packages to install:%s\n' "$absent"
+        printf 'install them with apt? [y/N] '
+        read -r ans || ans=n
+        case $ans in y|Y|yes|YES) ;; *) riso_die "cannot build without them" ;; esac
+        sudo apt-get update
+        # shellcheck disable=SC2086
+        sudo apt-get install -y --no-install-recommends $absent
+    fi
+else
+    riso_err "not an apt system: install CMake, Ninja, Qt 6 (base, declarative, shadertools, with private headers), SPIRV-Tools, CLI11 and libxcb yourself"
+fi
+for c in git cmake ninja pkg-config; do riso_need "$c"; done
+
+QML_DIR=$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || qmake6 -query QT_INSTALL_QML 2>/dev/null || true)
+case $QML_DIR in
+    /usr/*) ;;
+    *) riso_die "cannot tell where Qt 6 keeps its QML modules (qtpaths6 --query QT_INSTALL_QML)" ;;
+esac
+
+# ---- the source ----
+work=$(mktemp -d "${TMPDIR:-/tmp}/riso-qs.XXXXXX")
+trap 'rm -rf "$work"' EXIT INT TERM
+
+ref=${QS_REF:-}
+src=''
+for url in $URLS; do
+    r=$ref
+    if [ -z "$r" ]; then
+        r=$(git ls-remote --tags --refs "$url" 'v*' 2>/dev/null |
+            sed 's|.*refs/tags/||' | sort -V | tail -n 1) || r=''
+        [ -n "$r" ] || continue
+    fi
+    printf 'fetching Quickshell %s from %s\n' "$r" "$url"
+    if git clone --quiet --depth 1 --branch "$r" "$url" "$work/quickshell"; then
+        src="$work/quickshell"; ref=$r
+        break
+    fi
+done
+[ -n "$src" ] || riso_die "could not fetch the source (set QS_REF to a tag that exists?)"
+
+case $ref in
+    v0.[012].*|v0.[012]) riso_die "$ref is older than 0.3, which this shell needs (I3IpcListener)" ;;
+esac
+
+# ---- configure, build, install ----
+jobs=${QS_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+cmake -S "$src" -B "$work/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DINSTALL_QML_PREFIX="${QML_DIR#/usr/}" \
+    -DDISTRIBUTOR="Risograph (riso-build-quickshell)" \
+    -DX11=ON \
+    -DI3=ON -DI3_IPC=ON \
+    -DSERVICE_NOTIFICATIONS=ON \
+    -DWAYLAND=OFF -DSCREENCOPY=OFF -DHYPRLAND=OFF \
+    -DSERVICE_PAM=OFF -DSERVICE_POLKIT=OFF -DSERVICE_GREETD=OFF \
+    -DSERVICE_PIPEWIRE=OFF -DSERVICE_UPOWER=OFF \
+    -DBLUETOOTH=OFF -DNETWORK=OFF \
+    -DCRASH_REPORTER=OFF -DUSE_JEMALLOC=OFF
+cmake --build "$work/build" --parallel "$jobs"
+sudo cmake --install "$work/build"
+
+mkdir -p "$DATA/risograph"
+cp -f "$work/build/install_manifest.txt" "$DATA/risograph/quickshell-manifest.txt" 2>/dev/null || true
+
+if qs --version >/dev/null 2>&1; then
+    riso_ok "$(qs --version | head -n 1)"
+    [ -f "$DATA/risograph/quickshell-manifest.txt" ] &&
+        printf 'installed files listed in %s\n' "${DATA#"$HOME"/}/risograph/quickshell-manifest.txt"
+else
+    riso_die "built and installed, but qs does not run: see the output above"
+fi
