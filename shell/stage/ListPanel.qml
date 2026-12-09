@@ -38,6 +38,20 @@ Item {
 
     readonly property var rows: !filterable || query === "" ? items
         : Fuzzy.rank(items.filter(r => r.kind !== "section"), query, searchKeys)
+
+    // What the list shows: the rows, each with a key of its own. The model
+    // compares them by it, so a row whose badge flips (ON / OFF, SURE?) is
+    // updated in place and re-stamped, a row that goes leaves the others where
+    // they are, and the list neither scrolls back to the top nor rebuilds
+    // every row: it only touches the rows that changed.
+    readonly property var keyedRows: {
+        const seen = {}
+        return rows.map(r => {
+            const id = identity(r)
+            seen[id] = (seen[id] || 0) + 1
+            return Object.assign({ _k: id + "#" + seen[id] }, r)
+        })
+    }
     readonly property var current: list.currentIndex >= 0 && list.currentIndex < rows.length
         ? rows[list.currentIndex] : null
     readonly property int listHeight: {
@@ -289,7 +303,10 @@ Item {
         ListView {
             id: list
             anchors.fill: parent
-            model: panel.rows
+            model: ScriptModel {
+                values: panel.keyedRows
+                objectProp: "_k"
+            }
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
             currentIndex: -1
@@ -312,6 +329,8 @@ Item {
                 tw: list.currentItem && panel.current ? list.width - 14 : 0
                 th: panel.rowHeight - 6
                 register: 3
+                // it inks in with the row it marks as the rows arrive
+                opacity: list.currentItem && list.currentItem.reveal !== undefined ? list.currentItem.reveal : 1
 
                 // the plate is pressed into the paper when a row runs
                 transform: Scale {

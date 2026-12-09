@@ -23,7 +23,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     anchors.bottom: true
     margins.bottom: 64 - pad
-    implicitWidth: 332 + pad * 2
+    implicitWidth: 360 + pad * 2
     implicitHeight: 80 + pad * 2
     color: "transparent"
     mask: Region {}
@@ -62,7 +62,7 @@ PanelWindow {
         onTriggered: leave.start()
     }
 
-    // room around the card for its tilt and shadow
+    // room around the card for its turn and shadow
     readonly property int pad: 14
 
     Item {
@@ -72,9 +72,13 @@ PanelWindow {
         width: osd.width - osd.pad * 2
         height: osd.height - osd.pad * 2
         opacity: 0
+        // It rises into place; the turn is the card's own and never moves
+        // (a turn that changes would have every letter rasterised again in
+        // each frame; a fixed one is drawn from the same cached glyphs).
+        property real rise: 10
         transform: [
-            Translate { id: rise; y: 10 },
-            Rotation { id: tilt; origin.x: sheet.width / 2; origin.y: sheet.height / 2; angle: -1.4 }
+            Translate { y: Math.round(sheet.rise) },
+            Rotation { origin.x: sheet.width / 2; origin.y: sheet.height / 2; angle: -1.4 }
         ]
 
         Card {
@@ -125,8 +129,8 @@ PanelWindow {
 
                     Meter {
                         value: osd.value
-                        count: 18
-                        dot: 9
+                        count: 16
+                        dot: 8
                         muted: osd.muted
                         inkColor: Theme.accent
                     }
@@ -193,16 +197,14 @@ PanelWindow {
     ParallelAnimation {
         id: enter
         NumberAnimation { target: sheet; property: "opacity"; from: 0; to: 1; duration: Motion.fast }
-        NumberAnimation { target: rise; property: "y"; from: 10; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
-        NumberAnimation { target: tilt; property: "angle"; from: -2.4; to: -1.4; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
+        NumberAnimation { target: sheet; property: "rise"; from: 10; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
         ScriptAction { script: if (osd.kind !== "volume") badge.thunk() }
     }
 
     ParallelAnimation {
         id: leave
         NumberAnimation { target: sheet; property: "opacity"; to: 0; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
-        NumberAnimation { target: rise; property: "y"; to: 8; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
-        NumberAnimation { target: tilt; property: "angle"; to: -0.4; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
+        NumberAnimation { target: sheet; property: "rise"; to: 8; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
         onFinished: osd.visible = false
     }
 }

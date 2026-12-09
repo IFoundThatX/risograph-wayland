@@ -281,11 +281,11 @@ Singleton {
     // A sway command, as a binding would run it: our own `nop riso` words go
     // straight to the switchboard (sway reports bindings, not commands), and
     // the config's variables ($riso, $ws1...) are spelled out first.
-    function i3(command) {
-        let c = String(command)
+    function i3(line) {
+        let c = String(line)
         for (const k of Object.keys(Wm.vars)) c = c.split("$" + k).join(Wm.vars[k])
         const m = /^\s*nop\s+riso\s+(.+)$/.exec(c)
-        if (m) command(m[1])
+        if (m) root.command(m[1])
         else Wm.dispatch(c)
     }
 
@@ -333,7 +333,7 @@ Singleton {
         const n = Notices
         const up = Math.round((Date.now() - startedAt) / 1000)
         const rows = [
-            ["version", version + " (quickshell)"],
+            ["version", version + " (Wayland: Quickshell on sway)"],
             ["uptime", Math.floor(up / 3600) + "h" + Math.floor(up % 3600 / 60) + "m" + (up % 60) + "s"],
             ["theme", Theme.theme],
             ["renderer", Paths.env("QT_QUICK_BACKEND", "") || "default"],

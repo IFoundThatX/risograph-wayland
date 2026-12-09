@@ -18,10 +18,13 @@ Singleton {
     property bool started: false
     property string last: ""
 
-    // the picture the desks show: a PNG path, or "" for plain paper
-    readonly property string wallpaper: pick.text.trim()
-    // bumped when riso-wallpaper rewrites the same path (a theme switch
-    // renders the same composition anew): the desks reload it
+    // The picture the desks show: a file:// URL, or "" for plain paper. It
+    // carries a generation, bumped on every rewrite of the name, so the same
+    // path rendered anew (a theme switch redraws the same composition) is
+    // read again. One property, set in one step: a desk that saw the name
+    // and the generation change one after the other would take the first
+    // half-change for a picture of its own.
+    property string picture: ""
     property int generation: 0
 
     function start() {
@@ -71,6 +74,10 @@ Singleton {
 
     property WatchedFile pick: WatchedFile {
         path: Paths.run + "/wallpaper"
-        onUpdated: root.generation++
+        onUpdated: {
+            const p = text.trim()
+            root.generation++
+            root.picture = p !== "" ? "file://" + p + "?" + root.generation : ""
+        }
     }
 }

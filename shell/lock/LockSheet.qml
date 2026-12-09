@@ -34,6 +34,22 @@ Item {
         precision: SystemClock.Minutes
     }
 
+    // someone is at the keys: typed in the last 20s (or the sheet just came)
+    property bool awake: true
+    Timer {
+        id: doze
+        interval: 20000
+        running: true
+        onTriggered: sheet.awake = false
+    }
+    Connections {
+        target: sheet.lock
+        function onBufferChanged() {
+            sheet.awake = true
+            doze.restart()
+        }
+    }
+
     // the keys go here; nothing it holds is ever drawn
     TextInput {
         id: field
@@ -91,14 +107,14 @@ Item {
             width: 480
             height: 176
 
-            transform: [
-                Translate { id: drop; y: 16 },
-                Translate { id: shakeX; x: 0 },
-                Rotation { id: tilt; origin.x: cardBox.width / 2; origin.y: cardBox.height / 2; angle: -1 }
-            ]
+            // whole pixels only: the text stays crisp as the card moves
+            property real dropY: 16
+            property real shakeX: 0
+            transform: Translate { x: Math.round(cardBox.shakeX); y: Math.round(cardBox.dropY) }
             opacity: 0
 
             Card {
+                id: lockCard
                 anchors.fill: parent
                 elev: 6
                 rule: 3
@@ -151,7 +167,9 @@ Item {
                                 }
                             }
 
-                            // the caret: a block, blinking only while waiting for you
+                            // the caret: a block, blinking while someone is at
+                            // the keys; left alone, it holds still (a locked
+                            // screen left for the night draws no frames)
                             Rectangle {
                                 width: 10
                                 height: 22
@@ -163,7 +181,8 @@ Item {
                                     property bool on: true
                                     interval: 600
                                     repeat: true
-                                    running: Motion.enabled && sheet.visible && sheet.lock.phase !== "checking"
+                                    running: Motion.enabled && sheet.visible && sheet.awake
+                                             && sheet.lock.phase !== "checking"
                                     onTriggered: on = !on
                                     onRunningChanged: on = true
                                 }
@@ -199,11 +218,11 @@ Item {
                 }
             }
 
-            // the folder tab
+            // the folder tab (it rides on the face as the face lands)
             Stamp {
                 id: tab
-                x: 22
-                y: -15
+                x: 22 + Math.round(lockCard.lift)
+                y: -15 + Math.round(lockCard.lift)
                 text: "SESSION LOCKED"
                 icon: "lock"
                 fill: Theme.hilite
@@ -256,8 +275,8 @@ Item {
         id: enter
         running: true
         NumberAnimation { target: cardBox; property: "opacity"; from: 0; to: 1; duration: Motion.fast }
-        NumberAnimation { target: drop; property: "y"; from: 16; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
-        NumberAnimation { target: tilt; property: "angle"; from: -1; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
+        NumberAnimation { target: cardBox; property: "dropY"; from: 16; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
+        NumberAnimation { target: lockCard; property: "lift"; from: -5; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
         SequentialAnimation {
             PauseAnimation { duration: Motion.enabled ? 140 : 0 }
             ScriptAction { script: tab.thunk() }
@@ -266,10 +285,10 @@ Item {
 
     SequentialAnimation {
         id: shake
-        NumberAnimation { target: shakeX; property: "x"; to: -9; duration: 50 }
-        NumberAnimation { target: shakeX; property: "x"; to: 8; duration: 90 }
-        NumberAnimation { target: shakeX; property: "x"; to: -5; duration: 80 }
-        NumberAnimation { target: shakeX; property: "x"; to: 0; duration: 70 }
+        NumberAnimation { target: cardBox; property: "shakeX"; to: -9; duration: 50 }
+        NumberAnimation { target: cardBox; property: "shakeX"; to: 8; duration: 90 }
+        NumberAnimation { target: cardBox; property: "shakeX"; to: -5; duration: 80 }
+        NumberAnimation { target: cardBox; property: "shakeX"; to: 0; duration: 70 }
     }
 
     SequentialAnimation {
@@ -293,7 +312,7 @@ Item {
         }
         ParallelAnimation {
             NumberAnimation { target: cardBox; property: "opacity"; to: 0; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
-            NumberAnimation { target: drop; property: "y"; to: 8; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
+            NumberAnimation { target: cardBox; property: "dropY"; to: 8; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
         }
     }
 

@@ -12,9 +12,17 @@ import qs.ink
 // the panel: the sheet dimmed and printed over with a soft halftone, as the
 // site's modals.
 //
-// A panel is pressed down onto the sheet (up 16px, out of a -1deg tilt, on
-// the overshooting curve) with its title tag stamped a beat later; it leaves
-// as the site's toasts leave. Switching panels flips the card.
+// The dimmed sheet is laid down whole, in the panel's first frame, and
+// lifted whole when it has gone: it covers the screen, and every frame of a
+// fade would make sway composite (and a VM's display ship) the whole screen
+// again. All the motion is in the panel itself, a small part of it. The panel
+// drops onto the sheet (down 16px, on the overshooting curve) held above the
+// paper, and lands: its face comes down onto its own hard shadow, pressing
+// into it for a moment. Its title tag is stamped a beat later; it leaves
+// lifting off as it fades. Only translation and opacity move: text keeps its
+// cached glyphs, where a turned or scaled panel would have every letter
+// rasterised again in each frame. Switching panels drops the card and deals
+// the next one.
 PanelWindow {
     id: stage
 
@@ -79,14 +87,16 @@ PanelWindow {
         Keys.onEscapePressed: Riso.close()
 
         // ---- the backdrop ----
+        // Laid down and lifted whole, never faded (see the top). The dim is
+        // the theme's final paper colour, not the one easing during a theme
+        // switch: a fading colour would repaint the whole screen each frame.
         Item {
             id: backdrop
             anchors.fill: parent
-            opacity: 0
 
             Rectangle {
                 anchors.fill: parent
-                color: Theme.alpha(Theme.bg, 0.6)
+                color: Theme.alpha(Theme.target("BG"), 0.6)
             }
             Halftone {
                 anchors.fill: parent
@@ -113,13 +123,12 @@ PanelWindow {
             y: Math.round(Math.max(36, Math.min(parent.height * 0.12, parent.height - height - 24)))
             opacity: 0
 
-            transform: [
-                Translate { id: drop; y: 16 },
-                Rotation { id: tilt; origin.x: sheet.width / 2; origin.y: sheet.height / 2; angle: -1 },
-                Scale { id: squash; origin.x: sheet.width / 2; origin.y: sheet.height / 2 }
-            ]
+            // whole pixels only: text and rules stay crisp as it moves
+            property real dropY: 16
+            transform: Translate { y: Math.round(sheet.dropY) }
 
             Card {
+                id: card
                 anchors.fill: parent
                 elev: 6
                 rule: 3
@@ -136,10 +145,11 @@ PanelWindow {
             }
 
             // the folder tab: the panel's name, stamped on the card's edge
+            // (it rides on the face as the face lands)
             Stamp {
                 id: tag
-                x: 18
-                y: -15
+                x: 18 + Math.round(card.lift)
+                y: -15 + Math.round(card.lift)
                 text: loader.item ? loader.item.title : ""
                 icon: loader.item ? loader.item.icon : ""
                 fill: Theme.hilite
@@ -155,33 +165,35 @@ PanelWindow {
 
     // ---- motion ----
 
+    // in: dropped onto the sheet, held above the paper (the face 5px off its
+    // shadow), then landed: the face presses past its shadow's edge and
+    // settles, on the overshooting curve
     ParallelAnimation {
         id: enter
-        NumberAnimation { target: backdrop; property: "opacity"; to: 1; duration: Motion.base; easing.type: Easing.OutCubic }
         NumberAnimation { target: sheet; property: "opacity"; from: 0; to: 1; duration: Motion.fast }
-        NumberAnimation { target: drop; property: "y"; from: 16; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
-        NumberAnimation { target: tilt; property: "angle"; from: -1; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
-        NumberAnimation { target: squash; properties: "xScale,yScale"; from: 0.97; to: 1; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
+        NumberAnimation { target: sheet; property: "dropY"; from: 16; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
+        NumberAnimation { target: card; property: "lift"; from: -5; to: 0; duration: Motion.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.popCurve }
         SequentialAnimation {
             PauseAnimation { duration: Motion.enabled ? 120 : 0 }
             ScriptAction { script: tag.thunk() }
         }
     }
 
+    // out: lifted off the paper as it fades; the sheet goes with it
     ParallelAnimation {
         id: leave
-        NumberAnimation { target: backdrop; property: "opacity"; to: 0; duration: Motion.base; easing.type: Easing.InQuad }
-        NumberAnimation { target: sheet; property: "opacity"; to: 0; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
-        NumberAnimation { target: drop; property: "y"; to: 8; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
-        NumberAnimation { target: tilt; property: "angle"; to: 1; duration: Motion.enabled ? 200 : 0; easing.type: Easing.InQuad }
+        NumberAnimation { target: sheet; property: "opacity"; to: 0; duration: Motion.enabled ? 140 : 0; easing.type: Easing.InQuad }
+        NumberAnimation { target: sheet; property: "dropY"; to: 8; duration: Motion.enabled ? 140 : 0; easing.type: Easing.InQuad }
+        NumberAnimation { target: card; property: "lift"; to: -3; duration: Motion.enabled ? 140 : 0; easing.type: Easing.OutQuad }
         onFinished: stage.finishClose()
     }
 
+    // another panel: this one drops away, the next is dealt in
     SequentialAnimation {
         id: flip
         ParallelAnimation {
             NumberAnimation { target: sheet; property: "opacity"; to: 0; duration: Motion.quick }
-            NumberAnimation { target: squash; properties: "xScale,yScale"; to: 0.96; duration: Motion.quick }
+            NumberAnimation { target: sheet; property: "dropY"; to: 6; duration: Motion.quick; easing.type: Easing.InQuad }
         }
         ScriptAction {
             script: {

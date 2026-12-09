@@ -23,6 +23,7 @@ else
     riso_die "wallpaper not found: $arg"
 fi
 
-printf '%s\n' "$marker" > "$RISO_CONF/wallpaper"
+printf '%s\n' "$marker" > "$RISO_CONF/wallpaper.$$"
+mv -f "$RISO_CONF/wallpaper.$$" "$RISO_CONF/wallpaper"
 "$RISO_BIN/riso-wallpaper" || true
 riso_ok "wallpaper: $marker"

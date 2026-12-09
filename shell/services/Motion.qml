@@ -18,8 +18,8 @@ Singleton {
     readonly property int base: enabled ? 220 : 0
     readonly property int slow: enabled ? 420 : 0
     readonly property int pop: enabled ? 400 : 0
-    readonly property int reveal: enabled ? 500 : 0
-    readonly property int stagger: enabled ? 28 : 0
+    readonly property int reveal: enabled ? 360 : 0
+    readonly property int stagger: enabled ? 22 : 0
 
     readonly property var standard: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
     readonly property var out: [0.0, 0.0, 0.58, 1.0, 1.0, 1.0]

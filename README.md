@@ -31,27 +31,57 @@ composite: here that is sway.
 
 ## In a VM
 
-Measured in an isolated sway session (pixman renderer) at 1920×1080, the way
-the i3 edition was measured:
+Measured in an isolated sway session (pixman renderer) at 1920×1080:
 
-| | i3 edition (X11) | Wayland edition |
-| --- | --- | --- |
-| shell memory (PSS), fresh | ~42 MB | ~53 MB (see below) |
-| shell memory after two rounds of every panel | ~80 MB, then flat | ~75 MB, then flat |
-| shell threads at rest | 6 | 7 (two are Wayland event threads) |
-| shell at idle | the clock's digit roll once a minute: ~60 wakeups, 0–20 ms CPU a minute | the same roll: ~80–90 wakeups, ~10 ms CPU a minute |
-| display server at idle | X server: no wakeups between the clock's rolls (picom not measured) | sway: ~56 wakeups a minute, ~0 ms CPU |
-| display server memory | not measured | sway ~64 MB RSS, 40 MB of it the clients' shared buffers (the desk, the bar) |
-| typing and moving in a panel | shell 0.8 s CPU per 5 s; X server 0.26–0.49 s, picom 0.03–0.06 s | shell 0.59 s per 3.3 s; sway 0.09 s |
+| | Wayland edition |
+| --- | --- |
+| shell memory (PSS), fresh | ~63 MB: ~37 MB its own (the wallpaper alone is 8 MB), ~22 MB Qt's libraries (shared with any other Qt program), ~12 MB window buffers it shares with sway |
+| after two rounds of every panel | ~73 MB, then flat (the panel sheet keeps its buffers for the next panel) |
+| shell threads at rest | 7 (two are Qt's Wayland event threads) |
+| shell at idle | no frames between the clock's minute rolls (12 wakeups in 50 s); the roll is ~28 small frames, ~10–30 ms CPU a minute |
+| sway at idle | ~56 wakeups a minute, ~0 ms CPU; ~64 MB RSS, 40 MB of it the clients' shared buffers |
+| opening and closing a panel | shell ~120 ms CPU, sway ~30 ms (before this round: ~350 ms and ~70 ms) |
+| typing in the launcher: open, 7 letters, 3 moves, 7 deletes, close (4.8 s) | shell 0.32–0.40 s CPU, sway 0.06–0.08 s |
 
-The fresh figure is higher because the desk is the shell's now: its
-full-screen buffers are shared memory, counted half in the shell and half in
-sway, where the i3 edition left the wallpaper to the X server.
+The i3 edition measured ~42 MB fresh: there the X server holds the wallpaper,
+which on Wayland is the shell's own desk, and its window buffers.
 
-Beyond that, the shell costs about the same on both, and the display side is
-cheaper here: sway alone, instead of an X server plus picom. The pointer
-tests ran with sway on its X11 backend inside Xvfb, since a headless sway
-has no pointer.
+### Why it stays smooth
+
+In a VM, every pixel that changes costs three times: the shell paints it (on
+the CPU), sway composites it again with every window over it (on the CPU),
+and the virtual GPU ships it to the host's window (SPICE, VNC, VMware's
+display), which is the slowest part. So the shell is built to change as few
+pixels per frame as it can:
+
+- **Nothing fades the whole screen.** The dimmed sheet behind a panel is laid
+  down in the panel's first frame and lifted after it, instead of fading
+  through a dozen full-screen frames; a new wallpaper is rolled on in bands,
+  top to bottom, each band printed once; the theme's colours ease only on
+  the bar, the panels and the notices, while the full-screen surfaces (the
+  desk's paper, the panel sheet) take the new colour at once.
+- **Shadows are only what shows.** A window's hard shadow is two 4px strips
+  (its right edge and its bottom), not a window-sized block behind it, so a
+  window opening, closing or being resized changes a few thin strips of the
+  desk, not the whole area under it.
+- **Only translation and opacity move.** Qt's software renderer draws text
+  from cached glyphs; a card that turns or scales while it moves has every
+  letter rasterised again in every frame. Panels and notices now drop in and
+  land on their own shadows instead of tilting and scaling; motion is
+  rounded to whole pixels, so text stays crisp. (The fixed tilts, the OSD's
+  -1.4°, cost nothing after the first frame.)
+- **What a card covers is not drawn.** Each card has a square, solid core,
+  which the software renderer counts as opaque, so the halftoned sheet under
+  a panel is not repainted each time the panel changes.
+- **Lists change in place.** A panel's rows are matched by key: a switch
+  that flips re-stamps its own badge, a row that goes leaves the others where
+  they are, and the list never rebuilds or scrolls back to the top.
+- **A locked screen left alone draws nothing.** The caret blinks while
+  someone types, then holds still.
+
+Measured on this rig, a panel's frames went from 1–6 ms each to under 1 ms
+(all but the first, full-screen one, ~4 ms), and opening and closing a panel
+from about 350 ms of shell CPU to about 120 ms.
 
 Caveats worth knowing before switching a VM to Wayland:
 
@@ -71,7 +101,7 @@ Caveats worth knowing before switching a VM to Wayland:
 
 | | |
 | --- | --- |
-| desk | one per output, under every window: the paper, the theme's wallpaper composition (cross-faded on change) and the hard shadow of each visible window, which slides out from under a new window as it opens |
+| desk | one per output, under every window: the paper, the theme's wallpaper composition (rolled on in bands when it changes) and the hard shadow of each visible window, which grows out from under a new window as it opens |
 | bar | skull tile and wordmark, workspace tabs under a sliding plate, the focused window typed out, target, VPN or LAN address, volume, quiet mode, rolling clock |
 | notices | speech-balloon cards under the bar, all in one surface (so the stack slides smoothly): urgency strip, markup, images, action stamps, progress meters, a burning fuse for the timeout, a starburst on critical ones; only the cards take clicks |
 | OSD | volume as halftone dots, switches stamped ON or OFF, "COPIED" |
@@ -79,9 +109,12 @@ Caveats worth knowing before switching a VM to Wayland:
 | lock screen | a classified file on the desk: rolling clock, SESSION LOCKED tab, what you type shown only as redaction bars, DENIED slammed on a wrong password, GRANTED on the right one |
 | services | notification server, idle lock, clipboard history (memory only, password managers skipped), VPN and LAN addresses, output changes, dynamic tiling |
 
-The motion is the site's: enter 400 ms on `cubic-bezier(.34,1.56,.64,1)` from
-10px below and a -1° tilt, leave 200 ms tipping 1° as it drops; lists reveal
-28 ms apart; a theme change cross-fades every ink in 420 ms.
+The motion is the site's curves, kept to what a CPU paints cheaply: a panel
+drops 16px onto the sheet in 400 ms on `cubic-bezier(.34,1.56,.64,1)`, held
+5px above the paper, and lands, its face pressing past its shadow's edge for
+a moment; it leaves in 140 ms, lifting off as it fades. Notices rise 10px on
+the same curve and drop 8px as they leave; lists reveal 22 ms apart; a theme
+change eases every ink on the bar and the panels in 420 ms.
 `riso-ctl set MOTION off` stills all of it.
 
 ## The lock screen

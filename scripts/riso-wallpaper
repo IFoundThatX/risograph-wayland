@@ -33,7 +33,21 @@ if [ -n "$src" ]; then
     esac
     if [ "$stale" = 1 ]; then
         mkdir -p "$dir"
-        rm -f "$dir/$key"-*.png
+        # Renders of this key that the source (or the theme) has outdated
+        # go; current ones at other sizes stay, so a VM window resized back
+        # is a lookup again, and the picture on the desk right now is never
+        # pulled from under it. Only the three newest sizes are kept.
+        riso_read "$RISO_RUN/wallpaper" shown
+        for f in "$dir/$key"-*.png; do
+            [ -f "$f" ] && [ "$f" != "$shown" ] || continue
+            if [ "$src" -nt "$f" ] || { case $src in *.svg) [ "$THEMEROOT/$THEME/theme.conf" -nt "$f" ] ;; *) false ;; esac; }; then
+                rm -f "$f"
+            fi
+        done
+        # shellcheck disable=SC2012
+        ls -t "$dir/$key"-*.png 2>/dev/null | tail -n +3 | while IFS= read -r f; do
+            [ "$f" = "$shown" ] || rm -f "$f"
+        done
         case $src in
             *.svg)
                 tmp="$out.$$"
@@ -60,8 +74,11 @@ fi
 
 [ "${RISO_LIVE:-1}" = 1 ] || exit 0
 mkdir -p "$RISO_RUN"
+# written whole and renamed into place: the desk never reads half a name
+tmp="$RISO_RUN/wallpaper.$$"
 if [ -n "$out" ] && [ -f "$out" ]; then
-    printf '%s\n' "$out" > "$RISO_RUN/wallpaper"
+    printf '%s\n' "$out" > "$tmp"
 else
-    printf '\n' > "$RISO_RUN/wallpaper"     # plain paper: the theme's colour
+    printf '\n' > "$tmp"                    # plain paper: the theme's colour
 fi
+mv -f "$tmp" "$RISO_RUN/wallpaper"

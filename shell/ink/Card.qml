@@ -35,8 +35,9 @@ Item {
 
     Item {
         id: body
-        x: root.lift
-        y: root.lift
+        // whole pixels: the face's text and rules stay crisp while it moves
+        x: Math.round(root.lift)
+        y: Math.round(root.lift)
         width: root.width - root.elev
         height: root.height - root.elev
 
@@ -60,6 +61,19 @@ Item {
             x: root.stripWidth
             width: root.radius
             height: parent.height
+            color: root.fill
+        }
+        // The same paper again, square, inside the rounded corners. Qt's
+        // software renderer only counts square, solid shapes as opaque, and
+        // never paints what lies under an opaque one: with this, whatever
+        // the card covers (a dimmed, halftoned screen) is not redrawn under
+        // it each time the card changes.
+        Rectangle {
+            visible: root.fill.a === 1
+            x: root.hasStrip ? root.stripWidth : root.radius
+            y: root.radius
+            width: parent.width - x - root.radius
+            height: parent.height - root.radius * 2
             color: root.fill
         }
 

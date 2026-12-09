@@ -23,6 +23,12 @@ Item {
     property int rule: 2
     property bool springy: true
 
+    // Its first placement is not a move: the plate is simply put there
+    // (sliding in from the corner would read as a glitch), and moves from
+    // there on.
+    property bool placed: false
+    onTwChanged: if (!placed && tw > 0) Qt.callLater(() => { root.placed = true })
+
     Rectangle {
         x: root.tx + root.register
         y: root.ty + root.register
@@ -32,10 +38,10 @@ Item {
         color: root.ghost
         visible: root.tw > 0
 
-        Behavior on x { NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
-        Behavior on y { NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
-        Behavior on width { NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
-        Behavior on height { NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
+        Behavior on x { enabled: root.placed; NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
+        Behavior on y { enabled: root.placed; NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
+        Behavior on width { enabled: root.placed; NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
+        Behavior on height { enabled: root.placed; NumberAnimation { duration: Motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
     }
 
     Rectangle {
@@ -49,9 +55,9 @@ Item {
         border.color: root.edge
         visible: root.tw > 0
 
-        Behavior on x { NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: root.springy ? Motion.popCurve : Motion.standard } }
-        Behavior on y { NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: root.springy ? Motion.popCurve : Motion.standard } }
-        Behavior on width { NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
-        Behavior on height { NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
+        Behavior on x { enabled: root.placed; NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: root.springy ? Motion.popCurve : Motion.standard } }
+        Behavior on y { enabled: root.placed; NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: root.springy ? Motion.popCurve : Motion.standard } }
+        Behavior on width { enabled: root.placed; NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
+        Behavior on height { enabled: root.placed; NumberAnimation { duration: Motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.standard } }
     }
 }
