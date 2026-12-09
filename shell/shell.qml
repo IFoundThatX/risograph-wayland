@@ -2,12 +2,15 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.bar
+import qs.desk
+import qs.lock
 import qs.notices
 import qs.overlays
 import qs.stage
 
-// Risograph, as a Quickshell shell: bar, notices, OSD and keyboard panels in
-// one process, for i3 on X11. Started by riso-session; see README.md.
+// Risograph, as the whole desktop shell on Wayland: the desk (wallpaper and
+// the windows' shadows), bar, notices, OSD, keyboard panels and the lock
+// screen, in one process, on sway. Started by riso-session; see README.md.
 ShellRoot {
     id: root
 
@@ -24,7 +27,7 @@ ShellRoot {
             return
         }
         const touched = [Paths.home, Settings.loaded, Motion.enabled, Theme.bg, Tools.ready,
-                         Wm.connected, Notices.count, Compositor.state, Riso.version]
+                         Wm.connected, Notices.count, Display.started, Riso.version]
         Riso.start()
         ready = touched.length > 0
     }
@@ -47,7 +50,17 @@ ShellRoot {
 
     Variants {
         model: root.ready ? Quickshell.screens : []
+        Desk {}
+    }
+
+    Variants {
+        model: root.ready ? Quickshell.screens : []
         Bar {}
+    }
+
+    LazyLoader {
+        active: root.ready
+        Lock {}
     }
 
     LazyLoader {

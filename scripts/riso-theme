@@ -27,9 +27,9 @@ if [ "$previous" = "$req" ] && [ -n "$chosen" ] && [ "${RISO_FORCE_WALLPAPER:-0}
 fi
 
 riso_render \
-    "$TROOT/i3.config"      "$CONF/i3/config" \
+    "$TROOT/sway.config"    "$CONF/sway/config" \
+    "$TROOT/foot.ini"       "$CONF/foot/foot.ini" \
     "$TROOT/kitty.conf"     "$CONF/kitty/kitty.conf" \
-    "$TROOT/picom.conf"     "$RISO_CONF/picom.conf" \
     "$TROOT/gtk3.css"       "$CONF/gtk-3.0/gtk.css" \
     "$TROOT/gtk3.settings"  "$CONF/gtk-3.0/settings.ini" \
     "$TROOT/gtk4.css"       "$CONF/gtk-4.0/gtk.css" \
@@ -37,6 +37,14 @@ riso_render \
     "$TROOT/tmux.conf"      "$CONF/tmux/tmux.conf" \
     "$TROOT/nvim.lua"       "$CONF/nvim/init.lua" \
     || riso_die "aborting: fix the templates"
+
+# foot renamed its palette section ([colors] became [colors-dark]) and each
+# version only knows its own name: ask the installed foot which one it takes.
+foot_ini="$CONF/foot/foot.ini"
+if riso_have foot && [ -f "$foot_ini" ] && ! foot -c "$foot_ini" --check-config >/dev/null 2>&1; then
+    sed -i 's/^\[colors\]$/[colors-dark]/' "$foot_ini"
+    foot -c "$foot_ini" --check-config >/dev/null 2>&1 || riso_err "foot rejects $foot_ini (foot -c $foot_ini --check-config)"
+fi
 
 riso_write_active "$req"
 riso_grain                          # the paper texture, drawn once
@@ -48,18 +56,15 @@ riso_session || live=0
 RISO_LIVE=$live "$RISO_BIN/riso-wallpaper-set" "$WALLPAPER" >/dev/null || true
 
 if [ "$live" = 1 ]; then
-    # The shell sees the new snapshot and re-inks itself (and has the picom
-    # it supervises re-read its config); a word over IPC makes sure. Without
-    # the shell, a picom of someone else's is told directly.
-    riso_shell_call reload theme >/dev/null 2>&1 ||
-        { pkill -USR1 -x picom 2>/dev/null || true; }
-    riso_have i3-msg && i3-msg reload >/dev/null 2>&1 || true
+    # The shell sees the new snapshot and re-inks itself (the lock sheet
+    # included: it is drawn by the shell); a word over IPC makes sure.
+    riso_shell_call reload theme >/dev/null 2>&1 || true
+    riso_have swaymsg && swaymsg reload >/dev/null 2>&1 || true
     pkill -USR1 -x kitty 2>/dev/null || true      # kitty re-reads its config
+    # foot reads its config when a window opens: new terminals wear the theme
     if riso_have tmux && [ -n "$(tmux list-sessions 2>/dev/null | head -1)" ]; then
         tmux source-file "$CONF/tmux/tmux.conf" >/dev/null 2>&1 || true
     fi
-    # The lock sheet renders now, in the background, so locking never waits.
-    nice -n 10 "$RISO_BIN/riso-lock" --prepare >/dev/null 2>&1 &
 fi
 
 riso_ok "theme: $req  ($NAME, $VARIANT, wallpaper: $WALLPAPER)"

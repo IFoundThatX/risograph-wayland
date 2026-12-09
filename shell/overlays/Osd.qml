@@ -1,39 +1,33 @@
 import QtQuick
-import QtQuick.Window
 import Quickshell
+import Quickshell.Wayland
 import qs.services
 import qs.ink
 
-// The on-screen display, low in the middle of the screen you are on.
+// The on-screen display, low in the middle of the output you are on.
 //
 //   volume   the level as a row of halftone dots, inked in as it rises,
 //            red past 100%; the number rolls like a counter
 //   switch   a setting stamped ON or OFF, hard enough to bounce
 //   copy     what just went onto the clipboard
 //
-// It never takes the pointer (input passes through it) and it is unmapped
-// whenever it is not showing.
-Window {
+// An overlay surface that never takes the pointer or the keyboard (its input
+// region is empty), mapped only while it shows.
+PanelWindow {
     id: osd
 
-    flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
-    // Always created with an alpha channel: Qt picks the window's format once,
-    // and this window is made before picom starts. Without a compositor the
-    // paper below covers it whole (an X server without one shows no alpha).
+    screen: Wm.focusedScreen
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "riso-osd"
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    exclusionMode: ExclusionMode.Ignore
+    anchors.bottom: true
+    margins.bottom: 64 - pad
+    implicitWidth: 332 + pad * 2
+    implicitHeight: 80 + pad * 2
     color: "transparent"
-
-    Rectangle {
-        anchors.fill: parent
-        visible: !Compositor.composited
-        color: Theme.bg
-    }
-    width: 332 + pad * 2
-    height: 80 + pad * 2
+    mask: Region {}
     visible: false
-
-    readonly property var scr: Wm.focusedScreen
-    x: scr ? scr.x + Math.round((scr.width - width) / 2) : 0
-    y: scr ? scr.y + scr.height - height - 64 : 0
 
     property string kind: ""
     property real value: 0
@@ -68,7 +62,8 @@ Window {
         onTriggered: leave.start()
     }
 
-    readonly property int pad: Compositor.composited ? 14 : 0
+    // room around the card for its tilt and shadow
+    readonly property int pad: 14
 
     Item {
         id: sheet

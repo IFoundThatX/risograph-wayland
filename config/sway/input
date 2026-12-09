@@ -1,0 +1,20 @@
+# Input. The keyboard layout is not set here: riso-start passes the system's
+# (/etc/default/keyboard, what the console and Xorg use) to sway as
+# XKB_DEFAULT_*, so the session types like the rest of the machine. To pick
+# another one, uncomment and edit:
+#
+# input type:keyboard {
+#     xkb_layout us,es
+#     xkb_options grp:alt_shift_toggle
+# }
+
+input type:keyboard {
+    repeat_delay 300
+    repeat_rate 40
+}
+
+input type:touchpad {
+    tap enabled
+    natural_scroll disabled
+    dwt enabled
+}

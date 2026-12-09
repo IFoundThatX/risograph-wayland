@@ -9,7 +9,7 @@
 #   restore | history                bring back the last closed notice / open
 #                                    the notice history
 #   clip | clip-clear                clipboard history / forget it
-#   pause | resume                   hold notices (riso-lock uses these)
+#   lock [suspend]                   the lock sheet (then suspend, once locked)
 #   bar [on|off]                     show / hide the bar
 #   notice <title> [body] [low|normal|critical] [tag]
 #   osd volume|brightness <0..1.5> [muted]
@@ -21,9 +21,10 @@
 #                                    all, against the display; creates nothing
 #
 # Settings live in ~/.config/risograph/settings (KEY=value, shell syntax):
-#   MOTION AUTOTILE COMPOSITOR DND CLIPBOARD IDLE_LOCK   on|off
+#   MOTION AUTOTILE SHADOWS DND CLIPBOARD IDLE_LOCK   on|off
 #   MASTHEAD <text>   CLOCK 24h|12h   SCALE auto|<factor>
-#   RENDERER software|gl  (software: Qt's CPU renderer, the VM default)
+#   RENDERER software|gl  (software, the VM default: sway on pixman and the
+#                          shell on Qt's CPU renderer; gl at the next login)
 set -eu
 RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 . "$RISO_DIR/riso-lib"
@@ -38,7 +39,7 @@ call() { # <command words...> — into the shell, which must be running
 set_setting() { # <KEY> <value|toggle>
     key=$1; value=$2
     case $key in
-        MOTION|AUTOTILE|COMPOSITOR|DND|CLIPBOARD|IDLE_LOCK)
+        MOTION|AUTOTILE|SHADOWS|DND|CLIPBOARD|IDLE_LOCK)
             case $value in
                 on|off) ;;
                 toggle)
@@ -73,18 +74,6 @@ set_setting() { # <KEY> <value|toggle>
     # (The shell's own changes come with RISO_FROM_SHELL: it reads it itself.)
     [ -n "${RISO_FROM_SHELL:-}" ] || riso_shell_call reload settings >/dev/null 2>&1 || :
 
-    # The one setting the shell does not own: the X idle timer and xss-lock.
-    if [ "$key" = IDLE_LOCK ] && riso_session; then
-        if [ "$value" = on ] && riso_have xss-lock; then
-            xset s 600 600 2>/dev/null || true
-            xset +dpms dpms 900 900 900 2>/dev/null || true
-            pgrep -x xss-lock >/dev/null 2>&1 ||
-                setsid xss-lock -- "$RISO_BIN/riso-lock" >/dev/null 2>&1 </dev/null &
-        else
-            pkill -x xss-lock 2>/dev/null || true
-            xset s off -dpms 2>/dev/null || true
-        fi
-    fi
     printf '%s=%s\n' "$key" "$value"
 }
 
@@ -94,8 +83,11 @@ case $cmd in
     open|toggle)
         [ "$#" -ge 1 ] || riso_die "usage: riso-ctl $cmd <panel>"
         call "$cmd" "$@" ;;
-    close|dismiss|dismiss-all|act|restore|history|clip|clip-clear|pause|resume|welcome)
+    close|dismiss|dismiss-all|act|restore|history|clip|clip-clear|welcome)
         call "$cmd" ;;
+    lock)
+        case ${1:-} in ''|suspend) ;; *) riso_die "usage: riso-ctl lock [suspend]" ;; esac
+        call lock "${1:-}" ;;
     bar)          call bar "${1:-}" ;;
     reload)       call reload "${1:-all}" ;;
     osd)
@@ -116,7 +108,7 @@ case $cmd in
         eval "printf '%s\n' \"\${$1:-}\"" ;;
     settings)
         riso_settings
-        for k in MOTION AUTOTILE COMPOSITOR DND CLIPBOARD IDLE_LOCK MASTHEAD CLOCK SCALE RENDERER; do
+        for k in MOTION AUTOTILE SHADOWS DND CLIPBOARD IDLE_LOCK MASTHEAD CLOCK SCALE RENDERER; do
             eval "printf '%-11s %s\n' $k \"\$$k\""
         done ;;
     quit)         call quit ;;
@@ -133,10 +125,14 @@ case $cmd in
         dir="$CONF/quickshell/risograph"
         [ -f "$dir/shell.qml" ] || riso_die "no shell installed at $dir"
         riso_have qs || riso_die "Quickshell (qs) is not installed"
-        [ -n "${DISPLAY:-}" ] || riso_die "the check needs a display (its bar is an X11 dock)"
+        # the windows only compile where a compositor offers them
+        if [ -n "${WAYLAND_DISPLAY:-}" ]; then platform=wayland
+        elif [ -n "${DISPLAY:-}" ]; then platform=xcb
+        else riso_die "the check needs a running compositor (inside sway, or any desktop)"
+        fi
         files=$(cd "$dir" && find . -name '*.qml' ! -name shell.qml ! -path './services/*' |
                 sed 's|^\./||' | sort | tr '\n' ' ')
-        out=$(RISO_CHECK="$files" QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+        out=$(RISO_CHECK="$files" QT_QPA_PLATFORM=$platform QT_QUICK_BACKEND=software \
               QS_DISABLE_CRASH_HANDLER=1 timeout 30 qs --no-color -p "$dir" 2>&1 || true)
         case $out in
             *RISO-CHECK-OK*)

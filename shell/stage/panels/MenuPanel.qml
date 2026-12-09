@@ -27,7 +27,7 @@ ListPanel {
         { key: "toggles", title: "Toggles", icon: "sliders-horizontal", keys: ["SUPER", "CTRL", "O"],
           subtitle: "quiet " + (Settings.dnd ? "on" : "off") + " · tiling " + (Settings.autotile ? "on" : "off")
                     + " · motion " + (Settings.motion ? "on" : "off") },
-        { key: "keys", title: "Keys", subtitle: "every binding, from the i3 config", icon: "keyboard", keys: ["SUPER", "K"] },
+        { key: "keys", title: "Keys", subtitle: "every binding, from the sway config", icon: "keyboard", keys: ["SUPER", "K"] },
         { key: "power", title: "System", subtitle: "lock, log out, suspend, reboot, power off", icon: "power", keys: ["SUPER", "ESC"] }
     ]
 

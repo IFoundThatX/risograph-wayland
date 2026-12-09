@@ -3,8 +3,8 @@ import QtQuick
 import Quickshell
 
 // The active palette: the role snapshot riso-theme writes after rendering
-// every app (~/.config/risograph/active), so the shell wears exactly what i3,
-// kitty and GTK were given. A theme switch re-inks the shell in place: every
+// every app (~/.config/risograph/active), so the shell wears exactly what sway,
+// foot, kitty and GTK were given. A theme switch re-inks the shell in place: every
 // role eases to its new colour instead of jumping.
 //
 // `preview` lays another theme's roles over the snapshot while the theme

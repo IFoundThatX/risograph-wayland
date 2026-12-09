@@ -122,7 +122,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: I3.dispatch("workspace number " + tab.num)
+                    onClicked: Wm.goTo(tab.num)
                     onWheel: w => Wm.step(w.angleDelta.y < 0 ? 1 : -1)
                 }
             }

@@ -1,12 +1,12 @@
 # Bindings follow Omarchy's layout so the muscle memory carries across.
-# i3 has no equivalent for Hyprland-only ideas (pseudo-tiling, cursor zoom,
+# Sway has no equivalent for Hyprland-only ideas (pseudo-tiling, cursor zoom,
 # per-window opacity), so those are left out rather than faked.
 #
 # Two kinds of binding:
 #   exec ...        programs: they work with or without the shell
-#   nop riso ...    the shell's own commands. i3 runs nothing for a nop; the
-#                   shell hears the binding on i3's socket and acts on it,
-#                   so these keys cost no process at all.
+#   nop riso ...    the shell's own commands. Sway runs nothing for a nop;
+#                   the shell hears the binding on sway's socket and acts on
+#                   it, so these keys cost no process at all.
 #
 # SUPER + K shows this file as a sheet: "# ---- name ----" starts a section,
 # and a "#:" line describes the binding under it. Keep them when editing.
@@ -15,19 +15,19 @@ set $riso ~/.local/bin
 
 # ---- launching ----
 #: terminal
-bindsym $mod+Return exec --no-startup-id $riso/riso-launch terminal
+bindsym $mod+Return exec $riso/riso-launch terminal
 #: terminal in tmux (session "main")
-bindsym $mod+Mod1+Return exec --no-startup-id $riso/riso-launch tmux
+bindsym $mod+Mod1+Return exec $riso/riso-launch tmux
 #: web browser
-bindsym $mod+b exec --no-startup-id $riso/riso-launch browser
+bindsym $mod+b exec $riso/riso-launch browser
 #: file manager
-bindsym $mod+f exec --no-startup-id $riso/riso-launch files
+bindsym $mod+f exec $riso/riso-launch files
 #: editor
-bindsym $mod+n exec --no-startup-id $riso/riso-launch editor
+bindsym $mod+n exec $riso/riso-launch editor
 #: activity monitor
-bindsym $mod+t exec --no-startup-id $riso/riso-launch monitor
+bindsym $mod+t exec $riso/riso-launch monitor
 #: scratch terminal (show / hide)
-bindsym $mod+grave exec --no-startup-id $riso/riso-launch scratch
+bindsym $mod+grave exec $riso/riso-launch scratch
 #: send the window to the scratchpad
 bindsym $mod+Shift+grave move scratchpad
 
@@ -59,7 +59,7 @@ bindsym $mod+Control+o nop riso toggle toggles
 
 # ---- session ----
 #: lock
-bindsym $mod+Control+l exec --no-startup-id $riso/riso-lock
+bindsym $mod+Control+l nop riso lock
 #: show / hide the bar
 bindsym $mod+Shift+space nop riso bar
 #: idle lock on / off
@@ -83,11 +83,11 @@ bindsym $mod+Control+Mod1+comma nop riso toggle history
 
 # ---- capture ----
 #: screenshot a region
-bindsym Print exec --no-startup-id $riso/riso-screenshot select
+bindsym Print exec $riso/riso-screenshot select
 #: screenshot the window
-bindsym Shift+Print exec --no-startup-id $riso/riso-screenshot window
+bindsym Shift+Print exec $riso/riso-screenshot window
 #: screenshot the display
-bindsym Control+Print exec --no-startup-id $riso/riso-screenshot full
+bindsym Control+Print exec $riso/riso-screenshot full
 
 # ---- windows ----
 #: close the window
@@ -161,26 +161,26 @@ bindsym $mod+Shift+equal resize grow height 100 px or 5 ppt
 
 # ---- workspaces ----
 #: workspace 1
-bindsym $mod+1 workspace $ws1
+bindsym $mod+1 workspace number $ws1
 #: workspace 2
-bindsym $mod+2 workspace $ws2
+bindsym $mod+2 workspace number $ws2
 #: workspace 3
-bindsym $mod+3 workspace $ws3
+bindsym $mod+3 workspace number $ws3
 #: workspace 4
-bindsym $mod+4 workspace $ws4
+bindsym $mod+4 workspace number $ws4
 #: workspace 5
-bindsym $mod+5 workspace $ws5
+bindsym $mod+5 workspace number $ws5
 
 #: move the window to workspace 1
-bindsym $mod+Shift+1 move container to workspace $ws1
+bindsym $mod+Shift+1 move container to workspace number $ws1
 #: move the window to workspace 2
-bindsym $mod+Shift+2 move container to workspace $ws2
+bindsym $mod+Shift+2 move container to workspace number $ws2
 #: move the window to workspace 3
-bindsym $mod+Shift+3 move container to workspace $ws3
+bindsym $mod+Shift+3 move container to workspace number $ws3
 #: move the window to workspace 4
-bindsym $mod+Shift+4 move container to workspace $ws4
+bindsym $mod+Shift+4 move container to workspace number $ws4
 #: move the window to workspace 5
-bindsym $mod+Shift+5 move container to workspace $ws5
+bindsym $mod+Shift+5 move container to workspace number $ws5
 
 #: next workspace
 bindsym $mod+Control+Right workspace next
@@ -193,31 +193,31 @@ bindsym --whole-window $mod+button4 workspace prev
 #: next workspace
 bindsym --whole-window $mod+button5 workspace next
 
-# ---- i3 itself ----
-#: reload the i3 config
+# ---- sway itself ----
+#: reload the sway config
 bindsym $mod+Shift+c reload
-#: restart i3 (the shell reconnects)
-bindsym $mod+Shift+r restart
+#: restart the shell (bar, notices, panels: a fresh process)
+bindsym $mod+Shift+r nop riso restart
 #: resize mode (h j k l, arrows; Enter or Escape leaves)
 bindsym $mod+r mode "RESIZE"
 
 # ---- media ----
 #: volume up (the OSD follows)
-bindsym XF86AudioRaiseVolume exec --no-startup-id $riso/riso-volume up
+bindsym --locked XF86AudioRaiseVolume exec $riso/riso-volume up
 #: volume down
-bindsym XF86AudioLowerVolume exec --no-startup-id $riso/riso-volume down
+bindsym --locked XF86AudioLowerVolume exec $riso/riso-volume down
 #: mute
-bindsym XF86AudioMute exec --no-startup-id $riso/riso-volume mute
+bindsym --locked XF86AudioMute exec $riso/riso-volume mute
 #: brighter
-bindsym XF86MonBrightnessUp exec --no-startup-id brightnessctl set +10%
+bindsym --locked XF86MonBrightnessUp exec brightnessctl set +10%
 #: dimmer
-bindsym XF86MonBrightnessDown exec --no-startup-id brightnessctl set 10%-
+bindsym --locked XF86MonBrightnessDown exec brightnessctl set 10%-
 #: play / pause
-bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
+bindsym --locked XF86AudioPlay exec playerctl play-pause
 #: next track
-bindsym XF86AudioNext exec --no-startup-id playerctl next
+bindsym --locked XF86AudioNext exec playerctl next
 #: previous track
-bindsym XF86AudioPrev exec --no-startup-id playerctl previous
+bindsym --locked XF86AudioPrev exec playerctl previous
 
 mode "RESIZE" {
     bindsym h resize shrink width 10 px or 10 ppt

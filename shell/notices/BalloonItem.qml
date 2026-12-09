@@ -1,42 +1,27 @@
 import QtQuick
-import QtQuick.Window
 import Quickshell
 import qs.services
 import qs.ink
 
-// One balloon: an unmanaged window (override-redirect: i3 neither tiles nor
-// focuses it) in the top-right corner of the screen you are on, under the
-// bar, below the newer balloons.
+// One balloon, inside the notices surface (Balloons.qml): in the top-right
+// corner of the output you are on, under the bar, below the newer balloons.
 //
 // It arrives with the site's pop-in (up 10px from a -1deg tilt, on the
 // overshooting curve), slides when the stack shifts, re-stamps when its
 // notice is replaced, and leaves the site's way: tipping 1deg as it drops
 // 8px and fades, in 200ms.
-Window {
+Item {
     id: win
 
     required property var modelData
     readonly property var notice: modelData
-    readonly property var scr: Wm.focusedScreen
-    // room for the tilt and the starburst; without a compositor the room
-    // would print as opaque paper over the neighbours, so there is none
-    readonly property int margin: Compositor.composited ? 16 : 0
+    // room around the card for the tilt and the starburst
+    readonly property int margin: 16
 
-    flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
-    // always with an alpha channel (Qt fixes a window's format when it is
-    // made); uncomposited, the paper below covers it whole
-    color: "transparent"
-
-    Rectangle {
-        anchors.fill: parent
-        visible: !Compositor.composited
-        color: Theme.bg
-    }
     width: 360 + margin * 2
     height: Math.max(40, loader.height + margin * 2)
-    x: scr ? scr.x + scr.width - width + 2 : 0
-    y: (scr ? scr.y : 0) + (Riso.barVisible ? 40 : 0) + 10 + slot - margin
-    visible: !Notices.paused && scr !== null
+    x: 0
+    y: 10 + slot - margin
 
     // where in the stack it sits; eases when a balloon above it leaves
     property real slot: Notices.offsetOf(notice)

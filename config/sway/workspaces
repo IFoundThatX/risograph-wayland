@@ -1,0 +1,25 @@
+# Five section-tag workspaces.
+#
+# Everything that goes to one says "number": SUPER+<n>, SUPER+SHIFT+<n>, the
+# bar's tabs and the assign rules below all reach workspace <n> whatever it is
+# called, and create it under the name set here when it does not exist yet.
+# A plain name would create "2:WEB" beside a "2" made some other way.
+set $ws1 1:TERM
+set $ws2 2:WEB
+set $ws3 3:TOOLS
+set $ws4 4:DOCS
+set $ws5 5:LAB
+
+# (?i): distributions disagree on capitalisation (Firefox, firefox-esr, ...).
+# Each rule twice: app_id for Wayland windows, class for X11 ones (Xwayland).
+assign [app_id="(?i)^(firefox|firefox-esr|librewolf|chromium|chromium-browser|google-chrome|brave-browser)$"] number $ws2
+assign [class="(?i)^(firefox|firefox-esr|librewolf|chromium|chromium-browser|google-chrome|brave-browser)$"] number $ws2
+assign [class="(?i)^burp"] number $ws3
+assign [app_id="(?i)^(org\.)?wireshark"] number $ws3
+assign [class="(?i)^wireshark"] number $ws3
+assign [app_id="(?i)^(code|code-oss|vscodium)$"] number $ws3
+assign [class="(?i)^(code|code-oss|vscodium)$"] number $ws3
+assign [app_id="(?i)^(org\.)?zotero"] number $ws4
+assign [class="(?i)^zotero$"] number $ws4
+assign [app_id="(?i)^(com\.obsproject\.studio|obs)$"] number $ws5
+assign [class="(?i)^obs$"] number $ws5

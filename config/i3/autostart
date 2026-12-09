@@ -1,8 +1,0 @@
-# One process at login. riso-session sets up the X session (cursor, screen
-# blanking, wallpaper, VM guest agents), then runs the shell, Quickshell with
-# the risograph config, in a single process: bar, notices, OSD, keyboard
-# panels, dynamic tiling, clipboard history, display watching and the
-# compositor it supervises. It restarts the shell if it crashes.
-#
-# exec, not exec_always: the shell reconnects by itself across an i3 restart.
-exec --no-startup-id ~/.local/bin/riso-session

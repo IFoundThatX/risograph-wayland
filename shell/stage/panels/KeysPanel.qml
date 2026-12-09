@@ -5,7 +5,7 @@ import qs.services
 import qs.stage
 import "../keys.js" as KeySheet
 
-// Every key, read from ~/.config/i3/keybindings itself. Enter runs the
+// Every key, read from ~/.config/sway/keybindings itself. Enter runs the
 // binding's command, so the sheet doubles as a command palette.
 ListPanel {
     id: panel
@@ -63,7 +63,7 @@ ListPanel {
     }
 
     FileView {
-        path: Paths.env("XDG_CONFIG_HOME", Paths.home + "/.config") + "/i3/keybindings"
+        path: Paths.env("XDG_CONFIG_HOME", Paths.home + "/.config") + "/sway/keybindings"
         printErrors: false
         onLoaded: panel.sheet = KeySheet.parse(this.text())
     }

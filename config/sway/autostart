@@ -1,0 +1,8 @@
+# One process at login. riso-session sets up the session (the environment
+# D-Bus services need, the VM guest agents), then runs the shell, Quickshell
+# with the risograph config, in a single process: desk, bar, notices, OSD,
+# keyboard panels, lock screen, dynamic tiling, clipboard history and
+# output watching. It restarts the shell if it crashes.
+#
+# exec, not exec_always: the shell reconnects by itself across a reload.
+exec ~/.local/bin/riso-session

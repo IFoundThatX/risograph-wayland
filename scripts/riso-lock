@@ -1,78 +1,30 @@
 #!/bin/sh
-# riso-lock [--prepare|--suspend] — lock the session on the printed lock sheet.
+# riso-lock [--suspend] — lock the session on the shell's lock sheet.
 #
-# Notices are held while locked: balloons are override-redirect windows and
-# would otherwise draw above the lock, contents and all. They are released on
-# unlock. --prepare renders the sheet for the current theme and screen size
-# ahead of time (riso-theme does this), so locking itself never waits.
-# --suspend locks, then suspends: the machine wakes up locked.
+# The shell draws the lock screen itself, through ext-session-lock: sway
+# keeps the session locked even if the shell dies, until it comes back and
+# is unlocked. --suspend locks, then suspends once sway has confirmed the
+# lock, so the machine always wakes up locked. With no shell running,
+# swaylock locks instead, if it is installed.
 set -eu
 RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 . "$RISO_DIR/riso-lib"
 
+then=''
+case ${1:-} in
+    '') ;;
+    --suspend) then=suspend ;;
+    -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) riso_die "usage: riso-lock [--suspend]" ;;
+esac
+
+# shellcheck disable=SC2086
+riso_shell_call lock $then >/dev/null 2>&1 && exit 0
+
+riso_have swaylock || riso_die "the shell is not running and swaylock is not installed: cannot lock"
 riso_active
-riso_screen
-img="$RISO_CACHE/lock-$THEME-${SCREEN_W}x$SCREEN_H.png"
-
-prepare() {
-    if [ -f "$img" ] && [ ! "$TROOT/lockscreen.svg" -nt "$img" ] \
-       && [ ! "$THEMEROOT/$THEME/theme.conf" -nt "$img" ]; then
-        return 0
-    fi
-    riso_have rsvg-convert || return 1
-    mkdir -p "$RISO_CACHE"
-    rm -f "$RISO_CACHE/lock-$THEME"-*.png
-    _t="$img.$$"
-    if riso_render "$TROOT/lockscreen.svg" "$_t.svg" && rsvg-convert "$_t.svg" -o "$_t.png"; then
-        mv -f "$_t.png" "$img"
-    fi
-    rm -f "$_t.svg" "$_t.png"
-    [ -f "$img" ]
-}
-
-if [ "${1:-}" = --prepare ]; then
-    prepare
-    exit $?
-fi
-if [ "${1:-}" = --suspend ]; then
-    # lock in a child (it waits for the unlock), and suspend once i3lock is up
-    setsid "$0" >/dev/null 2>&1 </dev/null &
-    i=0
-    while ! pgrep -x i3lock >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+if [ "$then" = suspend ]; then
+    swaylock -f -c "${BG#\#}"          # -f: returns once the screen is locked
     exec systemctl suspend
 fi
-
-riso_need i3lock
-pgrep -x i3lock >/dev/null 2>&1 && exit 0          # already locked
-[ -f "$img" ] || prepare || true
-
-hex() { printf '%sff' "${1#\#}"; }
-if [ -f "$img" ]; then set -- -n -i "$img"; else set -- -n -c "${BG#\#}"; fi
-
-riso_shell_call pause >/dev/null 2>&1 || true
-rc=0
-case "$(i3lock --version 2>&1)" in
-    *.c.*|*olor*)
-        # i3lock-color: carry the palette and a clock onto the unlock ring.
-        i3lock "$@" \
-            --inside-color="$(hex "$SURFACE")"   --ring-color="$(hex "$LINE")" \
-            --line-color="$(hex "$LINE")"        --separator-color="$(hex "$LINE")" \
-            --keyhl-color="$(hex "$HILITE")"     --bshl-color="$(hex "$ALERT")" \
-            --insidever-color="$(hex "$ACCENT")" --ringver-color="$(hex "$ACCENT")" \
-            --insidewrong-color="$(hex "$ALERT")" --ringwrong-color="$(hex "$ALERT")" \
-            --time-color="$(hex "$FG")"          --date-color="$(hex "$FG_DIM")" \
-            --verif-color="$(hex "$FG")"         --wrong-color="$(hex "$FG")" \
-            --layout-color="$(hex "$FG_DIM")" \
-            --clock --time-str="%H:%M" --date-str="%a %d %b" \
-            --verif-text="CHECKING" --wrong-text="WRONG" --noinput-text="EMPTY" \
-            --time-font="JetBrains Mono" --date-font="JetBrains Mono" \
-            --verif-font="JetBrains Mono" --wrong-font="JetBrains Mono" \
-            --time-size=36 --date-size=14 --radius=110 --ring-width=8 \
-            || { rc=$?; [ "$rc" -eq 1 ] && { i3lock "$@" || true; }; }
-        ;;
-    *)
-        i3lock "$@" || rc=$?
-        ;;
-esac
-riso_shell_call resume >/dev/null 2>&1 || true
-exit 0
+exec swaylock -c "${BG#\#}"

@@ -1,46 +1,44 @@
 #!/bin/sh
-# riso-display [WxH | auto] — show or set the primary output's mode.
+# riso-display [WxH | auto] — show or set the focused output's mode.
 #
-# A mode the driver does not list (common for VM virtual displays) is created
-# with cvt first. The shell watches RandR itself, so the bar, the balloons and
-# the wallpaper follow the new size without being told.
+#   riso-display              every output and its current mode
+#   riso-display 1920x1080    that mode (made up when the output does not
+#                             list it: common for VM virtual displays)
+#   riso-display auto         back to the configuration (a sway reload)
+#
+# The shell follows outputs by itself, so the bar, the balloons, the desk
+# and its wallpaper take the new size without being told. The mode lasts
+# until sway reloads or the session ends; for good, put an `output` line in
+# ~/.config/sway/input.
 set -eu
 RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 . "$RISO_DIR/riso-lib"
-riso_need xrandr
+riso_need swaymsg
 
-query=$(xrandr --current)
-output=$(printf '%s\n' "$query" | awk '/ connected primary/{print $1; exit}')
-[ -n "$output" ] || output=$(printf '%s\n' "$query" | awk '/ connected/{print $1; exit}')
-[ -n "$output" ] || riso_die "no connected output"
+focused_output() {
+    riso_have python3 || { printf '*'; return; }
+    swaymsg -r -t get_outputs 2>/dev/null | python3 -c '
+import json, sys
+outs = json.load(sys.stdin)
+print(next((o["name"] for o in outs if o.get("focused")), outs[0]["name"] if outs else "*"))' 2>/dev/null || printf '*'
+}
 
-if [ "$#" -eq 0 ]; then
-    printf '%s\n' "$query" | awk -v o="$output" '$1 == o {
-        for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+/) { print o, $i; exit } }'
-    exit 0
-fi
-
-mode=$1
-case $mode in
+case ${1:-} in
+    '')
+        swaymsg -t get_outputs ;;
+    -h|--help)
+        sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" ;;
     auto)
-        xrandr --output "$output" --auto ;;
-    [0-9]*x[0-9]*)
-        if ! printf '%s\n' "$query" | awk -v o="$output" -v m="$mode" '
-                $1 == o { on = 1; next } /^[^ ]/ { on = 0 } on && $1 == m { found = 1 }
-                END { exit !found }'; then
-            riso_need cvt
-            w=${mode%x*}; h=${mode#*x}
-            line=$(cvt "$w" "$h" | sed -n 's/^Modeline //p')
-            [ -n "$line" ] || riso_die "cvt could not compute $mode"
-            name=$(printf '%s' "$line" | awk '{print $1}' | tr -d '"')
-            # shellcheck disable=SC2086
-            xrandr --newmode $(printf '%s' "$line" | tr -d '"') 2>/dev/null || true
-            xrandr --addmode "$output" "$name"
-            mode=$name
-        fi
-        xrandr --output "$output" --mode "$mode" ;;
-    *) riso_die "usage: riso-display [WxH|auto]" ;;
+        swaymsg reload >/dev/null && riso_ok "outputs back to the configuration" ;;
+    *x*)
+        case $1 in *[!0-9x]*|x*|*x) riso_die "not a mode: $1 (WIDTHxHEIGHT)" ;; esac
+        out=$(focused_output)
+        if swaymsg output "$out" mode "$1" >/dev/null 2>&1; then
+            riso_ok "$out: $1"
+        else
+            swaymsg output "$out" mode --custom "$1" >/dev/null || riso_die "$out: could not set $1"
+            riso_ok "$out: $1 (custom)"
+        fi ;;
+    *)
+        riso_die "usage: riso-display [WxH | auto]" ;;
 esac
-
-riso_ok "display: $output $mode"
-riso_notify "DISPLAY" "$output $mode" low riso-display

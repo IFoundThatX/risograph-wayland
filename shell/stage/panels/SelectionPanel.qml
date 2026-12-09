@@ -3,7 +3,7 @@ import Quickshell
 import qs.services
 import qs.stage
 
-// What X holds right now: CLIPBOARD (Ctrl+C) and PRIMARY (the mouse
+// What the session holds right now: the clipboard (Ctrl+C) and PRIMARY (the mouse
 // selection). Enter on PRIMARY copies it into CLIPBOARD; Enter on CLIPBOARD
 // sets it again as plain text, which drops formatting a page put on it.
 ListPanel {
@@ -38,7 +38,7 @@ ListPanel {
     onActivated: row => {
         if (row.key === "clipboard") Clip.copy(clipText)
         else if (row.key === "primary") Clip.copy(primaryText)
-        else Riso.run(["sh", "-c", "printf '' | xclip -selection clipboard; printf '' | xclip -selection primary"])
+        else Clip.clearSelections()
         Riso.osd("copy", 1, false, row.key === "clear" ? "SELECTIONS CLEARED" : row.title.substring(0, 40))
         Riso.close()
     }

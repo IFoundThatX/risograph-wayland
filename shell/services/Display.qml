@@ -3,26 +3,37 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Monitors coming and going (a VM window resized, xrandr, a second head).
-// Once the layout settles: the screen geometry goes to
-// $XDG_RUNTIME_DIR/risograph/screen for the tools (riso-wallpaper renders the
-// wallpaper at this size), and the wallpaper is redrawn. The bars follow by
-// themselves: there is one per screen.
+// Outputs coming and going (a VM window resized, a second head), and the
+// picture on the desk.
+//
+// Once the layout settles, the largest output's size (in device pixels) goes
+// to $XDG_RUNTIME_DIR/risograph/screen for the tools, and riso-wallpaper
+// renders the chosen sheet at that size (cached per theme and size, so this
+// is usually just a lookup). It names the picture in
+// $XDG_RUNTIME_DIR/risograph/wallpaper; each output's desk shows it, cropped
+// to fill. The bars and desks follow by themselves: there is one per output.
 Singleton {
     id: root
 
     property bool started: false
     property string last: ""
 
+    // the picture the desks show: a PNG path, or "" for plain paper
+    readonly property string wallpaper: pick.text.trim()
+    // bumped when riso-wallpaper rewrites the same path (a theme switch
+    // renders the same composition anew): the desks reload it
+    property int generation: 0
+
     function start() {
         started = true
         settle.restart()
     }
 
-    property Connections screens: Connections {
-        target: Quickshell
-        function onScreensChanged() { if (root.started) root.settle.restart() }
-    }
+    // An output coming or going changes the list; a mode change (a VM
+    // window resized) only changes a screen's geometry, so both are read.
+    readonly property string layout: Quickshell.screens.map(s =>
+        s.name + ":" + s.x + "," + s.y + "," + s.width + "x" + s.height + "@" + s.devicePixelRatio).join(" ")
+    onLayoutChanged: if (started) settle.restart()
 
     property Timer settle: Timer {
         interval: 400
@@ -32,31 +43,34 @@ Singleton {
     function write() {
         const all = Quickshell.screens
         if (!all.length) return
-        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
+        let w = 0, h = 0
         for (const s of all) {
             const r = s.devicePixelRatio || 1
-            x0 = Math.min(x0, s.x * r)
-            y0 = Math.min(y0, s.y * r)
-            x1 = Math.max(x1, (s.x + s.width) * r)
-            y1 = Math.max(y1, (s.y + s.height) * r)
+            w = Math.max(w, Math.round(s.width * r))
+            h = Math.max(h, Math.round(s.height * r))
         }
         const p = all[0]
         const pr = p.devicePixelRatio || 1
-        const text = "RISO_SCREEN_W=" + Math.round(x1 - x0) + "\nRISO_SCREEN_H=" + Math.round(y1 - y0)
+        const text = "RISO_SCREEN_W=" + w + "\nRISO_SCREEN_H=" + h
             + "\nRISO_PRIMARY=" + Math.round(p.width * pr) + "x" + Math.round(p.height * pr)
             + "+" + Math.round(p.x * pr) + "+" + Math.round(p.y * pr) + "\n"
         if (text === last) return
-        const first = last === ""
         last = text
         out.setText(text)
-        // riso-session drew the wallpaper for the first layout already
-        if (!first) Riso.run(["nice", "-n", "10", Paths.tool("riso-wallpaper")])
+        redraw()
     }
+
+    function redraw() { Riso.run(["nice", "-n", "10", Paths.tool("riso-wallpaper")]) }
 
     property FileView out: FileView {
         path: Paths.run + "/screen"
         atomicWrites: true
         printErrors: false
         preload: false
+    }
+
+    property WatchedFile pick: WatchedFile {
+        path: Paths.run + "/wallpaper"
+        onUpdated: root.generation++
     }
 }

@@ -6,25 +6,24 @@ import Quickshell.Io
 // ~/.config/risograph/settings, as riso-ctl writes it (KEY=value lines).
 //
 // The shell never writes the file itself: changes go through riso-ctl, which
-// validates them and owns their side effects (IDLE_LOCK starts or stops
-// xss-lock). The new value shows at once, before riso-ctl has finished, so a
-// toggle answers the key press instead of the round trip.
+// validates them. The new value shows at once, before riso-ctl has finished,
+// so a toggle answers the key press instead of the round trip.
 Singleton {
     id: root
 
     readonly property var defaults: ({
-        MOTION: "on", AUTOTILE: "on", COMPOSITOR: "on", DND: "off",
+        MOTION: "on", AUTOTILE: "on", SHADOWS: "on", DND: "off",
         CLIPBOARD: "on", IDLE_LOCK: "off", MASTHEAD: "IFTX", CLOCK: "24h",
         SCALE: "auto", RENDERER: "software"
     })
-    readonly property var switches: ["MOTION", "AUTOTILE", "COMPOSITOR", "DND", "CLIPBOARD", "IDLE_LOCK"]
+    readonly property var switches: ["MOTION", "AUTOTILE", "SHADOWS", "DND", "CLIPBOARD", "IDLE_LOCK"]
 
     property var values: ({})
     readonly property bool loaded: file.ready
 
     readonly property bool motion: value("MOTION") === "on"
     readonly property bool autotile: value("AUTOTILE") === "on"
-    readonly property bool compositor: value("COMPOSITOR") === "on"
+    readonly property bool shadows: value("SHADOWS") === "on"
     readonly property bool dnd: value("DND") === "on"
     readonly property bool clipboard: value("CLIPBOARD") === "on"
     readonly property bool idleLock: value("IDLE_LOCK") === "on"
@@ -72,8 +71,8 @@ Singleton {
         writer.running = true
     }
 
-    // riso-ctl writes the file (and owns the side effects, such as xss-lock
-    // for IDLE_LOCK); RISO_FROM_SHELL spares it the IPC ping back to us.
+    // riso-ctl writes the file; RISO_FROM_SHELL spares it the IPC ping back
+    // to us.
     property Process writer: Process {
         environment: ({ RISO_FROM_SHELL: "1" })
         stdout: SplitParser {}

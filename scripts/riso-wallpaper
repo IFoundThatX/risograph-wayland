@@ -1,9 +1,11 @@
 #!/bin/sh
-# riso-wallpaper — put the chosen sheet on the root window.
+# riso-wallpaper — put the chosen sheet on the desk.
 #
 # Compositions render once per theme and screen size, at that exact size, and
-# are cached; a login or a theme switch back costs one feh call, not an SVG
-# render. RISO_LIVE=0 renders without touching the display.
+# are cached; a login or a theme switch back costs a lookup, not an SVG
+# render. The shell's desk shows the picture named in
+# $XDG_RUNTIME_DIR/risograph/wallpaper and cross-fades to a new one by
+# itself. RISO_LIVE=0 renders without telling the desk.
 set -eu
 RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 . "$RISO_DIR/riso-lib"
@@ -49,16 +51,17 @@ if [ -n "$src" ]; then
                 elif riso_have convert; then
                     convert "$src" -resize "$size^" -gravity center -extent "$size" "$out" || out=$src
                 else
-                    out=$src            # feh scales it itself
+                    out=$src            # the desk crops it to fill
                 fi
                 ;;
         esac
     fi
 fi
 
-[ "${RISO_LIVE:-1}" = 1 ] && riso_session || exit 0
-if [ -n "$out" ] && [ -f "$out" ] && riso_have feh; then
-    feh --no-fehbg --bg-fill "$out"
-elif riso_have xsetroot; then
-    xsetroot -solid "$BG"
+[ "${RISO_LIVE:-1}" = 1 ] || exit 0
+mkdir -p "$RISO_RUN"
+if [ -n "$out" ] && [ -f "$out" ]; then
+    printf '%s\n' "$out" > "$RISO_RUN/wallpaper"
+else
+    printf '\n' > "$RISO_RUN/wallpaper"     # plain paper: the theme's colour
 fi

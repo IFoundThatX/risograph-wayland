@@ -1,36 +1,52 @@
 #!/bin/sh
 # riso-screenshot [select|window|full|delay] — capture, copy to clipboard,
 # notify (the balloon shows the picture). delay: the whole display in 5s.
+#
+# grim captures through sway (wlr-screencopy); slurp draws the region
+# rectangle in the accent ink, like a focus ring.
 set -eu
 RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 . "$RISO_DIR/riso-lib"
-riso_need maim
+
+for a in "$@"; do
+    case $a in -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+done
+riso_need grim
 
 mode=${1:-select}
 dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
 mkdir -p "$dir"
 file="$dir/shot-$(date +%Y%m%d-%H%M%S).png"
 
+# The focused window's outline, "x,y wxh", from sway's tree.
+focused_rect() {
+    riso_have swaymsg && riso_have python3 || return 1
+    swaymsg -r -t get_tree 2>/dev/null | python3 -c '
+import json, sys
+def walk(n):
+    if n.get("focused") and n.get("pid"):
+        r = n["rect"]
+        print("%d,%d %dx%d" % (r["x"], r["y"], r["width"], r["height"]))
+        sys.exit(0)
+    for k in n.get("nodes", []) + n.get("floating_nodes", []):
+        walk(k)
+walk(json.load(sys.stdin))
+sys.exit(1)'
+}
+
 case "$mode" in
-    full)   maim -u "$file" ;;
-    delay)  maim -u -d 5 "$file" ;;
+    full)   grim "$file" ;;
+    delay)  sleep 5; grim "$file" ;;
     window)
-        win=''
-        riso_have xdotool && win=$(xdotool getactivewindow 2>/dev/null || true)
-        if [ -n "$win" ]; then maim -u -i "$win" "$file"; else maim -u "$file"; fi ;;
+        if geo=$(focused_rect); then grim -g "$geo" "$file"; else grim "$file"; fi ;;
     select|*)
-        # the selection rectangle in the accent ink, like a focus ring
+        riso_need slurp
         riso_active
-        h=${ACCENT#\#}; r=${h%????}; g=${h#??}; g=${g%??}; b=${h#????}
-        unit() { # 0..255 -> 0..1 with two decimals, no fork
-            _u=$(( $1 * 100 / 255 ))
-            if [ "$_u" -ge 100 ]; then _u=1; elif [ "$_u" -lt 10 ]; then _u="0.0$_u"; else _u="0.$_u"; fi
-        }
-        unit $((0x$r)); cr=$_u; unit $((0x$g)); cg=$_u; unit $((0x$b)); cb=$_u
-        maim -u -s -b 2 -c "$cr,$cg,$cb,0.9" "$file" || exit 0 ;;
+        geo=$(slurp -d -b "${BG#\#}66" -c "${ACCENT#\#}ff" -s 00000000 -w 2 2>/dev/null) || exit 0
+        grim -g "$geo" "$file" ;;
 esac
 
-riso_have xclip && xclip -selection clipboard -t image/png -i "$file" 2>/dev/null || true
+riso_have wl-copy && wl-copy --type image/png < "$file" 2>/dev/null || true
 if riso_have notify-send; then
     notify-send -a screenshot -u low -i "$file" -h string:x-dunst-stack-tag:riso-shot \
         "SCREENSHOT" "~/${file#"$HOME"/} (copied)" || true

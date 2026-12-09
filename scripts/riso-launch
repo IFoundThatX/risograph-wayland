@@ -1,7 +1,7 @@
 #!/bin/sh
 # riso-launch <role> [args...] — start the best available program for a role.
 #
-#   terminal   kitty (one shared instance), else x-terminal-emulator, xterm
+#   terminal   foot, else kitty (one shared instance), alacritty, ...
 #   tmux       a terminal attached to the "main" tmux session
 #   browser    $BROWSER, x-www-browser, firefox(-esr), chromium, ...
 #   files      thunar, pcmanfm, caja, nemo, nautilus, dolphin; else a TUI
@@ -12,7 +12,7 @@
 #   run <cmd>  a command in a terminal that stays open afterwards
 #
 # Distros disagree on names (firefox vs firefox-esr, thunar vs caja), so the
-# i3 config asks for a role instead of hard-coding one binary.
+# sway config asks for a role instead of hard-coding one binary.
 set -u
 RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 . "$RISO_DIR/riso-lib"
@@ -20,12 +20,17 @@ RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
 first() { for c in "$@"; do [ -n "$c" ] && riso_have "$c" && { printf '%s' "$c"; return 0; }; done; return 1; }
 
 term() { # [command...]
+    # foot draws on the CPU, which is all a VM without 3D acceleration has,
+    # and reads the theme when a window opens
+    if riso_have foot; then
+        exec foot "$@"
+    fi
     if riso_have kitty; then
         # One kitty process serves every window: a new terminal costs a
         # window, not another GPU context and font cache.
         exec kitty --single-instance --instance-group riso "$@"
     fi
-    t=$(first x-terminal-emulator alacritty foot xfce4-terminal mate-terminal \
+    t=$(first alacritty x-terminal-emulator xfce4-terminal mate-terminal \
         qterminal gnome-terminal konsole xterm) || {
         riso_notify "LAUNCH" "No terminal emulator found." critical; exit 1; }
     if [ "$#" -gt 0 ]; then exec "$t" -e "$@"; else exec "$t"; fi
@@ -55,17 +60,20 @@ case $role in
         m=$(first btop htop top) || missing "process monitor"
         term "$m" ;;
     scratch)
-        # i3-msg fails when no window matched: then there is none yet, and the
-        # i3 rule for its instance name floats it into the scratchpad.
-        i3-msg -q '[instance="^riso-scratch$"] scratchpad show' >/dev/null 2>&1 && exit 0
-        if riso_have kitty; then
-            exec kitty --single-instance --instance-group riso --name riso-scratch
+        # swaymsg fails when no window matched: then there is none yet, and
+        # the sway rule for its app id floats it into the scratchpad.
+        swaymsg -q '[app_id="^riso-scratch$"] scratchpad show' >/dev/null 2>&1 && exit 0
+        swaymsg -q '[instance="^riso-scratch$"] scratchpad show' >/dev/null 2>&1 && exit 0
+        if riso_have foot; then
+            exec foot --app-id riso-scratch
+        elif riso_have kitty; then
+            exec kitty --class riso-scratch
         elif riso_have alacritty; then
             exec alacritty --class riso-scratch,riso-scratch
         elif riso_have xterm; then
             exec xterm -name riso-scratch
         fi
-        missing "terminal that can be named (kitty, alacritty, xterm)" ;;
+        missing "terminal that can be named (foot, kitty, alacritty, xterm)" ;;
     apps)
         riso_shell_call open launcher >/dev/null ||
             riso_notify "LAUNCH" "The shell is not running: riso-ctl restart." normal ;;

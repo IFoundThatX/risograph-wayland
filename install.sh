@@ -1,5 +1,5 @@
 #!/bin/sh
-# Risograph Cyber (Quickshell edition) installer.
+# Risograph Cyber (Wayland edition: Quickshell on sway) installer.
 # Backs up existing config, installs the shell, templates, tools and fonts,
 # renders the theme, validates, and writes a rollback script. Nothing is
 # downloaded except the apt packages you agree to (and, only if you ask for
@@ -52,16 +52,19 @@ mkdir -p "$CONF" "$DATA/$RICE" "$BIN" "$BACKUP"
 : > "$INSTALLED"
 
 # ---------------------------------------------------------------- dependencies
-# The whole shell (bar, notices, OSD, panels, tiling, clipboard) is one
-# Quickshell process, so polybar, dunst, rofi and autotiling are not needed.
-# Quickshell must be 0.3 or later, with its i3 and notification modules: the
-# validation step loads them rather than trusting a version number.
-REQUIRED="i3 qs picom kitty feh maim xclip xdotool i3lock rsvg-convert xprop xrandr xset"
-OPTIONAL="tmux nvim xss-lock notify-send pactl playerctl brightnessctl htop setpriv"
-APT_PACKAGES="i3 quickshell qml6-module-qtquick-shapes qml6-module-qtquick-window
-qt6-svg-plugins picom kitty feh maim slop xclip xdotool i3lock librsvg2-bin x11-utils
-x11-xserver-utils dbus tmux neovim xss-lock libnotify-bin pulseaudio-utils playerctl
-brightnessctl htop fonts-inter fonts-jetbrains-mono"
+# The whole desktop shell (desk, bar, notices, OSD, panels, lock screen,
+# tiling, clipboard) is one Quickshell process on sway, so waybar, mako,
+# fuzzel, swaybg, swayidle and swaylock are not needed (swaylock only stands
+# in if the shell cannot come back while the screen is locked). Quickshell
+# must be 0.3 or later, with its Wayland, i3 (sway's IPC), PAM and
+# notification modules: the validation step loads them rather than trusting
+# a version number.
+REQUIRED="sway swaymsg qs foot grim slurp wl-copy wl-paste rsvg-convert"
+OPTIONAL="tmux nvim notify-send pactl playerctl brightnessctl htop setpriv python3 swaylock Xwayland"
+APT_PACKAGES="sway quickshell qml6-module-qtquick-shapes qml6-module-qtquick-window
+qt6-svg-plugins qt6-wayland foot grim slurp wl-clipboard librsvg2-bin xwayland dbus
+tmux neovim libnotify-bin pulseaudio-utils playerctl brightnessctl htop python3
+swaylock fonts-inter fonts-jetbrains-mono"
 
 missing=""
 for c in $REQUIRED; do have "$c" || missing="$missing $c"; done
@@ -69,7 +72,8 @@ fc-list 'Inter' family 2>/dev/null | grep -q . || missing="$missing fonts-inter"
 fc-list 'JetBrains Mono' family 2>/dev/null | grep -q . || missing="$missing fonts-jetbrains-mono"
 
 # Load the Quickshell modules the shell imports, headless, and quit: proof
-# that this Quickshell can run it (I3IpcListener arrived in 0.3).
+# that this Quickshell can run it (I3IpcListener arrived in 0.3). The
+# Wayland types are only compiled, not made: there is no compositor here.
 quickshell_ok() {
     have qs || return 1
     _p=$(mktemp -d)
@@ -79,9 +83,14 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.I3
+import Quickshell.Wayland
+import Quickshell.Services.Pam
 import Quickshell.Services.Notifications
 ShellRoot {
     I3IpcListener { subscriptions: [] }
+    Component { WlSessionLock {} }
+    Component { IdleMonitor {} }
+    Component { PamContext {} }
     Component.onCompleted: { console.info("RISO-PROBE-OK"); Qt.callLater(Qt.quit) }
 }
 QML
@@ -103,7 +112,7 @@ check_quickshell() {
     else
         warn "Quickshell is not installed, and this distribution's apt did not provide it"
     fi
-    item "riso-build-quickshell can build 0.3 from source (X11, i3 and notifications only;"
+    item "riso-build-quickshell can build 0.3 from source (Wayland, sway IPC, PAM, notices;"
     item "it downloads the source and needs build packages; marked untested)"
     [ "$ASSUME_YES" -eq 1 ] && return 0
     printf '  build it now? [y/N] '
@@ -191,14 +200,14 @@ install_rice() {
     old_autotile=$(first_line "$CONF/risograph/autotile")
 
     step "Backing up existing configuration"
-    for d in i3 kitty gtk-3.0 gtk-4.0 tmux nvim risograph quickshell/risograph; do
+    for d in sway foot kitty gtk-3.0 gtk-4.0 tmux nvim risograph quickshell/risograph; do
         backup_path "$CONF/$d" ".config/$d"
     done
     backup_path "$DATA/$RICE/assets" "assets"        # 1.x render cache, unused now
     backup_path "$CONF/fontconfig/conf.d/60-risograph.conf" ".config/fontconfig/conf.d/60-risograph.conf"
 
     step "Installing configuration, themes, tools and fonts"
-    copy_dir "$SRC/config/i3" "$CONF/i3" ".config/i3"
+    copy_dir "$SRC/config/sway" "$CONF/sway" ".config/sway"
     copy_dir "$SRC/config/risograph" "$CONF/risograph" ".config/risograph"
     copy_dir "$SRC/templates" "$CONF/risograph/templates" ".config/risograph/templates"
     copy_dir "$SRC/themes" "$CONF/risograph/themes" ".config/risograph/themes"
@@ -234,8 +243,8 @@ install_rice() {
         ".config/fontconfig/conf.d/60-risograph.conf"
     have fc-cache && fc-cache "$FONTDIR" >/dev/null 2>&1 || true
 
-    # D-Bus starts the shell, supervised, if a notice arrives before i3 has
-    # run it (a user-level service file outranks a system daemon's).
+    # D-Bus starts the shell, supervised, if a notice arrives before sway
+    # has run it (a user-level service file outranks a system daemon's).
     copy_service
 
     # Restore the choices so a reinstall is not a silent reset.
@@ -277,8 +286,9 @@ warm_previews() {
 
 render() {
     step "Rendering theme"
-    # Inside a running i3 session this also reloads i3, kitty, picom and tmux.
+    # Inside a running sway session this also reloads sway, kitty and tmux.
     "$BIN/riso-theme"
+    record "$CONF/foot"
     record "$CONF/kitty"
     record "$CONF/gtk-3.0"
     record "$CONF/gtk-4.0"
@@ -338,45 +348,90 @@ if [ -f "$DIR/manifest.tsv" ]; then
     done < "$DIR/manifest.tsv"
 fi
 command -v fc-cache >/dev/null 2>&1 && fc-cache >/dev/null 2>&1 || true
+[ -f /usr/share/wayland-sessions/risograph.desktop ] &&
+    printf '%s\n' "The login entry stays: sudo rm /usr/share/wayland-sessions/risograph.desktop"
 printf '%s\n' "Rollback complete."
 ROLLBACK
     chmod 755 "$rb"
 }
 
 # ------------------------------------------------------------ live session
-# An older shell (2.0's riso-ink, or 1.x's helpers) keeps the old bar and owns
-# the notification name until logout. Stop it and start this shell in its
-# place; a 3.0 shell already running is restarted on the new files.
-upgrade_session() {
-    if have qs && qs -c risograph ipc call riso cmd ping >/dev/null 2>&1; then
-        step "Live session"
-        qs -c risograph ipc call riso cmd restart >/dev/null 2>&1 || true
-        item "restarted the shell on the new files"
-        return 0
-    fi
+# Inside sway, a shell already running is restarted on the new files.
+#
+# Run from an X11 session (the i3 editions), the shell there must stop first:
+# Quickshell reloads its config when the files change, and this one only
+# runs on Wayland. 2.0's Python shell and its session loop go too: the
+# riso-* tools it calls are replaced. The X11 session stays up, without its
+# shell, until you log out and pick the Risograph (Wayland) session.
+in_sway() { [ -n "${SWAYSOCK:-}" ]; }
+
+retire_x11_shell() {
+    in_sway && return 0
     found=''
+    if have qs && qs -c risograph ipc call riso cmd ping >/dev/null 2>&1; then
+        qs -c risograph ipc call riso cmd quit >/dev/null 2>&1 || true
+        found=" quickshell"
+    fi
     for h in riso-ink riso-ink-bar riso-ink-notify riso-display-watch riso-autotile riso-welcome; do
         pgrep -u "$(id -u)" -f "$BIN/$h" >/dev/null 2>&1 && found="$found $h"
     done
     [ -n "$found" ] || return 0
-    step "Live session"
-    # 2.0's session loop would respawn riso-ink, which is gone now, and end
-    # with a "keeps crashing" notice: stop the loop first, then the old shell.
+    step "Previous session"
     pkill -u "$(id -u)" -x riso-session 2>/dev/null || true
-    for h in $found; do pkill -u "$(id -u)" -f "$BIN/$h" 2>/dev/null || true; done
-    item "stopped the old shell:$found"
-    if [ -n "${DISPLAY:-}" ] && have i3-msg && i3-msg -t get_version >/dev/null 2>&1; then
+    for h in riso-ink riso-ink-bar riso-ink-notify riso-display-watch riso-autotile riso-welcome; do
+        pkill -u "$(id -u)" -f "$BIN/$h" 2>/dev/null || true
+    done
+    item "stopped the X11 edition's shell:$found"
+    item "log out and pick the Risograph session to start this one"
+}
+
+upgrade_session() {
+    in_sway || return 0
+    if have qs && qs -c risograph ipc call riso cmd ping >/dev/null 2>&1; then
+        step "Live session"
+        qs -c risograph ipc call riso cmd restart >/dev/null 2>&1 || true
+        item "restarted the shell on the new files"
+    elif have swaymsg; then
+        step "Live session"
         setsid "$BIN/riso-session" --shell >/dev/null 2>&1 </dev/null &
-        item "started the Quickshell shell"
+        item "started the shell"
+    fi
+}
+
+# The login screen's entry: /usr/share/wayland-sessions is root's, so this
+# asks for sudo, and only when someone is at the terminal to answer.
+SESSION_FILE=/usr/share/wayland-sessions/risograph.desktop
+install_session_entry() {
+    step "Login session"
+    want=$(printf '[Desktop Entry]\nName=Risograph\nComment=Quickshell on sway, drawn on the CPU for VMs\nExec=%s\nType=Application\nDesktopNames=sway\n' "$BIN/riso-start")
+    if [ -f "$SESSION_FILE" ] && [ "$(cat "$SESSION_FILE")" = "$want" ]; then
+        ok "the login screen offers Risograph"
+        return 0
+    fi
+    if [ ! -t 0 ] || ! have sudo; then
+        item "no terminal to ask for sudo: add the login entry later with"
+        item "  sudo sh -c 'cat > $SESSION_FILE' < ${BACKUP#"$HOME"/}/risograph.desktop"
+        item "or start it from a console: riso-start"
+        printf '%s\n' "$want" > "$BACKUP/risograph.desktop"
+        return 0
+    fi
+    printf '  add "Risograph" to the login screen (sudo, %s)? [Y/n] ' "$SESSION_FILE"
+    read -r ans || ans=n
+    case "$ans" in n|N|no|NO)
+        item "skipped: start it from a console with riso-start"
+        return 0 ;;
+    esac
+    printf '%s\n' "$want" > "$BACKUP/risograph.desktop"
+    if sudo install -D -m 644 "$BACKUP/risograph.desktop" "$SESSION_FILE"; then
+        ok "the login screen offers Risograph"
+    else
+        warn "could not write $SESSION_FILE: start it from a console with riso-start"
     fi
 }
 
 # ------------------------------------------------------------------- validation
-session() { [ -n "${DISPLAY:-}" ]; }
+session() { [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; }
 
-# Validate by config-error text rather than exit status, so a headless or
-# already-running environment does not produce false failures.
-has_config_error() { grep -Eiq 'no such option|doesn.t exist|failed to parse|unknown (key|option|setting)|invalid (option|value|colour|color)'; }
 
 status=0
 pass() { printf '  %s+%s %-16s %sok%s\n'      "$C_GREEN" "$C_RESET" "$1" "$C_DIM" "$C_RESET"; }
@@ -406,28 +461,34 @@ compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$s" 2>/dev/null \
         [ -z "$bad" ] && pass "prompt" || fail "prompt" "syntax error:$bad"
     fi
 
-    if have i3; then
-        i3 -C -c "$CONF/i3/config" >/dev/null 2>&1 \
-            && pass "i3" || fail "i3" "config rejected by i3 -C"
+    # (headless: checking a config needs no seat, no GPU and no screen)
+    if have sway; then
+        out=$(WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -C -c "$CONF/sway/config" 2>&1) \
+            && pass "sway" || fail "sway" "$(printf '%s\n' "$out" | grep -i error | head -n 1)"
     fi
 
-    if have picom && session; then
-        out=$(timeout 2 picom --config "$CONF/risograph/picom.conf" 2>&1 || true)
-        printf '%s' "$out" | has_config_error \
-            && fail "picom" "config error" || pass "picom"
+    if have foot; then
+        foot --check-config >/dev/null 2>&1 \
+            && pass "foot" || fail "foot" "config rejected by foot --check-config"
     fi
+
+    # The lock screen asks PAM through the "login" stack, as swaylock does.
+    [ -f /etc/pam.d/login ] && pass "pam" ||
+        fail "pam" "no /etc/pam.d/login: the lock screen could not check a password"
 
     # The shell: Quickshell compiles every file of it, the panels included,
     # without creating a window or starting anything (RISO_CHECK), and quits.
-    # The bar is an X11 dock, and that type only exists against a display.
+    # Its windows are layer-shell surfaces, which only exist against a
+    # running compositor.
     if ! have qs; then
         fail "shell" "Quickshell (qs) is not installed"
     elif ! session; then
-        skip "shell" "no DISPLAY (check later: riso-ctl check)"
+        skip "shell" "no compositor here (check later, in sway: riso-ctl check)"
     else
+        if [ -n "${WAYLAND_DISPLAY:-}" ]; then platform=wayland; else platform=xcb; fi
         files=$(cd "$QSDIR" && find . -name '*.qml' ! -name shell.qml ! -path './services/*' |
                 sed 's|^\./||' | sort | tr '\n' ' ')
-        out=$(RISO_CHECK="$files" QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+        out=$(RISO_CHECK="$files" QT_QPA_PLATFORM=$platform QT_QUICK_BACKEND=software \
               QS_DISABLE_CRASH_HANDLER=1 timeout 30 qs --no-color -p "$QSDIR" 2>&1 || true)
         case $out in
             *RISO-CHECK-OK*) pass "shell" ;;
@@ -488,14 +549,16 @@ compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$s" 2>/dev/null \
 }
 
 main() {
-    printf '%s\n' "RISOGRAPH CYBER 3.0 (Quickshell) — installer"
+    printf '%s\n' "RISOGRAPH CYBER 3.0 (Wayland: Quickshell on sway) — installer"
     check_packages
     check_quickshell
+    retire_x11_shell
     install_rice
     render
     warm_previews
     install_prompt
     write_rollback
+    install_session_entry
     upgrade_session
     validate
 
@@ -507,7 +570,7 @@ main() {
     printf '  %-9s %s (wallpaper: %s)\n' "theme" "$theme" "$wall"
     printf '  %-9s %s\n' "themes" "$("$BIN/riso-themes" 2>/dev/null | tr '\n' ' ')"
     printf '  %-9s %s\n' "rollback" "${BACKUP#"$HOME"/}/rollback.sh"
-    printf '\n  Log out and pick the i3 session (or, inside i3: riso-ctl restart).\n'
+    printf '\n  Log out and pick the Risograph session (or, from a console: riso-start).\n'
     printf '  %sSUPER+K%s keys   %sSUPER+SPACE%s apps   %sSUPER+ALT+SPACE%s menu   %sSUPER+SHIFT+CTRL+SPACE%s theme\n\n' \
         "$C_CYAN" "$C_RESET" "$C_CYAN" "$C_RESET" "$C_CYAN" "$C_RESET" "$C_CYAN" "$C_RESET"
 }

@@ -16,9 +16,9 @@ ListPanel {
     property string armed: ""
 
     readonly property var base: [
-        { key: "lock", title: "Lock", subtitle: "riso-lock", icon: "lock", hint: "⏎" },
-        { key: "logout", title: "Log out", subtitle: "leave i3", icon: "log-out", sure: true },
-        { key: "suspend", title: "Suspend", subtitle: "systemctl suspend", icon: "moon" },
+        { key: "lock", title: "Lock", subtitle: "the session-lock sheet", icon: "lock", hint: "⏎" },
+        { key: "logout", title: "Log out", subtitle: "leave sway", icon: "log-out", sure: true },
+        { key: "suspend", title: "Suspend", subtitle: "locked first, then systemctl suspend", icon: "moon" },
         { key: "reboot", title: "Reboot", subtitle: "systemctl reboot", icon: "rotate-ccw", sure: true },
         { key: "poweroff", title: "Power off", subtitle: "systemctl poweroff", icon: "power", sure: true },
         { key: "restart", title: "Restart the shell", subtitle: "bar, notices, panels: a fresh process", icon: "refresh-cw" }
@@ -37,9 +37,9 @@ ListPanel {
         }
         Riso.close()
         switch (row.key) {
-        case "lock": Riso.runAfter([Paths.tool("riso-lock")], 250); break
+        case "lock": Riso.lock(""); break
         case "logout": I3.dispatch("exit"); break
-        case "suspend": Riso.runAfter([Paths.tool("riso-lock"), "--suspend"], 250); break
+        case "suspend": Riso.lock("suspend"); break
         case "reboot": Riso.run(["systemctl", "reboot"]); break
         case "poweroff": Riso.run(["systemctl", "poweroff"]); break
         case "restart": Riso.quit(true); break

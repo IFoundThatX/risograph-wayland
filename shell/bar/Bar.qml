@@ -3,7 +3,8 @@ import Quickshell
 import qs.services
 import qs.ink
 
-// The bar, one per screen: an i3 dock, 40px including the 3px ink rule.
+// The bar, one per output: a top layer surface reserving its 40px (the 3px
+// ink rule included) from the windows.
 //
 //   left    the masthead (menu), the workspace tabs
 //   centre  the focused window

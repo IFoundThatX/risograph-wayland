@@ -1,0 +1,62 @@
+#!/bin/sh
+# riso-start — start the Risograph session: sway, set up for a VM.
+#
+# What the display manager runs for the "Risograph" session (install.sh adds
+# it to /usr/share/wayland-sessions), or type it on a console after logging
+# in. Everything here has to be decided before sway starts: the renderer,
+# the keyboard layout, the cursor and the environment every app inherits.
+#
+#   RENDERER=software   (the default) sway composites with pixman and the
+#                       shell draws with Qt's software renderer: no GPU and
+#                       no llvmpipe, which is what a VM without 3D
+#                       acceleration should do.
+#   RENDERER=gl         both use the GPU: a VM with 3D acceleration (VMware
+#                       3D, virgl). riso-ctl set RENDERER gl, then log in again.
+set -u
+RISO_DIR=${0%/*}; [ "$RISO_DIR" = "$0" ] && RISO_DIR=.
+. "$RISO_DIR/riso-lib"
+
+for a in "$@"; do
+    case $a in -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+done
+riso_need sway
+riso_settings
+
+export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway XDG_SESSION_TYPE=wayland
+
+case $RENDERER in
+    gl) unset WLR_RENDERER ;;
+    *)  export WLR_RENDERER=pixman ;;
+esac
+# a VM's virtual cursor tends to flicker or vanish as a hardware cursor
+if riso_have systemd-detect-virt && systemd-detect-virt -q 2>/dev/null; then
+    export WLR_NO_HARDWARE_CURSORS=1
+fi
+
+# The keyboard the rest of the machine uses: Debian keeps it in
+# /etc/default/keyboard (the console and Xorg read it; sway does not), and
+# sway takes XKB_DEFAULT_* as its default layout.
+if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r /etc/default/keyboard ]; then
+    XKBMODEL=''; XKBLAYOUT=''; XKBVARIANT=''; XKBOPTIONS=''
+    # shellcheck disable=SC1091
+    . /etc/default/keyboard
+    [ -n "$XKBLAYOUT" ]  && export XKB_DEFAULT_LAYOUT="$XKBLAYOUT"
+    [ -n "$XKBVARIANT" ] && export XKB_DEFAULT_VARIANT="$XKBVARIANT"
+    [ -n "$XKBOPTIONS" ] && export XKB_DEFAULT_OPTIONS="$XKBOPTIONS"
+    [ -n "$XKBMODEL" ]   && export XKB_DEFAULT_MODEL="$XKBMODEL"
+fi
+
+# Apps: native Wayland where they have it, X11 through Xwayland where not.
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+# Java (Burp, Ghidra, ZAP) draws grey, empty windows under a tiling
+# compositor unless told it is not reparented
+export _JAVA_AWT_WM_NONREPARENTING=1
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+
+# a console login may have no session bus; a display manager provides one
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && riso_have dbus-run-session; then
+    exec dbus-run-session -- sway
+fi
+exec sway

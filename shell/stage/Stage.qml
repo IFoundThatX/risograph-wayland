@@ -1,33 +1,39 @@
 import QtQuick
 import Quickshell
-import Quickshell.I3
+import Quickshell.Wayland
 import qs.services
 import qs.ink
 
 // The stage: where every keyboard panel is shown.
 //
-// It is an ordinary i3 window (one that i3 floats, by its title), because
-// only a managed window can take the keyboard on X11; it covers the screen
-// below the bar, so the bar stays live above it. Behind the panel: the
-// sheet dimmed and printed over with a soft halftone, as the site's modals.
+// An overlay surface on the output that has focus, over the windows (full-
+// screen ones too) but out of the bar's reserved strip, so the bar stays
+// live above it; it takes the keyboard for as long as a panel is up. Behind
+// the panel: the sheet dimmed and printed over with a soft halftone, as the
+// site's modals.
 //
 // A panel is pressed down onto the sheet (up 16px, out of a -1deg tilt, on
 // the overshooting curve) with its title tag stamped a beat later; it leaves
 // as the site's toasts leave. Switching panels flips the card.
-FloatingWindow {
+PanelWindow {
     id: stage
 
-    title: "riso-stage"
+    screen: scr
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "riso-stage"
+    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    exclusionMode: ExclusionMode.Normal
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
     color: "transparent"
     visible: false
 
     property string current: ""
-    property var scr: null
-    readonly property int barH: Riso.barVisible ? 40 : 0
-    readonly property bool composited: Compositor.composited
-
-    implicitWidth: scr ? scr.width : 1280
-    implicitHeight: scr ? scr.height - barH : 720
+    property var scr: Wm.focusedScreen
 
     Connections {
         target: Riso
@@ -42,7 +48,6 @@ FloatingWindow {
                 scr = Wm.focusedScreen
                 current = want
                 visible = true
-                place.restart()
                 enter.restart()
             } else if (current !== want) {
                 next = want
@@ -55,19 +60,6 @@ FloatingWindow {
     }
 
     property string next: ""
-
-    // i3 floats the stage where it likes; put it under the bar, on the
-    // screen that has focus (i3 counts in device pixels)
-    Timer {
-        id: place
-        interval: 1
-        onTriggered: {
-            if (!stage.scr) return
-            const r = stage.scr.devicePixelRatio || 1
-            I3.dispatch('[title="^riso-stage$"] move absolute position '
-                        + Math.round(stage.scr.x * r) + " px " + Math.round((stage.scr.y + stage.barH) * r) + " px")
-        }
-    }
 
     function finishClose() {
         visible = false
@@ -94,7 +86,7 @@ FloatingWindow {
 
             Rectangle {
                 anchors.fill: parent
-                color: stage.composited ? Theme.alpha(Theme.bg, 0.6) : Theme.bg
+                color: Theme.alpha(Theme.bg, 0.6)
             }
             Halftone {
                 anchors.fill: parent

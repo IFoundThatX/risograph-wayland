@@ -7,7 +7,7 @@ import "../derive.js" as Derive
 
 // Themes. Moving through the list lays each one over the whole shell (bar,
 // balloons, this panel) before you commit; Enter applies it everywhere
-// (riso-theme: i3, kitty, GTK, tmux, nvim, picom, the wallpaper), Escape
+// (riso-theme: sway, foot, kitty, GTK, tmux, nvim, the wallpaper), Escape
 // puts the old one back.
 ListPanel {
     id: panel

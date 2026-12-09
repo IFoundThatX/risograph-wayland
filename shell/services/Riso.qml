@@ -5,8 +5,8 @@ import Quickshell.Io
 
 // The shell's switchboard. Every command arrives here, by one of two roads:
 //
-//   keys      i3 `bindsym ... nop riso <command>`; Wm hears the binding on
-//             i3's socket, so a key press forks nothing
+//   keys      sway `bindsym ... nop riso <command>`; Wm hears the binding on
+//             sway's socket, so a key press forks nothing
 //   scripts   `riso-ctl <command>`, which is `qs ipc call riso cmd "<command>"`
 //
 // and both speak the same words (riso-ctl --help lists them).
@@ -32,7 +32,7 @@ Singleton {
     signal osdShown(string kind, real value, bool muted, string label)
 
     readonly property var switchNames: ({
-        MOTION: "MOTION", AUTOTILE: "DYNAMIC TILING", COMPOSITOR: "COMPOSITOR",
+        MOTION: "MOTION", AUTOTILE: "DYNAMIC TILING", SHADOWS: "SHADOWS",
         DND: "QUIET MODE", CLIPBOARD: "CLIPBOARD HISTORY", IDLE_LOCK: "IDLE LOCK"
     })
 
@@ -44,9 +44,11 @@ Singleton {
         Audio.start()
         Clip.start()
         Notices.start()
-        Compositor.start()
         Display.start()
-        if (Paths.env("RISO_WELCOME", "") === "1") welcomeDelay.start()
+        // a shell that died while the session was locked comes back locked
+        // (the compositor kept the screen locked meanwhile)
+        if (lockMark.text().trim() === "1") lock("")
+        else if (Paths.env("RISO_WELCOME", "") === "1") welcomeDelay.start()
     }
 
     property Timer welcomeDelay: Timer { interval: 900; onTriggered: root.welcome() }
@@ -72,8 +74,7 @@ Singleton {
         case "act": Notices.actNewest(); return "ok"
         case "restore": Notices.restore(0); return "ok"
         case "clip-clear": Clip.clear(); return "ok"
-        case "pause": pause(); return "ok"
-        case "resume": resume(); return "ok"
+        case "lock": lock(args[0] || ""); return "ok"
         case "bar": barVisible = rest === "on" ? true : rest === "off" ? false : !barVisible; return "ok"
 
         case "set": {
@@ -144,29 +145,50 @@ Singleton {
         target: Settings
         function onSwitched(key, isOn) {
             root.osd("switch", isOn ? 1 : 0, false, root.switchNames[key] || key)
-            if (key === "COMPOSITOR") Compositor.sync()
         }
     }
 
     // ---- session ----
 
-    // riso-lock: nothing of ours may draw over the lock screen.
-    function pause() {
+    // The lock screen (lock/Lock.qml) shows while `locked`; the compositor
+    // keeps the session locked until the shell says otherwise, even if the
+    // shell dies meanwhile: the mark brings a restarted shell back locked.
+    // `lock suspend` suspends once the compositor has confirmed the lock, so
+    // the machine always wakes up locked.
+    property bool suspendWhenSecure: false
+
+    function lock(then) {
+        if (then === "suspend") suspendWhenSecure = true
+        if (locked) return
         locked = true
         close()
         Notices.setPaused(true)
+        lockMark.setText("1\n")
     }
 
-    function resume() {
+    function lockSecured() {
+        if (!suspendWhenSecure) return
+        suspendWhenSecure = false
+        run(["systemctl", "suspend"])
+    }
+
+    function unlocked() {
         locked = false
+        suspendWhenSecure = false
+        lockMark.setText("0\n")
         Notices.setPaused(false)
+    }
+
+    property FileView lockMark: FileView {
+        path: Paths.run + "/locked"
+        printErrors: false
+        blockLoading: true
     }
 
     function reload(what) {
         switch (what) {
         case "theme":
             Theme.reload()
-            Compositor.reload()
             break
         case "settings": Settings.reload(); break
         case "target": Target.reload(); break
@@ -176,7 +198,6 @@ Singleton {
             Settings.reload()
             Target.reload()
             Net.refresh()
-            Compositor.reload()
             break
         case "shell":
             Quickshell.reload(false)
@@ -195,7 +216,6 @@ Singleton {
             restartMark.setText(String(Date.now()) + "\n")
             restartMark.waitForJob()
         }
-        Compositor.stop()
         Qt.callLater(Qt.quit)
     }
 
@@ -209,14 +229,14 @@ Singleton {
 
     // Every program the shell starts goes through spawn(), detached: it
     // outlives the shell. What riso-session set for the shell alone (the
-    // software renderer, the X upload path, ...) is put back to the session's own
+    // software renderer, the Wayland platform, ...) is put back to the session's own
     // values, which it handed over as RISO_WAS_<name>: an app or a terminal
     // opened from a panel runs as if a key had started it, and so does
     // everything run in that terminal. Started without riso-session, there is
     // nothing to put back and programs get the shell's environment as it is.
     readonly property var childEnv: {
         const env = { RISO_WELCOME: null }
-        for (const v of ["QT_QUICK_BACKEND", "QT_QPA_PLATFORM", "QT_XCB_NO_MITSHM", "QT_SCALE_FACTOR",
+        for (const v of ["QT_QUICK_BACKEND", "QT_QPA_PLATFORM", "QT_SCALE_FACTOR",
                          "QS_ICON_THEME", "QS_DISABLE_CRASH_HANDLER"]) {
             const was = Quickshell.env("RISO_WAS_" + v)
             if (was === undefined || was === null) continue
@@ -258,8 +278,8 @@ Singleton {
         }
     }
 
-    // An i3 command, as a binding would run it: our own `nop riso` words go
-    // straight to the switchboard (i3 reports bindings, not commands), and
+    // A sway command, as a binding would run it: our own `nop riso` words go
+    // straight to the switchboard (sway reports bindings, not commands), and
     // the config's variables ($riso, $ws1...) are spelled out first.
     function i3(command) {
         let c = String(command)
@@ -318,9 +338,8 @@ Singleton {
             ["theme", Theme.theme],
             ["renderer", Paths.env("QT_QUICK_BACKEND", "") || "default"],
             ["bar", barVisible ? "on" : "off"],
-            ["i3", Wm.connected ? "connected" : "waiting"],
-            ["picom", Compositor.state],
-            ["picom_safe_mode", Compositor.safe ? "yes" : "no"],
+            ["sway", Wm.connected ? "connected" : "waiting"],
+            ["windows_drawn", Wm.views.length],
             ["focus", Wm.title ? Wm.appClass + " | " + Wm.title : "-"],
             ["panel", panel || "-"],
             ["locked", locked ? "yes" : "no"],

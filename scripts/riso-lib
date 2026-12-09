@@ -47,7 +47,8 @@ riso_die() { riso_err "$*"; exit 1; }
 # ---------- environment ----------
 riso_have() { command -v "$1" >/dev/null 2>&1; }
 riso_need() { riso_have "$1" || riso_die "required command not found: $1"; }
-riso_session() { [ -n "${DISPLAY:-}" ]; }
+# inside the sway session (a running compositor to talk to)
+riso_session() { [ -n "${SWAYSOCK:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }
 
 riso_read() { # <file> <var> — first line of a file into a variable, no fork
     _riso_v=''
@@ -83,7 +84,7 @@ riso_notify() { # <title> <body> [low|normal|critical] [stack-tag]
 
 # ---------- settings ----------
 riso_settings() {
-    MOTION=on; AUTOTILE=on; COMPOSITOR=on; DND=off; CLIPBOARD=on
+    MOTION=on; AUTOTILE=on; SHADOWS=on; DND=off; CLIPBOARD=on
     IDLE_LOCK=off; MASTHEAD=IFTX; CLOCK=24h; SCALE=auto; RENDERER=software
     # shellcheck disable=SC1090
     [ -r "$SETTINGS" ] && . "$SETTINGS"
@@ -208,10 +209,11 @@ riso_export_roles() {
 
 # Render templates: riso_render <src> <dest> [<src> <dest> ...]
 #
-# One awk pass fills every @ROLE@ placeholder from the (exported) roles and
-# fails loudly, naming the file, if a placeholder has no value. Output goes
+# One awk pass fills every @ROLE@ placeholder from the (exported) roles
+# (@ROLE_HEX@: the same colour without its "#", for foot) and fails loudly,
+# naming the file, if a placeholder has no value. Output goes
 # to temporary files, renamed into place only when every template rendered:
-# a failure changes nothing, and i3 never reloads a half-written config.
+# a failure changes nothing, and sway never reloads a half-written config.
 riso_render() {
     _i=0
     for _a in "$@"; do
@@ -231,7 +233,9 @@ riso_render() {
             outl = ""
             while (match(line, /@[A-Z][A-Z0-9_]*@/)) {
                 name = substr(line, RSTART + 1, RLENGTH - 2)
+                base = substr(name, 1, length(name) - 4)
                 if (name in ENVIRON) val = ENVIRON[name]
+                else if (name ~ /_HEX$/ && (base in ENVIRON)) { val = ENVIRON[base]; sub(/^#/, "", val) }
                 else { bad = bad " " ARGV[i + 1] ":" name; val = substr(line, RSTART, RLENGTH) }
                 outl = outl substr(line, 1, RSTART - 1) val
                 line = substr(line, RSTART + RLENGTH)
@@ -269,15 +273,11 @@ riso_write_active() { # <theme-dir-name> — roles must be set
 }
 
 # ---------- screen ----------
-riso_screen() { # sets SCREEN_W SCREEN_H (the whole X screen)
+riso_screen() { # sets SCREEN_W SCREEN_H (the largest output, from the shell)
     SCREEN_W=''; SCREEN_H=''
     # shellcheck disable=SC1090
     if [ -r "$RISO_RUN/screen" ] && . "$RISO_RUN/screen" 2>/dev/null; then
         SCREEN_W=${RISO_SCREEN_W:-}; SCREEN_H=${RISO_SCREEN_H:-}
-    fi
-    if [ -z "$SCREEN_W" ] && riso_session && riso_have xrandr; then
-        _geo=$(xrandr --current 2>/dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')
-        SCREEN_W=${_geo% *}; SCREEN_H=${_geo#* }
     fi
     case $SCREEN_W in ''|*[!0-9]*) SCREEN_W=1920 ;; esac
     case $SCREEN_H in ''|*[!0-9]*) SCREEN_H=1080 ;; esac

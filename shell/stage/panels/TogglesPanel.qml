@@ -15,8 +15,8 @@ ListPanel {
     readonly property var about: ({
         DND: ["Quiet mode", "notices go straight to the history; critical ones still show", "bell-off"],
         AUTOTILE: ["Dynamic tiling", "each new window halves the focused one along its longer side", "layout-grid"],
-        IDLE_LOCK: ["Idle lock", "lock after 10 minutes idle (xss-lock)", "lock"],
-        COMPOSITOR: ["Compositor", "picom: hard ink shadows and see-through panels", "layers"],
+        IDLE_LOCK: ["Idle lock", "lock after 10 minutes without input", "lock"],
+        SHADOWS: ["Shadows", "the hard ink shadow printed under every window", "layers"],
         MOTION: ["Motion", "every animation in the shell; off means no frames at all", "sparkles"],
         CLIPBOARD: ["Clipboard history", "kept in memory, never on disk", "clipboard"]
     })
