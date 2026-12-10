@@ -15,6 +15,8 @@ Sheet {
     property string query: ""
     property int current: 0
     property var counts: ({})
+    property string chosen: ""       // the id of the row you moved to
+    property string listed: ""       // the query the list was made for
 
     readonly property bool runMode: query.replace(/^\s+/, "").startsWith(">")
     readonly property string runText: query.replace(/^\s+/, "").slice(1).trim()
@@ -38,7 +40,7 @@ Sheet {
         { id: "a:shot", name: "Screenshot a region", sub: "Into the box's shots/, and copied", icon: "camera", keys: "capture print", run: () => Riso.run(["shot", "region"]) },
         { id: "a:shotw", name: "Screenshot a window", sub: "Into the box's shots/, and copied", icon: "app-window", keys: "capture print", run: () => Riso.run(["shot", "window"]) },
         { id: "a:shots", name: "Screenshot the screen", sub: "Into the box's shots/, and copied", icon: "monitor", keys: "capture print", run: () => Riso.run(["shot", "screen"]) },
-        { id: "a:rec", name: Rec.recording ? "Stop recording" : "Record the screen", sub: Rec.recording ? Rec.clock + " so far" : "wf-recorder, x264, into ~/Videos", icon: Rec.recording ? "circle-stop" : "circle-dot", keys: "video capture", run: () => Rec.toggle() },
+        { id: "a:rec", name: Rec.recording ? "Stop recording" : "Record the screen", sub: Rec.recording ? "Recording since " + Qt.formatTime(new Date(Rec.started * 1000), "HH:mm") : "wf-recorder, x264, into ~/Videos", icon: Rec.recording ? "circle-stop" : "circle-dot", keys: "video capture", run: () => Rec.toggle() },
         { id: "a:theme", name: Theme.dark ? "Light theme" : "Dark theme", sub: "The shell, sway, GTK and terminals", icon: Theme.dark ? "sun" : "moon", keys: "theme mode colour color", run: () => Riso.run(["theme", "toggle"]) },
         { id: "a:looks", name: "Looks", sub: "Wallpaper, title bars, shadows, motion", icon: "palette", keys: "wallpaper background", run: () => Ui.open("looks") },
         { id: "a:dnd", name: Settings.dnd ? "Quiet off" : "Quiet on", sub: "Hold notifications while recording", icon: Settings.dnd ? "bell" : "bell-off", keys: "dnd notifications", run: () => Riso.run(["dnd", "toggle"]) },
@@ -49,8 +51,7 @@ Sheet {
     ]
 
     // ── Apps ──────────────────────────────────────────────────────────────
-    readonly property var apps: DesktopEntries.applications.values
-        .filter(e => !e.noDisplay)
+    readonly property var apps: Apps.list
         .map(e => ({
             id: "app:" + e.id,
             name: e.name,
@@ -118,10 +119,13 @@ Sheet {
         const avail = actions.filter(a => !a.when || a.when());
         const q = query.trim().toLowerCase();
         if (q === "") {
-            // What you use most, then the actions.
+            // Every app, A to Z, under the six things you use most; the
+            // actions after them (typing finds those first anyway).
             const used = apps.concat(avail).filter(i => (counts[i.id] || 0) > 0)
                 .sort((a, b) => counts[b.id] - counts[a.id]).slice(0, 6);
-            return used.concat(avail.filter(a => used.indexOf(a) < 0)).slice(0, 40);
+            const rest = apps.filter(a => used.indexOf(a) < 0)
+                .sort((a, b) => a.name.localeCompare(b.name));
+            return used.concat(rest, avail.filter(a => used.indexOf(a) < 0));
         }
         return apps.concat(avail)
             .map(i => ({ item: i, s: score(q, i) }))
@@ -130,12 +134,36 @@ Sheet {
             .slice(0, 40)
             .map(r => r.item);
     }
-    onResultsChanged: current = 0
+    // The list is also rebuilt while the query stays the same: Quickshell
+    // reads the desktop entries again whenever a file appears in one of the
+    // folders above them (your home, ~/.local/share, /usr), and an entry
+    // you override in ~/.local/share/applications drops out for a moment.
+    // The row you chose stays selected, and is found again when it comes
+    // back; a new query starts again at the top.
+    onResultsChanged: {
+        const same = query === listed;
+        listed = query;
+        const keep = same ? results.findIndex(r => r.id === chosen) : -1;
+        if (keep >= 0) {
+            current = keep;
+        } else if (same) {
+            current = Math.max(0, Math.min(current, results.length - 1));
+        } else {
+            current = 0;
+            chosen = "";
+        }
+        Qt.callLater(reveal);
+    }
+
+    function reveal(): void {
+        list.positionViewAtIndex(current, ListView.Contain);
+    }
 
     function move(by: int): void {
         if (results.length === 0) return;
         current = (current + by + results.length) % results.length;
-        list.positionViewAtIndex(current, ListView.Contain);
+        chosen = results[current].id;
+        reveal();
     }
 
     Keys.onPressed: event => {

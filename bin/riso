@@ -25,6 +25,16 @@ TARGET=$RSTATE/target
 SHELL_DIR=$RDATA/shell            # qs -p: a ~/.config/quickshell/shell.qml
                                   # would hide any qs -c config
 
+# The launcher finds apps in $XDG_DATA_DIRS/applications: keep the system's
+# own directories in it, whatever the login put there.
+data_dirs() {
+    case ":${XDG_DATA_DIRS:-}:" in
+        *:/usr/share:*|*:/usr/share/:*) ;;
+        *) XDG_DATA_DIRS="${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}/usr/local/share:/usr/share"
+           export XDG_DATA_DIRS ;;
+    esac
+}
+
 # ------------------------------------------------------------------ output
 if [ -t 1 ]; then
     c_b=$(printf '\033[1m'); c_d=$(printf '\033[2m'); c_x=$(printf '\033[0m')
@@ -810,6 +820,69 @@ cmd_open() {
     esac
 }
 
+# The launcher's apps. Quickshell lists every desktop entry without NoDisplay
+# but reads neither OnlyShowIn/NotShowIn (MATE's or KDE's own settings, meant
+# for that desktop only) nor TryExec (the program is gone). `riso apps hidden`
+# prints the ids of those entries, one per line, for the shell to leave out.
+# The directories, their order and the ids (sub/x.desktop is sub-x) are
+# Quickshell's: the first file found for an id is the one that counts.
+cmd_apps() {
+    [ "${1:-}" = hidden ] || die "usage: riso apps hidden"
+    data_dirs
+    (
+        set -f; IFS=:
+        for _d in "$DATA_HOME" $XDG_DATA_DIRS; do
+            case $_d in /*) ;; *) continue ;; esac   # relative: invalid
+            [ -d "$_d/applications" ] || continue
+            printf 'D%s/applications/\n' "$_d"
+            find -L "$_d/applications/" -name '*.desktop' 2>/dev/null   # -L: linked folders too, as Quickshell
+        done
+    ) | awk -v desk="${XDG_CURRENT_DESKTOP:-}" '
+        BEGIN {
+            n = split(desk, K, ":")
+            for (i = 1; i <= n; i++) if (K[i] != "") here[K[i]] = 1
+        }
+        /^D/ { base = substr($0, 2); next }
+        {
+            f = $0
+            id = substr(f, length(base) + 1)
+            sub(/\.desktop$/, "", id)
+            gsub(/\//, "-", id)
+            if (id == "" || (id in seen)) next
+            seen[id] = 1
+            only = ""; not = ""; try = ""; hasOnly = 0; gone = 0; entry = 0
+            while ((getline line < f) > 0) {
+                if (line ~ /^\[/) {
+                    if (entry) break
+                    entry = (line ~ /^\[Desktop Entry\]/)
+                    continue
+                }
+                if (!entry || line !~ /^[ \t]*(OnlyShowIn|NotShowIn|TryExec|Hidden)[ \t]*=/) continue
+                key = line; sub(/[ \t]*=.*/, "", key); sub(/^[ \t]*/, "", key)
+                val = line; sub(/^[^=]*=[ \t]*/, "", val); sub(/[ \t\r]*$/, "", val)
+                if (key == "OnlyShowIn") { only = val; hasOnly = 1 }
+                else if (key == "NotShowIn") not = val
+                else if (key == "TryExec") try = val
+                else if (val == "true") gone = 1
+            }
+            close(f)
+            if (gone || (hasOnly && !listed(only)) || listed(not)) print id
+            else if (try != "") print id "\t" try
+        }
+        function listed(list,   L, i, n) {
+            n = split(list, L, ";")
+            for (i = 1; i <= n; i++) if (L[i] in here) return 1
+            return 0
+        }' | while IFS='	' read -r _id _try; do
+        case $_try in
+            "") ;;
+            /*) [ -x "$_try" ] && continue ;;
+            *) have "$_try" && continue ;;
+        esac
+        printf '%s\n' "$_id"
+    done
+}
+
 # Put an address on the clipboard: the one a reverse shell needs, or the box.
 cmd_copy() {
     have wl-copy || die "wl-copy is not installed (wl-clipboard)"
@@ -1081,6 +1154,7 @@ cmd_start() {
     # key bindings need riso (and pipx tools) on the PATH.
     case :$PATH: in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
     export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway XDG_SESSION_TYPE=wayland
+    data_dirs
     # riso session can tell this login apart from the plain "Sway" entry.
     export RISO_START=1
     if [ "$(setting RENDERER)" = gl ]; then
@@ -1218,6 +1292,7 @@ session_supervise() {
     fi
     printf '%s\n' "$$" > "$RRUN/session.pid"
     export QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1
+    data_dirs
     # Quickshell's i3 module looks for I3SOCK first and warns without it.
     [ -n "${SWAYSOCK:-}" ] && export I3SOCK="$SWAYSOCK"
     # Qt's portal registration fails harmlessly for a shell, and broken SVG
@@ -1517,6 +1592,7 @@ case $_cmd in
     restart) cmd_restart ;;
     doctor) cmd_doctor ;;
     render) apply_theme quiet ;;
+    apps) cmd_apps "$@" ;;
     osd) osd_call "${1:-toggle}" "${2:-}" "${3:-}" ;;
     version|--version|-V) say "Risograph $VERSION" ;;
     help|-h|--help) cmd_help "$@" ;;

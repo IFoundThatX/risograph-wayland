@@ -38,6 +38,9 @@ ShellRoot {
     PanelHost {}
     Lock {}
 
+    // The launcher's apps, read now rather than when it first opens.
+    Component.onCompleted: Apps.refresh()
+
     // bindsym … nop riso <panel>
     Connections {
         target: Sway

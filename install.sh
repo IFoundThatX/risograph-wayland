@@ -419,4 +419,4 @@ if [ -z "$BACKUP" ]; then
 fi
 if [ -n "$BACKUP" ]; then info "undo: $BACKUP/rollback.sh"; fi
 printf '  Log out and pick %sRisograph%s on the login screen (or run %sriso start%s on a console).\n' "$B" "$X" "$B" "$X"
-printf '  Then: %sSUPER T%s sets the box, %sSUPER /%s shows every key, %sriso help%s the rest.\n' "$B" "$X" "$B" "$X" "$B" "$X"
+printf '  Then: %sSUPER T%s sets the box, %sSUPER F1%s shows every key, %sriso help%s the rest.\n' "$B" "$X" "$B" "$X" "$B" "$X"
