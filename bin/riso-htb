@@ -1,0 +1,1242 @@
+#!/usr/bin/env python3
+"""riso htb: Hack The Box machines in the terminal, in Risograph's dress.
+
+Lists the active, retired and upcoming machines, starts and stops them, and
+submits flags. A machine that comes up becomes the desktop's target (riso
+target IP NAME htb LEVEL), and an accepted flag stamps USER or ROOT OWNED on
+the screen. Only Python's standard library: nothing to install.
+
+It talks to Hack The Box's API (labs.hackthebox.com/api/v4) with an App
+Token: app.hackthebox.com > Profile > Settings > App Tokens. The token comes
+from $HTB_TOKEN, or from ~/.config/risograph/htb-token (asked for on the
+first start and kept readable by you only). It is never shown on screen,
+and flags are typed hidden: the recording stays clean.
+
+    riso htb            the machines, in this terminal
+    riso htb --window   the same, in its own floating terminal
+    riso htb --forget   remove the saved token
+"""
+
+import base64
+import curses
+import json
+import locale
+import os
+import queue
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+VERSION = "1.0"
+API = os.environ.get("RISO_HTB_API", "https://labs.hackthebox.com/api/v4").rstrip("/")
+USER_AGENT = "risograph-htb/" + VERSION
+HOME = os.path.expanduser("~")
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "risograph")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "risograph")
+RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "risograph")
+TOKEN_FILE = os.path.join(CONF, "htb-token")
+TOKEN_PAGE = "app.hackthebox.com > Profile > Settings > App Tokens"
+LEVELS = ("easy", "medium", "hard", "insane")
+
+
+# ── The API ────────────────────────────────────────────────────────────────
+class ApiError(Exception):
+    """Something a person can read on the status line."""
+
+
+class AuthError(ApiError):
+    pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # A token Hack The Box no longer accepts gets a redirect to its login
+    # page, not a 401: keep it as an error instead of following it.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def message_of(data, default=""):
+    if isinstance(data, dict):
+        for key in ("message", "error", "detail"):
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            if isinstance(value, dict):
+                inner = message_of(value)
+                if inner:
+                    return inner
+        errors = data.get("errors")
+        if isinstance(errors, dict):
+            for value in errors.values():
+                if isinstance(value, list) and value:
+                    return str(value[0])
+    return default
+
+
+class Htb:
+    def __init__(self, token):
+        self.token = token
+        self.opener = urllib.request.build_opener(
+            _NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+        self.user = None
+        self._release_id = None
+
+    # One request: (status, JSON). Errors that are not the server's answer
+    # to the request itself (network, login, rate limit) raise ApiError.
+    def call(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(API + path, data=data, method=method)
+        req.add_header("Authorization", "Bearer " + self.token)
+        req.add_header("User-Agent", USER_AGENT)
+        req.add_header("Accept", "application/json, text/plain, */*")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with self.opener.open(req, timeout=20) as resp:
+                status, raw = resp.status, resp.read()
+        except urllib.error.HTTPError as err:
+            status, raw = err.code, err.read() or b""
+            if status in (301, 302, 303, 307, 308) or status == 401:
+                raise AuthError("Hack The Box does not accept the token (expired or revoked?)")
+            if status == 429:
+                raise ApiError("Hack The Box asks to slow down: try again in a minute")
+            if status >= 500:
+                raise ApiError("Hack The Box is having trouble (HTTP %d): try again later" % status)
+        except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as err:
+            reason = getattr(err, "reason", err)
+            raise ApiError("no answer from Hack The Box (%s)" % reason)
+        try:
+            payload = json.loads(raw.decode("utf-8", "replace") or "{}")
+        except ValueError:
+            if b"cloudflare" in raw.lower():
+                raise ApiError("Cloudflare stopped the request: try again in a moment")
+            raise ApiError("unexpected answer from Hack The Box (HTTP %d)" % status)
+        return status, payload
+
+    def get(self, path):
+        status, data = self.call("GET", path)
+        if status >= 400:
+            raise ApiError(message_of(data, "Hack The Box said no (HTTP %d)" % status))
+        return data
+
+    # ── Who ───────────────────────────────────────────────────────────────
+    def whoami(self):
+        info = self.get("/user/info").get("info") or {}
+        if info.get("isDedicatedVip"):
+            plan = "vip+"
+        elif info.get("canAccessVIP"):
+            plan = "vip"
+        else:
+            plan = "free"
+        self.user = {"name": info.get("name") or "", "plan": plan, "id": info.get("id")}
+        return self.user
+
+    @property
+    def plan(self):
+        return (self.user or {}).get("plan", "free")
+
+    # ── Machines ──────────────────────────────────────────────────────────
+    def machines(self, kind):
+        if kind == "upcoming":
+            data = self.get("/machine/unreleased/").get("data") or []
+            return [machine(m, upcoming=True) for m in data if isinstance(m, dict)]
+        path = ("/machine/paginated/?per_page=100" if kind == "active"
+                else "/machine/list/retired/paginated/?per_page=100&sort_by=release-date")
+        out, page, last = [], 1, 1
+        while page <= last and page <= 30:
+            data = self.get(path + "&page=%d" % page)
+            items = data.get("data") or []
+            out.extend(machine(m) for m in items if isinstance(m, dict))
+            meta = data.get("meta") or {}
+            try:
+                last = int(meta.get("last_page") or 1)
+            except (TypeError, ValueError):
+                last = 1
+            if not items:
+                break
+            page += 1
+        if kind == "active":
+            out.sort(key=lambda m: m["release"], reverse=True)
+        return out
+
+    def profile(self, mid):
+        info = self.get("/machine/profile/%s" % mid).get("info") or {}
+        return machine(info, detailed=True)
+
+    def release_id(self):
+        # The newest machine plays in the Release Arena (htb-cli's test).
+        if self._release_id is None:
+            try:
+                card = self.get("/machine/recommended/").get("card1") or {}
+                self._release_id = card.get("id") or 0
+            except ApiError:
+                self._release_id = 0
+        return self._release_id
+
+    # The machine running for you, if any: id, name, ip, expiry, arena.
+    def running(self):
+        info = self.get("/machine/active").get("info")
+        if isinstance(info, dict) and info.get("id"):
+            return {"id": info.get("id"), "name": info.get("name") or "",
+                    "ip": info.get("ip") or "", "expires": info.get("expires_at") or "",
+                    "arena": "arena" in str(info.get("type") or "").lower(),
+                    "spawning": bool(info.get("isSpawning"))}
+        try:
+            data = self.get("/season/machine/active").get("data")
+        except ApiError:
+            data = None
+        if isinstance(data, dict) and data.get("id"):
+            play = data.get("play_info") or {}
+            return {"id": data.get("id"), "name": data.get("name") or "",
+                    "ip": data.get("ip") or "", "expires": play.get("expires_at") or "",
+                    "arena": True, "spawning": False}
+        return None
+
+    def _post(self, path, body):
+        status, data = self.call("POST", path, body)
+        msg = message_of(data, "")
+        ok = status < 400 and data.get("success") not in (0, False, "0") and \
+            not re.search(r"\b(incorrect|wrong|invalid|must stop|not allowed|failed|cannot|can't)\b", msg, re.I)
+        return ok, msg or ("done" if status < 400 else "Hack The Box said no (HTTP %d)" % status)
+
+    def start(self, m):
+        if m["id"] == self.release_id():
+            return self._post("/arena/start", {}) + (True,)
+        if self.plan in ("vip", "vip+"):
+            return self._post("/vm/spawn", {"machine_id": m["id"]}) + (False,)
+        return self._post("/machine/play/%d" % m["id"], {}) + (False,)
+
+    def stop(self, m, arena):
+        if arena:
+            return self._post("/arena/stop", {})
+        path = "/vm/terminate" if self.plan in ("vip", "vip+") else "/machine/stop"
+        return self._post(path, {"machine_id": str(m["id"])})
+
+    def reset(self, m, arena):
+        return self._post("/arena/reset" if arena else "/vm/reset", {"machine_id": m["id"]})
+
+    def extend(self, m):
+        return self._post("/vm/extend", {"machine_id": m["id"]})
+
+    def own(self, m, flag, arena):
+        return self._post("/arena/own" if arena else "/machine/own", {"id": m["id"], "flag": flag})
+
+    # The address of a machine that is starting; None while it has none.
+    def address(self, m, arena):
+        run = self.running()
+        if run and run["id"] == m["id"] and run["ip"]:
+            return run["ip"]
+        if arena:
+            return None
+        p = self.profile(m["id"])
+        if p.get("ip") and p.get("spawned"):
+            return p["ip"]
+        return None
+
+
+def _num(value, cast=float):
+    try:
+        return cast(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def machine(d, detailed=False, upcoming=False):
+    level = str(d.get("difficultyText") or d.get("difficulty_text") or "").strip().lower()
+    play = d.get("playInfo") or d.get("play_info") or {}
+    makers = [x.get("name") for x in (d.get("maker"), d.get("maker2")) if isinstance(x, dict) and x.get("name")]
+    m = {
+        "id": _num(d.get("id"), int) or 0,
+        "name": str(d.get("name") or "?"),
+        "os": str(d.get("os") or ""),
+        "level": level if level in LEVELS else "",
+        "stars": _num(d.get("stars") if d.get("stars") is not None else d.get("star")),
+        "points": _num(d.get("points"), int),
+        "release": str(d.get("release") or d.get("release_date") or ""),
+        "user": bool(d.get("authUserInUserOwns")),
+        "root": bool(d.get("authUserInRootOwns")),
+        "free": bool(d.get("free")),
+        "ip": str(d.get("ip") or ""),
+        "spawned": bool(play.get("isSpawned") or play.get("isActive")),
+        "upcoming": upcoming,
+    }
+    if detailed:
+        m.update({
+            "makers": makers,
+            "user_owns": _num(d.get("user_owns_count"), int),
+            "root_owns": _num(d.get("root_owns_count"), int),
+            "user_time": str(d.get("authUserFirstUserTime") or ""),
+            "root_time": str(d.get("authUserFirstRootTime") or ""),
+            "players": _num(play.get("active_player_count"), int),
+            "expires": str(play.get("expires_at") or ""),
+            "retired": bool(d.get("retired")),
+            "active": bool(d.get("active")),
+        })
+    return m
+
+
+# ── Token ──────────────────────────────────────────────────────────────────
+def token_expiry(token):
+    """The token's expiry (a JWT's exp), or None when it does not say."""
+    try:
+        part = token.split(".")[1]
+        part += "=" * (-len(part) % 4)
+        exp = json.loads(base64.urlsafe_b64decode(part)).get("exp")
+        return datetime.fromtimestamp(float(exp), timezone.utc) if exp else None
+    except Exception:
+        return None
+
+
+def looks_like_token(token):
+    return len(token.split(".")) == 3 and len(token) > 40 and not re.search(r"\s", token)
+
+
+def load_token():
+    env = os.environ.get("HTB_TOKEN", "").strip()
+    if env:
+        return env, "HTB_TOKEN"
+    try:
+        with open(TOKEN_FILE, encoding="utf-8") as f:
+            return f.read().strip(), TOKEN_FILE
+    except OSError:
+        return "", ""
+
+
+def save_token(token):
+    os.makedirs(CONF, exist_ok=True)
+    fd = os.open(TOKEN_FILE + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(token + "\n")
+    os.replace(TOKEN_FILE + ".new", TOKEN_FILE)
+
+
+# ── The desktop ────────────────────────────────────────────────────────────
+def riso_bin():
+    for cand in (os.environ.get("RISO_BIN"), shutil.which("riso"),
+                 os.path.join(HOME, ".local", "bin", "riso")):
+        if cand and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def riso(*args):
+    exe = riso_bin()
+    if not exe:
+        return False
+    try:
+        return subprocess.run([exe] + list(args), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def read_kv(path):
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                k, sep, v = line.rstrip("\n").partition("=")
+                if sep:
+                    out[k] = v
+    except OSError:
+        pass
+    return out
+
+
+def desk_target():
+    return read_kv(os.path.join(STATE, "target"))
+
+
+def vpn_up():
+    """Is a VPN interface up (tun0 for Hack The Box's OpenVPN)?"""
+    try:
+        return any(n.startswith(("tun", "wg", "tap", "ppp")) for n in os.listdir("/sys/class/net"))
+    except OSError:
+        return True   # cannot tell: do not cry wolf
+
+
+def light_terminal():
+    """foot follows the light theme only with TERM_THEME=match."""
+    s = read_kv(os.path.join(CONF, "settings"))
+    return s.get("TERM_THEME") == "match" and s.get("THEME") == "light"
+
+
+def box_name(name):
+    """A machine's name as riso and the case folder want it."""
+    return re.sub(r"[^a-z0-9._-]+", "-", name.lower()).strip("-.")[:32] or "box"
+
+
+# ── Time ───────────────────────────────────────────────────────────────────
+def parse_time(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            t = datetime.strptime(text, fmt)
+            return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def left_until(text):
+    t = parse_time(text)
+    if not t:
+        return ""
+    s = int((t - datetime.now(timezone.utc)).total_seconds())
+    if s <= 0:
+        return "expiring"
+    h, m = divmod(s // 60, 60)
+    if h >= 48:
+        return "%d d %d h left" % (h // 24, h % 24)
+    return ("%d h %02d min left" % (h, m)) if h else ("%d min left" % m)
+
+
+def day(text):
+    t = parse_time(text)
+    return t.strftime("%Y-%m-%d") if t else (text or "")[:10]
+
+
+# ── The screen ─────────────────────────────────────────────────────────────
+UTF8 = "UTF-8" in (locale.setlocale(locale.LC_ALL, "") or "").upper() or \
+    "UTF" in locale.getpreferredencoding(False).upper()
+G = {
+    "dot": "●" if UTF8 else "*", "rule": "─" if UTF8 else "-", "vrule": "│" if UTF8 else "|",
+    "mark": "▌" if UTF8 else ">", "play": "▶" if UTF8 else ">", "star": "★" if UTF8 else "*",
+    "check": "✓" if UTF8 else "+", "cross": "✗" if UTF8 else "x", "dash": "—" if UTF8 else "-",
+    "mid": "·" if UTF8 else "-", "mask": "•" if UTF8 else "*", "ell": "…" if UTF8 else "...",
+    "spin": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" if UTF8 else "|/-\\",
+}
+TABS = (("active", "Active"), ("retired", "Retired"), ("upcoming", "Upcoming"))
+
+
+class Ui:
+    def __init__(self, scr, token, source):
+        self.scr = scr
+        self.token, self.source = token, source
+        self.api = Htb(token) if token else None
+        self.lists = {"active": None, "retired": None, "upcoming": None}
+        self.tab = 0
+        self.sel = {"active": 0, "retired": 0, "upcoming": 0}
+        self.top = {"active": 0, "retired": 0, "upcoming": 0}
+        self.filter = ""
+        self.profiles = {}
+        self.run = None              # the machine running for you
+        self.starting = None         # the id of the one coming up
+        self.status = ("", "info", 0.0)
+        self.modal = None            # {"kind", "prompt", "text", "hidden", "then"}
+        self.busy = {}               # what is loading: name -> label
+        self.jobs, self.results = queue.Queue(), queue.Queue()
+        self.dirty = True
+        self.want_profile = (None, 0.0)
+        self.last_run_check = 0.0
+        self.tick = 0
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    # ── Work off the UI thread ────────────────────────────────────────────
+    def _worker(self):
+        while True:
+            name, label, fn, args = self.jobs.get()
+            try:
+                self.results.put((name, fn(*args), None))
+            except ApiError as err:
+                self.results.put((name, None, err))
+            except Exception as err:  # a bug must not freeze the screen
+                self.results.put((name, None, ApiError("%s: %s" % (type(err).__name__, err))))
+
+    def job(self, name, label, fn, *args):
+        if name in self.busy:
+            return
+        self.busy[name] = label
+        self.jobs.put((name, label, fn, args))
+        self.dirty = True
+
+    def say(self, text, kind="info"):
+        self.status = (text, kind, time.time())
+        self.dirty = True
+
+    # ── State ─────────────────────────────────────────────────────────────
+    @property
+    def kind(self):
+        return TABS[self.tab][0]
+
+    def shown(self):
+        items = self.lists.get(self.kind) or []
+        words = self.filter.lower().split()
+        if not words:
+            return items
+        def hay(m):
+            owned = ("owned" if m["root"] else "user" if m["user"] else "todo")
+            return " ".join((m["name"], m["os"], m["level"], owned, "free" if m["free"] else "")).lower()
+        return [m for m in items if all(w in hay(m) for w in words)]
+
+    def current(self):
+        items = self.shown()
+        if not items:
+            return None
+        i = max(0, min(self.sel[self.kind], len(items) - 1))
+        self.sel[self.kind] = i
+        return items[i]
+
+    def detail(self, m):
+        if not m:
+            return None
+        p = self.profiles.get(m["id"])
+        if p:
+            merged = dict(m)
+            merged.update(p)
+            return merged
+        return m
+
+    def is_running(self, m):
+        return bool(m and self.run and self.run["id"] == m["id"])
+
+    # ── Start-up ──────────────────────────────────────────────────────────
+    def boot(self):
+        if not self.api:
+            self.ask_token()
+            return
+        exp = token_expiry(self.token)
+        if exp:
+            days = (exp - datetime.now(timezone.utc)).days
+            if days < 0:
+                self.say("The token expired on %s: make a new one (%s)" % (exp.strftime("%Y-%m-%d"), TOKEN_PAGE), "error")
+            elif days < 7:
+                self.say("The token expires in %d day%s" % (days, "" if days == 1 else "s"), "warn")
+        self.job("whoami", "signing in", self.api.whoami)
+
+    def after_login(self):
+        self.load(self.kind)
+        self.job("running", "", self.api.running)
+
+    def load(self, kind, force=False):
+        if self.lists.get(kind) is not None and not force:
+            return
+        self.job("list:" + kind, "loading " + kind, self.api.machines, kind)
+
+    def ask_token(self, why=""):
+        lead = (why + "  ") if why else ""
+        self.modal = {"kind": "token", "prompt": lead + "App Token (" + TOKEN_PAGE + "):",
+                      "text": "", "hidden": True}
+        self.dirty = True
+
+    # ── Results ───────────────────────────────────────────────────────────
+    def drain(self):
+        while True:
+            try:
+                name, value, err = self.results.get_nowait()
+            except queue.Empty:
+                return
+            self.dirty = True
+            if name == "progress":
+                self.say(value, "info")
+                continue
+            self.busy.pop(name, None)
+            if name in ("start", "swap"):
+                self.starting = None
+            if err:
+                if isinstance(err, AuthError):
+                    if self.source == "HTB_TOKEN":
+                        self.say(str(err) + ": set a new HTB_TOKEN", "error")
+                    else:
+                        self.ask_token(str(err) + ".")
+                else:
+                    self.say(str(err), "error")
+                continue
+            self.on_result(name, value)
+
+    def on_result(self, name, value):
+        if name == "whoami":
+            plan = {"vip+": "VIP+", "vip": "VIP"}.get(value["plan"], "free")
+            self.say("Signed in as %s (%s)" % (value["name"], plan), "ok")
+            self.after_login()
+        elif name.startswith("list:"):
+            self.lists[name[5:]] = value
+        elif name.startswith("profile:"):
+            self.profiles[value["id"]] = value
+        elif name == "running":
+            self.run = value
+        elif name == "start":
+            m, ok, msg, arena, ip = value
+            self.starting = None
+            if not ok:
+                if re.search(r"must stop|already have|another", msg, re.I) and self.run and self.run["id"] != m["id"]:
+                    def swap():
+                        self.starting = m["id"]
+                        self.job("swap", "switching", self.do_swap, m)
+                    self.confirm("%s is running. Stop it and start %s?" % (self.run["name"], m["name"]), swap)
+                    return
+                self.say(msg, "error")
+                return
+            self.profiles.pop(m["id"], None)
+            self.job("running", "", self.api.running)
+            if ip:
+                self.adopt(m, ip)
+            else:
+                self.say(msg + "  (no address yet: T sets the target once it has one)", "warn")
+        elif name in ("stop", "reset", "extend"):
+            m, ok, msg = value
+            self.say(msg, "ok" if ok else "error")
+            self.profiles.pop(m["id"], None)
+            self.job("running", "", self.api.running)
+        elif name == "swap":
+            self.on_result("start", value)
+        elif name == "flag":
+            m, ok, msg, which = value
+            if not ok:
+                self.say(msg or "Wrong flag", "error")
+                return
+            for coll in self.lists.values():
+                for x in coll or []:
+                    if x["id"] == m["id"] and which:
+                        x[which] = True
+            self.profiles.pop(m["id"], None)
+            what = which.upper() + " OWNED" if which else "Flag accepted"
+            mine = box_name(m["name"]) == box_name(desk_target().get("NAME", ""))
+            if which and mine:
+                riso("target", "own", which)
+            self.say("%s: %s. %s" % (m["name"], what, msg if msg and msg != "done" else ""), "ok")
+
+    # Make the machine the desktop's target: the bar, the prompt, the case
+    # folder and the screenshot folder all follow it.
+    def adopt(self, m, ip):
+        args = ["target", ip, box_name(m["name"]), "htb"] + ([m["level"]] if m["level"] else [])
+        if riso(*args):
+            self.say("%s is up at %s: it is the target now" % (m["name"], ip), "ok")
+        else:
+            self.say("%s is up at %s (riso was not found to set the target)" % (m["name"], ip), "warn")
+
+    # ── Actions (on the worker) ───────────────────────────────────────────
+    def do_start(self, m):
+        ok, msg, arena = self.api.start(m)
+        ip = None
+        if ok:
+            t0 = time.time()
+            while time.time() - t0 < 300:
+                ip = self.api.address(m, arena)
+                if ip:
+                    break
+                self.results.put(("progress", "%s is starting %s %ds" % (m["name"], G["ell"], int(time.time() - t0)), None))
+                time.sleep(5)
+        return m, ok, msg, arena, ip
+
+    def do_swap(self, m):
+        run = self.run or {}
+        ok, msg = self.api.stop({"id": run.get("id", 0)}, run.get("arena", False))
+        if not ok:
+            return m, False, msg, False, None
+        time.sleep(3)
+        return self.do_start(m)
+
+    def do_flag(self, m, flag, arena):
+        before = self.api.profile(m["id"])
+        ok, msg = self.api.own(m, flag, arena)
+        which = None
+        if ok:
+            after = self.api.profile(m["id"])
+            if after["root"] and not before["root"]:
+                which = "root"
+            elif after["user"] and not before["user"]:
+                which = "user"
+        return m, ok, msg, which
+
+    # ── Keys ──────────────────────────────────────────────────────────────
+    def confirm(self, question, then):
+        self.modal = {"kind": "confirm", "prompt": question + " (y/n)", "then": then}
+        self.dirty = True
+
+    def key(self, ch):
+        """ch: a character (str) or a function key (int, curses.KEY_*)."""
+        self.dirty = True
+        if self.modal:
+            return self.modal_key(ch)
+        items = self.shown()
+        n = len(items)
+        sel = self.sel[self.kind]
+        m = self.current()
+        if ch in ("q", "\x1b"):
+            return False
+        if ch in (curses.KEY_DOWN, "j"):
+            self.sel[self.kind] = min(n - 1, sel + 1) if n else 0
+        elif ch in (curses.KEY_UP, "k"):
+            self.sel[self.kind] = max(0, sel - 1)
+        elif ch in (curses.KEY_NPAGE,):
+            self.sel[self.kind] = min(n - 1, sel + self.list_rows) if n else 0
+        elif ch in (curses.KEY_PPAGE,):
+            self.sel[self.kind] = max(0, sel - self.list_rows)
+        elif ch in (curses.KEY_HOME, "g"):
+            self.sel[self.kind] = 0
+        elif ch in (curses.KEY_END, "G"):
+            self.sel[self.kind] = max(0, n - 1)
+        elif ch in ("\t", curses.KEY_RIGHT, "l"):
+            self.tab = (self.tab + 1) % len(TABS)
+            self.load(self.kind)
+        elif ch in (curses.KEY_BTAB, curses.KEY_LEFT, "h"):
+            self.tab = (self.tab - 1) % len(TABS)
+            self.load(self.kind)
+        elif ch == "/":
+            self.modal = {"kind": "filter", "prompt": "Filter (name, os, difficulty, todo, owned):",
+                          "text": self.filter, "hidden": False}
+        elif ch == "R":
+            if not self.api:
+                self.ask_token()
+            elif not self.api.user:
+                self.boot()
+            else:
+                self.profiles.clear()
+                self.load(self.kind, force=True)
+                self.job("running", "", self.api.running)
+        elif ch == "?":
+            self.modal = {"kind": "help"}
+        elif not self.api or not m:
+            return True
+        elif ch == "s":
+            if m["upcoming"]:
+                self.say("%s is not released yet" % m["name"], "warn")
+            elif self.is_running(m):
+                self.say("%s is already running%s" % (m["name"], " at " + self.run["ip"] if self.run["ip"] else ""), "info")
+            else:
+                warn = "" if vpn_up() else "  The VPN looks down (no tun0/wg0)."
+                def go():
+                    self.starting = m["id"]
+                    self.job("start", "starting " + m["name"], self.do_start, m)
+                def swap():
+                    self.starting = m["id"]
+                    self.job("swap", "switching", self.do_swap, m)
+                # One machine at a time: say so in the one question.
+                if self.run and self.run["id"] != m["id"]:
+                    self.confirm("%s is running. Stop it and start %s?%s" % (self.run["name"], m["name"], warn), swap)
+                else:
+                    self.confirm("Start %s?%s" % (m["name"], warn), go)
+        elif ch == "x":
+            if not self.is_running(m):
+                self.say("%s is not running" % m["name"], "info")
+            else:
+                arena = self.run["arena"]
+                self.confirm("Stop %s?" % m["name"],
+                             lambda: self.job("stop", "stopping", lambda: (m,) + self.api.stop(m, arena)))
+        elif ch == "r":
+            if not self.is_running(m):
+                self.say("%s is not running" % m["name"], "info")
+            else:
+                arena = self.run["arena"]
+                self.confirm("Reset %s? Everything on it goes back to the start." % m["name"],
+                             lambda: self.job("reset", "resetting", lambda: (m,) + self.api.reset(m, arena)))
+        elif ch == "e":
+            if not self.is_running(m):
+                self.say("%s is not running" % m["name"], "info")
+            else:
+                self.job("extend", "extending", lambda: (m,) + self.api.extend(m))
+        elif ch == "f":
+            if m["upcoming"]:
+                self.say("%s is not released yet" % m["name"], "warn")
+            elif m["user"] and m["root"]:
+                self.say("%s is owned already: user and root" % m["name"], "info")
+            else:
+                self.modal = {"kind": "flag", "prompt": "Flag for %s (hidden, Enter submits):" % m["name"],
+                              "text": "", "hidden": True, "machine": m}
+        elif ch == "t":
+            ip = (self.run or {}).get("ip") if self.is_running(m) else ""
+            if not ip:
+                self.say("%s has no address: start it first (s)" % m["name"], "warn")
+            else:
+                self.adopt(m, ip)
+        elif ch == "H":
+            self.suspend_for(["target", "hosts"])
+        return True
+
+    def modal_key(self, ch):
+        md = self.modal
+        if md["kind"] == "help":
+            self.modal = None
+            return True
+        if md["kind"] == "confirm":
+            if ch in ("y", "Y"):
+                self.modal = None
+                md["then"]()
+            elif ch in ("n", "N", "\x1b", "q"):
+                self.modal = None
+                self.say("Left alone", "info")
+            return True
+        if ch == "\x1b":
+            self.modal = None
+            if md["kind"] == "token" and not self.api:
+                return False
+            return True
+        if ch in ("\n", "\r", curses.KEY_ENTER):
+            self.modal = None
+            return self.submit(md)
+        if ch in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+            md["text"] = md["text"][:-1]
+        elif ch == "\x15":  # Ctrl-U
+            md["text"] = ""
+        elif isinstance(ch, str) and ch.isprintable():
+            md["text"] += ch
+        return True
+
+    def submit(self, md):
+        text = md["text"].strip()
+        if md["kind"] == "filter":
+            self.filter = text
+            self.sel[self.kind] = 0
+            self.top[self.kind] = 0
+        elif md["kind"] == "flag":
+            flag = re.sub(r"\s+", "", text)
+            if not flag:
+                self.say("No flag typed", "info")
+                return True
+            m = md["machine"]
+            arena = bool(self.is_running(m) and self.run["arena"])
+            self.job("flag", "checking the flag", self.do_flag, m, flag, arena)
+        elif md["kind"] == "token":
+            if not looks_like_token(text):
+                self.ask_token("That does not look like an App Token.")
+                return True
+            try:
+                save_token(text)
+            except OSError as err:
+                self.say("Could not save the token: %s" % err, "error")
+            self.token, self.source = text, TOKEN_FILE
+            self.api = Htb(text)
+            self.lists = {k: None for k in self.lists}
+            self.boot()
+        return True
+
+    # Run something that needs the terminal (sudo asks for a password).
+    def suspend_for(self, args):
+        exe = riso_bin()
+        if not exe:
+            self.say("riso was not found", "error")
+            return
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            subprocess.call([exe] + args)
+            input("\n  Enter goes back to the machines ")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        curses.reset_prog_mode()
+        self.scr.clear()
+        self.dirty = True
+
+    # ── Drawing ───────────────────────────────────────────────────────────
+    def colors(self):
+        self.c = {}
+        if not curses.has_colors():
+            return
+        curses.start_color()
+        try:
+            curses.use_default_colors()
+            bg = -1
+        except curses.error:
+            bg = curses.COLOR_BLACK
+        black = 16 if curses.COLORS >= 256 else curses.COLOR_BLACK
+        dim = 8 if curses.COLORS >= 16 else curses.COLOR_WHITE
+        pairs = {
+            "easy": (black, curses.COLOR_CYAN), "medium": (black, curses.COLOR_YELLOW),
+            "hard": (black, curses.COLOR_RED), "insane": (black, curses.COLOR_MAGENTA),
+            "stamp": (black, curses.COLOR_WHITE), "red": (curses.COLOR_RED, bg),
+            "yellow": (curses.COLOR_YELLOW, bg), "cyan": (curses.COLOR_CYAN, bg),
+            "green": (curses.COLOR_GREEN, bg), "violet": (curses.COLOR_MAGENTA, bg),
+            "dim": (dim, bg), "tab": (black, curses.COLOR_YELLOW),
+        }
+        # The selected row: the palette's darkest grey under it, each colour
+        # again on that ground. A light terminal gets reverse video instead.
+        self.light = light_terminal()
+        sel_bg = bg if self.light else curses.COLOR_BLACK
+        for name in ("red", "yellow", "cyan", "dim"):
+            pairs["sel_" + name] = (pairs[name][0], sel_bg)
+        pairs["sel"] = (-1 if bg == -1 else curses.COLOR_WHITE, sel_bg)
+        for i, (name, (fg, b)) in enumerate(pairs.items(), start=1):
+            try:
+                curses.init_pair(i, fg, b)
+                self.c[name] = curses.color_pair(i)
+            except curses.error:
+                self.c[name] = 0
+
+    def a(self, name, extra=0):
+        return self.c.get(name, 0) | extra
+
+    def row(self, name, chosen, extra=0):
+        """A colour on a list row: on the selection ground when chosen."""
+        if not chosen:
+            return self.a(name, extra) if name else extra
+        attr = self.a("sel_" + name if name else "sel", extra)
+        return attr | curses.A_REVERSE if self.light else attr
+
+    def put(self, y, x, text, attr=0, width=None):
+        h, w = self.scr.getmaxyx()
+        if y < 0 or y >= h or x >= w:
+            return x
+        room = (w - x) if width is None else min(width, w - x)
+        if y == h - 1:
+            room -= 1          # the last cell of the screen cannot be written
+        if room <= 0:
+            return x
+        if len(text) > room:
+            text = text[:max(0, room - len(G["ell"]))] + G["ell"]
+        try:
+            self.scr.addstr(y, x, text, attr)
+        except curses.error:
+            pass
+        return x + len(text)
+
+    def stamp(self, y, x, level):
+        text = " %s " % (level.upper() if level else "?")
+        return self.put(y, x, text, self.a(level if level in LEVELS else "stamp", curses.A_BOLD))
+
+    def draw(self):
+        scr = self.scr
+        scr.erase()
+        h, w = scr.getmaxyx()
+        if h < 12 or w < 60:
+            text = "riso htb needs a bigger window: at least 60 x 12 (this one is %d x %d)" % (w, h)
+            for i, line in enumerate(textwrap.wrap(text, max(10, w - 2))[:h]):
+                self.put(i, 1, line, self.a("yellow", curses.A_BOLD))
+            scr.noutrefresh()
+            curses.doupdate()
+            return
+        self.draw_head(w)
+        self.draw_tabs(2, w)
+        split = max(46, min(w - 34, int(w * 0.56)))
+        body_top, body_bottom = 4, h - 3
+        self.list_rows = body_bottom - body_top
+        self.draw_list(body_top, 0, split - 1, self.list_rows)
+        for y in range(body_top, body_bottom):
+            self.put(y, split, G["vrule"], self.a("dim"))
+        self.draw_detail(body_top, split + 2, w - split - 3, self.list_rows)
+        self.put(h - 2, 0, G["rule"] * w, self.a("dim"))
+        self.draw_foot(h - 1, w)
+        if self.modal and self.modal["kind"] == "help":
+            self.draw_help(h, w)
+        scr.noutrefresh()
+        curses.doupdate()
+
+    def draw_head(self, w):
+        x = self.put(0, 1, G["dot"], self.a("red"))
+        x = self.put(0, x + 1, G["dot"], self.a("yellow"))
+        x = self.put(0, x + 1, G["dot"], self.a("cyan"))
+        user = (self.api.user or {}) if self.api else {}
+        title = "HACK THE BOX"
+        if user.get("name"):
+            title += "  %s  %s" % (G["mid"], user["name"].upper())
+            title += "  %s  %s" % (G["mid"], {"vip+": "VIP+", "vip": "VIP"}.get(user.get("plan"), "FREE"))
+        self.put(0, x + 3, title, self.a("dim", curses.A_BOLD))
+        # On the right: the machine running for you, or the VPN warning.
+        right = ""
+        attr = self.a("cyan", curses.A_BOLD)
+        if self.run:
+            bits = [G["play"] + " " + self.run["name"]]
+            if self.run["ip"]:
+                bits.append(self.run["ip"])
+            if self.run["expires"]:
+                bits.append(left_until(self.run["expires"]))
+            right = ("  %s  " % G["mid"]).join(b for b in bits if b)
+        if not vpn_up():
+            right = ("VPN DOWN   " + right) if right else "VPN DOWN: connect before starting a box"
+            attr = self.a("yellow", curses.A_BOLD)
+        if right:
+            self.put(0, max(x + 3, w - len(right) - 2), right, attr)
+        self.put(1, 0, G["rule"] * w, self.a("dim"))
+
+    def draw_tabs(self, y, w):
+        x = 1
+        for i, (kind, label) in enumerate(TABS):
+            items = self.lists.get(kind)
+            count = "" if items is None else " %d" % len(items)
+            text = " %s%s " % (label.upper(), count)
+            if i == self.tab:
+                x = self.put(y, x, text, self.a("tab", curses.A_BOLD))
+            else:
+                x = self.put(y, x, text, self.a("dim", curses.A_BOLD))
+            x += 1
+        if self.filter:
+            f = "/ " + self.filter
+            self.put(y, max(x + 2, w - len(f) - 2), f, self.a("yellow", curses.A_BOLD))
+        busy = [v for v in self.busy.values() if v]
+        if busy:
+            spin = G["spin"][self.tick % len(G["spin"])]
+            text = "%s %s" % (spin, busy[0])
+            x0 = w - len(text) - 2 - (len(self.filter) + 4 if self.filter else 0)
+            self.put(y, max(x + 2, x0), text, self.a("dim"))
+
+    def draw_list(self, top, left, width, rows):
+        kind = self.kind
+        items = self.shown()
+        if not self.api:
+            lines = [("Hack The Box needs an App Token.", curses.A_BOLD), ("", 0),
+                     ("Make one at app.hackthebox.com:", self.a("dim")),
+                     ("Profile > Settings > App Tokens > Create.", self.a("dim")),
+                     ("", 0),
+                     ("Paste it below. It is kept in", self.a("dim")),
+                     ("~/.config/risograph/htb-token, readable", self.a("dim")),
+                     ("by you only, and never shown on screen.", self.a("dim"))]
+            for i, (text, attr) in enumerate(lines):
+                self.put(top + 1 + i, left + 3, text, attr, width - 4)
+            return
+        if self.lists.get(kind) is None:
+            self.put(top + 1, left + 3, "Loading %s machines %s" % (kind, G["ell"]), self.a("dim"))
+            return
+        if not items:
+            text = "Nothing matches the filter" if self.filter else "No machines here"
+            self.put(top + 1, left + 3, text, self.a("dim"))
+            return
+        sel = self.sel[kind]
+        t = self.top[kind]
+        if sel < t:
+            t = sel
+        elif sel >= t + rows:
+            t = sel - rows + 1
+        self.top[kind] = t
+        name_w = max(12, width - 39)
+        for row in range(rows):
+            i = t + row
+            if i >= len(items):
+                break
+            m = items[i]
+            y = top + row
+            chosen = i == sel
+            if chosen:
+                self.put(y, left, " " * width, self.row("", True))
+                self.put(y, left, G["mark"], self.row("cyan", True, curses.A_BOLD))
+            running = self.is_running(m)
+            x = left + 2
+            self.put(y, x, G["play"] if running else " ", self.row("cyan", chosen, curses.A_BOLD))
+            self.put(y, x + 2, m["name"], self.row("", chosen, curses.A_BOLD), name_w)
+            x = left + 4 + name_w + 1
+            self.put(y, x, m["os"][:8], self.row("dim", chosen), 8)
+            x += 9
+            self.stamp(y, x, m["level"])
+            x += 9
+            if m["upcoming"]:
+                self.put(y, x, day(m["release"]), self.row("dim", chosen))
+                continue
+            # A space after the star: its glyph comes from a fallback font and
+            # runs over its cell.
+            stars = ("%s %.1f" % (G["star"], m["stars"])) if m["stars"] is not None else ""
+            self.put(y, x, stars, self.row("yellow", chosen), 6)
+            x += 7
+            self.put(y, x, "USER" if m["user"] else "user",
+                     self.row("cyan", chosen, curses.A_BOLD) if m["user"] else self.row("dim", chosen))
+            self.put(y, x + 5, "ROOT" if m["root"] else "root",
+                     self.row("red", chosen, curses.A_BOLD) if m["root"] else self.row("dim", chosen))
+
+    def draw_detail(self, top, left, width, rows):
+        m = self.detail(self.current())
+        if not m:
+            return
+        y = top
+        self.put(y, left, m["name"].upper(), curses.A_BOLD)
+        x = self.stamp(y, left + len(m["name"]) + 2, m["level"])
+        if self.is_running(m):
+            self.put(y, x + 1, " RUNNING ", self.a("easy", curses.A_BOLD))
+        y += 1
+        facts = [m["os"]] if m["os"] else []
+        if m.get("points") is not None and not m["upcoming"]:
+            facts.append("%d pts" % m["points"])
+        if m["stars"] is not None:
+            facts.append("%s %.1f" % (G["star"], m["stars"]))
+        if m["free"]:
+            facts.append("free")
+        self.put(y, left, ("  %s  " % G["mid"]).join(facts), self.a("dim"), width)
+        y += 1
+        rel = day(m["release"])
+        if rel:
+            line = ("releases " if m["upcoming"] else "released ") + rel
+            if m.get("makers"):
+                line += "  %s  by %s" % (G["mid"], ", ".join(m["makers"]))
+            self.put(y, left, line, self.a("dim"), width)
+            y += 1
+        if m.get("user_owns") is not None:
+            self.put(y, left, "owned by %s users, %s roots" % (f"{m['user_owns']:,}", f"{m['root_owns'] or 0:,}"), self.a("dim"), width)
+            y += 1
+        y += 1
+        if not m["upcoming"]:
+            self.put(y, left, "YOU", self.a("dim", curses.A_BOLD))
+            y += 1
+            for which, color in (("user", "cyan"), ("root", "red")):
+                x = self.put(y, left, which.ljust(6), self.a("dim"))
+                if m[which]:
+                    when = m.get(which + "_time")
+                    self.put(y, x, G["check"] + " owned" + (" in " + when.lower() if when else ""), self.a(color, curses.A_BOLD), width - 6)
+                else:
+                    self.put(y, x, G["dash"], self.a("dim"))
+                y += 1
+            y += 1
+            self.put(y, left, "INSTANCE", self.a("dim", curses.A_BOLD))
+            y += 1
+            if self.is_running(m):
+                bits = [self.run["ip"] or ("starting " + G["ell"])]
+                if self.run["expires"]:
+                    bits.append(left_until(self.run["expires"]))
+                if self.run["arena"]:
+                    bits.append("release arena")
+                self.put(y, left, G["play"] + " " + ("  %s  " % G["mid"]).join(bits), self.a("cyan", curses.A_BOLD), width)
+            elif self.starting == m["id"]:
+                self.put(y, left, G["play"] + " starting " + G["ell"], self.a("cyan", curses.A_BOLD))
+            else:
+                self.put(y, left, "not running", self.a("dim"))
+            y += 2
+        keys = ([("s", "start"), ("x", "stop"), ("r", "reset"), ("e", "extend")],
+                [("f", "flag"), ("t", "target"), ("H", "/etc/hosts"), ("?", "help")])
+        if not m["upcoming"] and y + 2 < top + rows:
+            for line in keys:
+                x = left
+                for k, label in line:
+                    x = self.put(y, x, " %s " % k, self.a("stamp", curses.A_BOLD))
+                    x = self.put(y, x + 1, label, self.a("dim"))
+                    x += 3
+                y += 1
+
+    def draw_foot(self, y, w):
+        md = self.modal
+        if md and md["kind"] in ("filter", "flag", "token"):
+            x = self.put(y, 1, md["prompt"] + " ", self.a("yellow", curses.A_BOLD))
+            shown = G["mask"] * len(md["text"]) if md["hidden"] else md["text"]
+            room = w - x - 3
+            if len(shown) > room:
+                shown = G["ell"] + shown[-(room - 1):]
+            x = self.put(y, x, shown, curses.A_BOLD)
+            try:
+                curses.curs_set(1)
+                self.scr.move(y, min(x, w - 2))
+            except curses.error:
+                pass
+            return
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
+        if md and md["kind"] == "confirm":
+            self.put(y, 1, md["prompt"], self.a("yellow", curses.A_BOLD))
+            return
+        text, kind, at = self.status
+        if text and time.time() - at < 12:
+            attr = {"ok": self.a("cyan", curses.A_BOLD), "warn": self.a("yellow", curses.A_BOLD),
+                    "error": self.a("red", curses.A_BOLD)}.get(kind, self.a("dim"))
+            mark = {"ok": G["check"] + " ", "error": G["cross"] + " ", "warn": "! "}.get(kind, "")
+            self.put(y, 1, mark + text, attr)
+            return
+        x = 1
+        for k, label in (("↑↓" if UTF8 else "jk", "move"), ("tab", "list"), ("/", "filter"),
+                         ("s", "start"), ("f", "flag"), ("R", "refresh"), ("?", "keys"), ("q", "quit")):
+            x = self.put(y, x, " %s " % k, self.a("stamp", curses.A_BOLD))
+            x = self.put(y, x + 1, label, self.a("dim"))
+            x += 2
+
+    def draw_help(self, h, w):
+        lines = [
+            ("↑ ↓  j k" if UTF8 else "j k", "move;  PgUp PgDn, g G: jump"),
+            ("tab  ← →" if UTF8 else "tab", "active, retired, upcoming"),
+            ("/", "filter: words match name, os, difficulty, todo, owned"),
+            ("s", "start the machine (it becomes the desktop's target)"),
+            ("x  r  e", "stop, reset, extend the running machine"),
+            ("f", "submit a flag, typed hidden"),
+            ("t", "make the running machine the target again"),
+            ("H", "add it to /etc/hosts (asks for sudo)"),
+            ("R", "refresh the lists"),
+            ("q  esc", "quit"),
+        ]
+        bw = min(w - 4, 70)
+        bh = len(lines) + 4
+        y0, x0 = max(1, (h - bh) // 2), max(1, (w - bw) // 2)
+        for i in range(bh):
+            self.put(y0 + i, x0, " " * bw, self.row("", True))
+        self.put(y0, x0 + 2, " KEYS ", self.a("tab", curses.A_BOLD))
+        for i, (k, what) in enumerate(lines):
+            self.put(y0 + 2 + i, x0 + 2, k, self.row("yellow", True, curses.A_BOLD), 12)
+            self.put(y0 + 2 + i, x0 + 15, what, self.row("", True), bw - 17)
+
+    # ── The loop ──────────────────────────────────────────────────────────
+    def loop(self):
+        curses.curs_set(0)
+        self.scr.keypad(True)
+        self.scr.timeout(120)
+        self.colors()
+        self.list_rows = 10
+        self.boot()
+        while True:
+            self.drain()
+            now = time.time()
+            # The details of the machine under the cursor, once it rests there.
+            m = self.current()
+            if self.api and self.api.user and m and not m["upcoming"] and m["id"] not in self.profiles:
+                want, since = self.want_profile
+                if want != m["id"]:
+                    self.want_profile = (m["id"], now)
+                elif now - since > 0.35:
+                    self.job("profile:%d" % m["id"], "", self.api.profile, m["id"])
+            # What is running, now and then (it expires; another device may stop it).
+            if self.api and self.api.user and now - self.last_run_check > 45:
+                self.last_run_check = now
+                self.job("running", "", self.api.running)
+            if self.dirty or self.busy:
+                self.tick += 1
+                self.draw()
+                self.dirty = False
+            try:
+                ch = self.scr.get_wch()
+            except curses.error:
+                continue          # no key within the timeout
+            if ch == curses.KEY_RESIZE:
+                self.dirty = True
+                continue
+            if not self.key(ch):
+                return
+
+
+def window():
+    """The TUI in its own floating terminal (the key binding, the launcher)."""
+    term = shutil.which("foot")
+    if not term:
+        sys.exit("riso htb: foot is not installed")
+    os.execvp("setsid", ["setsid", "-f", term, "--app-id", "riso-htb", "--title", "Hack The Box",
+                         sys.executable, os.path.abspath(__file__)])
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__.strip())
+        return 0
+    if argv[:1] == ["--version"]:
+        print("riso htb " + VERSION)
+        return 0
+    if argv[:1] == ["--window"]:
+        window()
+    if argv[:1] == ["--forget"]:
+        try:
+            os.remove(TOKEN_FILE)
+            print("riso htb: the saved token is gone")
+        except FileNotFoundError:
+            print("riso htb: no saved token")
+        return 0
+    if argv:
+        print("riso htb: unknown option %s (riso htb --help)" % argv[0], file=sys.stderr)
+        return 2
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        print("riso htb: run it in a terminal (or riso htb --window)", file=sys.stderr)
+        return 2
+    token, source = load_token()
+    os.environ.setdefault("ESCDELAY", "25")
+    try:
+        curses.wrapper(lambda scr: Ui(scr, token, source).loop())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

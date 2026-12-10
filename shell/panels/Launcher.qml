@@ -31,6 +31,7 @@ Sheet {
         { id: "a:root", name: "Root owned", sub: "Mark the root flag on " + (Target.title || "the box"), icon: "crown", keys: "flag pwn", when: () => Target.active, run: () => Riso.run(["target", "own", "root"]) },
         { id: "a:lhost", name: "Copy LHOST", sub: Net.lhost ? Net.lhost + " · " + Net.iface : "No network address", icon: "clipboard-copy", keys: "ip vpn tun0 address", run: () => Riso.run(["copy", "lhost"]) },
         { id: "a:rhost", name: "Copy RHOST", sub: Target.ip || "No target set", icon: "clipboard", keys: "ip target address", when: () => Target.active, run: () => Riso.run(["copy", "rhost"]) },
+        { id: "a:htb", name: "Hack The Box", sub: "Machines: start them, submit flags", icon: "box", keys: "htb machines spawn flag lab", run: () => Riso.run(["htb", "--window"]) },
         { id: "a:notes", name: "Case notes", sub: "notes.md, a writeup skeleton", icon: "notebook-pen", keys: "writeup markdown", when: () => Target.name !== "", run: () => Riso.run(["notes"]) },
         { id: "a:folder", name: "Case folder", sub: Target.caseDir ? Paths.tilde(Target.caseDir) : "", icon: "folder-open", keys: "files loot scans", when: () => Target.name !== "", run: () => Riso.run(["open", "files"]) },
         { id: "a:hosts", name: "Add the box to /etc/hosts", sub: "Asks for sudo in a terminal", icon: "server", keys: "dns vhost hosts", when: () => Target.name !== "", run: () => Riso.run(sh("riso target hosts")) },

@@ -753,6 +753,19 @@ cmd_notes() {
     term_in "$_cd" $_ed notes.md
 }
 
+# ---------------------------------------------------------------- hack the box
+# The machines, starting them, flags: a terminal app in Python (riso-htb,
+# next to this file), standard library only.
+cmd_htb() {
+    have python3 || die "riso htb needs python3"
+    _h=$(dirname -- "$(readlink -f -- "$0")")/riso-htb
+    [ -f "$_h" ] || _h=$RDATA/bin/riso-htb
+    [ -f "$_h" ] || die "riso-htb is missing (run install.sh again)"
+    RISO_BIN=$(readlink -f -- "$0")
+    export RISO_BIN
+    exec python3 "$_h" "$@"
+}
+
 # ------------------------------------------------------------------ terminal
 term_in() { # dir [command...]
     _dir=$1; shift
@@ -1371,7 +1384,7 @@ cmd_doctor() {
     for _c in sway qs foot grim slurp wl-copy jq; do
         if have "$_c"; then _ok "$_c" "$(command -v "$_c")"; else _no "$_c" "missing"; fi
     done
-    for _c in wf-recorder tmux notify-send wpctl pactl swaylock swaybg; do
+    for _c in wf-recorder tmux notify-send wpctl pactl swaylock swaybg python3; do
         have "$_c" && _ok "$_c" "optional" || _meh "$_c" "optional, not installed"
     done
     if have qs; then
@@ -1456,6 +1469,7 @@ ${c_b}box${c_x}
 $(help_target | sed 's/^/  /')
   riso case                       the box's folder (cd "\$(riso case)")
   riso notes                      open its notes.md (a writeup skeleton)
+  riso htb [--window|--forget]    Hack The Box: machines, start them, flags
 
 ${c_b}capture${c_x}
   riso shot [region|window|screen|all]   saved to the box's shots/, copied
@@ -1482,6 +1496,7 @@ case $_cmd in
     target|t) cmd_target "$@" ;;
     case) cmd_case ;;
     notes) cmd_notes ;;
+    htb|hackthebox) cmd_htb "$@" ;;
     shot) cmd_shot "$@" ;;
     rec) cmd_rec "$@" ;;
     theme) cmd_theme "$@" ;;

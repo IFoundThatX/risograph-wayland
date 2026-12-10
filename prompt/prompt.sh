@@ -1,8 +1,12 @@
 # Risograph prompt for bash and zsh. Sourced from ~/.bashrc and ~/.zshrc by
-# the installer, after the shell's own prompt, so this one wins:
+# the installer, after the shell's own prompt, so this one wins. One line:
 #
-#   kali@kali ~/ctf/inkblot   HARD  inkblot 10.10.11.42
-#   $ nmap -sC -sV $RHOST
+#    inkblot  ~/ctf/inkblot $ nmap -sC -sV $RHOST
+#
+# the box as a stamp in its difficulty's colour (when one is set), the
+# folder (its last three parts when deep), and $, or a red # as root. A
+# failed command leaves ✗ and its status before the $; over SSH, user@host
+# comes first. No blank line between prompts.
 #
 # Before every prompt it reads the target (`riso target`) and the VPN
 # address the desktop keeps up to date, and exports them for commands:
@@ -19,7 +23,6 @@ case $- in *i*) ;; *) return 0 2>/dev/null || exit 0 ;; esac
 
 _riso_target=${XDG_STATE_HOME:-$HOME/.local/state}/risograph/target
 _riso_lhost=${XDG_RUNTIME_DIR:-/tmp}/risograph/lhost
-_riso_fresh=1
 
 # Fill RHOST, TARGET, CASE, LHOST and the prompt's own fields.
 _riso_load() {
@@ -52,18 +55,16 @@ _riso_load() {
     _riso_ip=${RHOST//[^A-Za-z0-9.:-]/}
 }
 
-# The difficulty stamp's ANSI colour, in _riso_c: the site's EASY cyan,
-# MEDIUM yellow, HARD red and INSANE violet, from the terminal's palette.
-# Anything else gets no stamp.
+# The box stamp's ANSI colour, in _riso_c: the site's EASY cyan, MEDIUM
+# yellow, HARD red and INSANE violet from the terminal's palette; paper grey
+# for a box with no difficulty. Its ink is true black (256-colour 16): the
+# palette's "black" is a grey.
 _riso_level_colour() {
     case $_riso_level in
         easy) _riso_c=6 ;; medium) _riso_c=3 ;; hard) _riso_c=1 ;; insane) _riso_c=5 ;;
-        *) _riso_c= ;;
+        *) _riso_c=7 ;;
     esac
 }
-
-# `clear` leaves the prompt at the very top, with no blank line above it.
-clear() { command clear "$@"; _riso_fresh=1; }
 
 # Tab completion for riso.
 _riso_words="target case notes shot rec theme wall set get settings term open copy lock dnd vol bright display restart doctor help version"
@@ -75,17 +76,16 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         local st=$?
         _riso_load
         [ "${RISO_PROMPT:-on}" = off ] && return 0
-        if [ "$_riso_fresh" = 1 ]; then _riso_fresh=0; else print; fi
-        local who='%B%F{6}%n@%m%f%b' sign='%B%F{3}$%f%b' box=
-        if (( EUID == 0 )); then who='%B%F{1}%n@%m%f%b'; sign='%B%F{1}#%f%b'; fi
+        local p=
+        [ -n "${SSH_TTY:-}" ] && p='%F{8}%n@%m%f '
         if [ -n "$_riso_ip" ]; then
             _riso_level_colour
-            [ -n "$_riso_c" ] && box="  %K{$_riso_c}%F{0}%B ${(U)_riso_level} %b%f%k"
-            box="$box ${_riso_name:+%B$_riso_name%b }%B%F{1}$_riso_ip%f%b"
+            p="$p%K{$_riso_c}%F{16}%B ${_riso_name:-$_riso_ip} %b%f%k "
         fi
-        # A failed command leaves its status at the end of the line.
-        (( st != 0 )) && box="$box  %F{1}✗ $st%f"
-        PROMPT="$who %B%~%b$box"$'\n'"$sign "
+        p="$p%B%(4~|…/%3~|%~)%b"
+        (( st != 0 )) && p="$p %F{1}✗$st%f"
+        if (( EUID == 0 )); then p="$p %B%F{1}#%f%b "; else p="$p %B%F{3}\$%f%b "; fi
+        PROMPT=$p
         RPROMPT=
         local here=${(%):-%~}
         _riso_title "${_riso_name:+$_riso_name · }$here"
@@ -97,7 +97,7 @@ if [ -n "${ZSH_VERSION:-}" ]; then
     autoload -Uz add-zsh-hook
     add-zsh-hook precmd _riso_precmd
     add-zsh-hook preexec _riso_preexec
-    # Kali's own two-line prompt adds a blank line too: one is enough.
+    # Kali's own prompt prints a blank line before each one: not here.
     NEWLINE_BEFORE_PROMPT=no
 
     _riso_complete() {
@@ -130,17 +130,17 @@ else
         local status_=${_riso_st:-0}
         _riso_load
         if [ "${RISO_PROMPT:-on}" != off ]; then
-            if [ "$_riso_fresh" = 1 ]; then _riso_fresh=0; else echo; fi
-            local b='\[\e[1m\]' x='\[\e[0m\]'
-            local who="$b\[\e[36m\]\u@\h$x" sign="$b\[\e[33m\]\\\$$x" box=
-            if [ "${EUID:-1}" = 0 ]; then who="$b\[\e[31m\]\u@\h$x"; sign="$b\[\e[31m\]#$x"; fi
+            local b='\[\e[1m\]' x='\[\e[0m\]' p=
+            [ -n "${SSH_TTY:-}" ] && p="\[\e[90m\]\u@\h$x "
             if [ -n "$_riso_ip" ]; then
                 _riso_level_colour
-                [ -n "$_riso_c" ] && box="  $b\[\e[30;4${_riso_c}m\] ${_riso_level^^} $x"
-                box="$box ${_riso_name:+$b$_riso_name$x }$b\[\e[31m\]$_riso_ip$x"
+                p="$p$b\[\e[38;5;16;4${_riso_c}m\] ${_riso_name:-$_riso_ip} $x "
             fi
-            [ "$status_" != 0 ] && box="$box  \[\e[31m\]✗ $status_$x"
-            PS1="$who $b\w$x$box\n$sign "
+            p="$p$b\w$x"
+            [ "$status_" != 0 ] && p="$p \[\e[31m\]✗$status_$x"
+            if [ "${EUID:-1}" = 0 ]; then p="$p $b\[\e[31m\]#$x "
+            else p="$p $b\[\e[33m\]\\\$$x "; fi
+            PS1=$p
             local here=${PWD/#$HOME/\~}
             _riso_title "${_riso_name:+$_riso_name · }$here"
         fi
@@ -163,6 +163,9 @@ else
             *) PROMPT_COMMAND="_riso_status;$PROMPT_COMMAND;_riso_prompt" ;;
         esac
     fi
+
+    # \w keeps the last three folders of a deep path (unless you chose).
+    [ "${RISO_PROMPT:-on}" != off ] && : "${PROMPT_DIRTRIM:=3}"
 
     complete -W "$_riso_words" riso 2>/dev/null
 fi

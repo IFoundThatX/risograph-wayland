@@ -51,7 +51,7 @@ ask() {
 
 [ "$(id -u)" != 0 ] || die "run it as your user, not root: it installs into your home and asks sudo when it must"
 : "${HOME:?HOME is not set}"
-for f in bin/riso shell/shell.qml sway/config themes/dark.theme templates/foot.ini; do
+for f in bin/riso bin/riso-htb shell/shell.qml sway/config themes/dark.theme templates/foot.ini; do
     [ -f "$REPO/$f" ] || die "incomplete checkout: $f is missing"
 done
 
@@ -71,7 +71,7 @@ printf '%sRisograph%s %s\n' "$B" "$X" "$(sed -n 's/^VERSION=//p' "$REPO/bin/riso
 # qt6-wayland: Qt's Wayland plugin, which the shell draws through. Debian
 # packages it apart and quickshell does not depend on it. swaybg paints the
 # wallpaper if the shell ever cannot start.
-REQUIRED="sway swaybg quickshell qt6-wayland foot grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig"
+REQUIRED="sway swaybg quickshell qt6-wayland foot grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig python3"
 OPTIONAL="wf-recorder swaylock xdg-desktop-portal-wlr tmux"
 
 missing_packages() {
@@ -234,6 +234,7 @@ cp "$REPO/sway/base.conf" "$REPO/sway/keys.conf" "$RDATA/sway/"
 cp "$REPO/prompt/prompt.sh" "$RDATA/prompt.sh"
 cp "$REPO/config/tmux.conf" "$RDATA/tmux.conf"
 cp "$REPO/bin/riso" "$RDATA/bin/riso.new" && chmod 755 "$RDATA/bin/riso.new" && mv "$RDATA/bin/riso.new" "$RDATA/bin/riso"
+cp "$REPO/bin/riso-htb" "$RDATA/bin/riso-htb.new" && chmod 755 "$RDATA/bin/riso-htb.new" && mv "$RDATA/bin/riso-htb.new" "$RDATA/bin/riso-htb"
 sed -n 's/^VERSION=/VERSION=/p' "$REPO/bin/riso" > "$RDATA/VERSION"
 ok "$RDATA"
 

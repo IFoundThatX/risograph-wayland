@@ -30,9 +30,10 @@ its address, its name and how long you have been at it.
   falls.
 - **The lock.** A CLASSIFIED card over the wallpaper with the persona on it
   (never your account name), password by PAM.
-- **Terminals.** foot in the site's palette. The prompt shows the box and
-  exports `RHOST`, `LHOST`, `TARGET` and `CASE`; tmux gets a status bar to
-  match.
+- **Terminals.** foot in the site's palette. The prompt is one line, the box
+  as a stamp in its difficulty's colour, the folder and `$`
+  (` inkblot  ~/ctf/inkblot $`), and exports `RHOST`, `LHOST`, `TARGET` and
+  `CASE`; tmux gets a status bar to match.
 
 ## Install
 
@@ -46,7 +47,7 @@ cd risograph
 
 It asks before anything that needs `sudo`: the packages
 (`sway swaybg quickshell qt6-wayland foot grim slurp wl-clipboard jq
-libnotify-bin xwayland fontconfig`, and when available `wf-recorder swaylock
+libnotify-bin xwayland fontconfig python3`, and when available `wf-recorder swaylock
 xdg-desktop-portal-wlr tmux`) and a **Risograph** entry on the login screen.
 Then log out, pick **Risograph** (not the plain "Sway" entry next to it) in
 the session menu and log in. From a text console, `riso start` does the same.
@@ -107,6 +108,7 @@ any layout, Spanish included. The ones for the job:
 | `SUPER T` | the target panel |
 | `SUPER C` / `SUPER X` | copy LHOST / RHOST |
 | `SUPER N` | the box's notes |
+| `SUPER M` | Hack The Box: the machines, start them, submit flags |
 | `Print`, `Shift Print`, `Ctrl Print` | screenshot a region, a window, the screen |
 | `SUPER Shift R` | record the screen, again to stop |
 | `SUPER Shift W` | looks: theme, wallpaper, title bars, shadows, motion |
@@ -123,6 +125,27 @@ any layout, Spanish included. The ones for the job:
 Rebind anything in `~/.config/sway/config.d/` (`unbindsym` first, then
 `bindsym`); a line `## Group: What it does` above a binding puts it on the
 sheet.
+
+## Hack The Box
+
+`SUPER M` (or `riso htb` in any terminal, or "Hack The Box" in the launcher)
+opens the machines: active, retired and upcoming, with their difficulty,
+rating and your user and root owns, and the details of the one under the
+cursor.
+
+- `s` starts it. Once it has an address it becomes the desktop's target: the
+  bar, the prompt, the case folder and the screenshots follow it. One machine
+  at a time: starting another offers to stop the one running.
+- `f` submits a flag, typed hidden so the recording never shows it; an
+  accepted one stamps USER or ROOT OWNED across the screen.
+- `x`, `r`, `e` stop, reset and extend it; `H` adds it to `/etc/hosts`;
+  `/` filters (`linux easy`, `todo`, `owned`); `?` lists every key.
+
+It needs an App Token: app.hackthebox.com, Profile, Settings, App Tokens.
+Paste it on the first start; it is kept in `~/.config/risograph/htb-token`,
+readable by you only, and never shown. `HTB_TOKEN` in the environment wins;
+`riso htb --forget` removes the saved one. Only Python's standard library is
+used: nothing to install.
 
 ## riso
 
