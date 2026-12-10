@@ -1,9 +1,10 @@
 # Risograph
 
-A desktop for hacking on camera: [sway](https://swaywm.org) and a
-[Quickshell](https://quickshell.org) shell, made for a Kali VM that records
-CTF videos, and dressed like the CTF Vault writeups: paper and ink, hard
-offset shadows, rubber stamps, terminal title bars with three dots.
+IFoundThatX's desktop for hacking on camera: [sway](https://swaywm.org) and
+a [Quickshell](https://quickshell.org) shell, made for the Parrot (or Kali)
+VM that records the CTF videos, and dressed like the writeups site: paper
+and ink, hard offset shadows, rubber stamps, terminal title bars with three
+dots.
 
 Everything on screen is about the box you are on. Set it once and the bar,
 the desk, the terminals, the prompt, tmux and the screenshot folder all know
@@ -11,22 +12,24 @@ its address, its name and how long you have been at it.
 
 ## What is on screen
 
-- **The bar.** The masthead (the skull opens the launcher), workspaces, the
+- **The bar.** The persona, IFoundThat with its red X stamp (a click opens
+  the launcher), workspaces, the
   box in the middle (name, RHOST, difficulty stamp, time on the box, USER and
   ROOT stamps as they fall), your LHOST (the VPN address first: `tun`, `wg`;
   a click copies it), REC and Quiet when they are on, the date and the clock.
 - **The desk.** On an empty workspace, the case card: the box's name, its
-  folder, LHOST and the clock, or the masthead and the first keys when no box
+  folder, LHOST and the clock, or the persona and the first keys when no box
   is set. Tiled windows cast the site's 6px hard shadow, cyan under the
-  focused one.
+  focused one, with one 16px gutter between them and around them.
 - **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), every key
-  (`SUPER /`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
+  (`SUPER F1`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
   them work from the keyboard; `Esc` closes.
 - **Notices.** Notifications with their actions, a quiet mode that holds them
   while you record, an on-screen display for volume, microphone, theme and
   copies, and a USER / ROOT OWNED stamp slammed across the screen when a flag
   falls.
-- **The lock.** A CLASSIFIED card over the wallpaper, password by PAM.
+- **The lock.** A CLASSIFIED card over the wallpaper with the persona on it
+  (never your account name), password by PAM.
 - **Terminals.** foot in the site's palette. The prompt shows the box and
   exports `RHOST`, `LHOST`, `TARGET` and `CASE`; tmux gets a status bar to
   match.
@@ -93,19 +96,20 @@ settings.
 
 ## Keys
 
-`SUPER /` shows all of them, read from the same file sway reads. The ones
-for the job:
+`SUPER F1` shows all of them, read from the same file sway reads. Every
+binding is a letter, a digit or a named key, so they sit where they say on
+any layout, Spanish included. The ones for the job:
 
 | Keys | |
 | --- | --- |
 | `SUPER Enter` | terminal in the box's folder (`SUPER Shift Enter`: at home) |
-| `SUPER Space` | launcher: apps, actions, and `>` runs a command |
+| `SUPER Space` (or `SUPER D`) | launcher: apps, actions, and `>` runs a command |
 | `SUPER T` | the target panel |
 | `SUPER C` / `SUPER X` | copy LHOST / RHOST |
 | `SUPER N` | the box's notes |
 | `Print`, `Shift Print`, `Ctrl Print` | screenshot a region, a window, the screen |
 | `SUPER Shift R` | record the screen, again to stop |
-| `SUPER Shift W` | wallpaper, theme, title bars, shadows, motion |
+| `SUPER Shift W` | looks: theme, wallpaper, title bars, shadows, motion |
 | `SUPER Shift T` | dark or light |
 | `SUPER Shift N` | quiet: hold notifications |
 | `SUPER Esc` | lock |
@@ -114,6 +118,7 @@ for the job:
 | `SUPER 1` … `0` | workspaces (with `Shift`: send the window there) |
 | `SUPER F` | fullscreen |
 | `SUPER B` / `V` / `S` / `W` | split side by side, top and bottom; stacked; tabbed |
+| `SUPER F1` | every key |
 
 Rebind anything in `~/.config/sway/config.d/` (`unbindsym` first, then
 `bindsym`); a line `## Group: What it does` above a binding puts it on the
@@ -162,7 +167,7 @@ They live in `~/.config/risograph/settings`.
 | --- | --- | --- |
 | `THEME` | `dark` | `dark` or `light` |
 | `WALLPAPER_DARK`, `WALLPAPER_LIGHT` | `press-at-night`, `newsprint` | one per theme, a name from `riso wall list` |
-| `MASTHEAD` | `CTF Vault` | the name on the bar and the desk |
+| `MASTHEAD` | `IFoundThatX` | the name on the bar, the desk, the lock and the session panel; a final X is stamped in the red tile |
 | `TITLEBARS`, `SHADOWS`, `MOTION`, `DESK_CARD` | `on` | `on`, `off` or `toggle` |
 | `DND` | `off` | quiet mode |
 | `IDLE_LOCK`, `IDLE_MINUTES` | `off`, `10` | lock when idle (a fullscreen video holds it off) |
@@ -220,7 +225,7 @@ They live in `~/.config/risograph/settings`.
 
 ## Credits
 
-- Design: the CTF Vault writeups' field-comic design system.
+- Design: the field-comic design system of the writeups site (writeups-jekyll).
 - Fonts (in `fonts/`, with their licences): Space Grotesk, Inter and
   JetBrains Mono under the SIL Open Font License; icons from
   [Lucide](https://lucide.dev) (ISC), a subset rebuilt by `tools/icons.py`.

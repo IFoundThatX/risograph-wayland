@@ -14,14 +14,17 @@ PanelWindow {
         top: true
         right: true
     }
+    // The cards' faces keep the windows' gutter from the bar and the screen's
+    // edge; the window has room around them for the hover lift and shadow.
+    readonly property int room: 2
     margins {
-        top: 14
-        right: 18
+        top: Theme.edge - room
+        right: Theme.edge - Theme.elevMedium - room
     }
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
-    implicitWidth: 380 + Theme.elevMedium + 4
-    implicitHeight: Math.max(1, column.implicitHeight + Theme.elevMedium + 14)
+    implicitWidth: room + 380 + Theme.elevMedium + room
+    implicitHeight: Math.max(1, room + column.implicitHeight + Theme.elevMedium + room)
     color: "transparent"
     WlrLayershell.namespace: "risograph-notices"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -30,8 +33,9 @@ PanelWindow {
 
     Column {
         id: column
-        y: 4
-        spacing: 14
+        x: root.room
+        y: root.room
+        spacing: Theme.gutter
 
         Repeater {
             model: ScriptModel { values: Notifs.popups }

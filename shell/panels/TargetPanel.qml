@@ -10,7 +10,7 @@ Sheet {
     id: root
 
     label: "target · " + (Target.active ? Target.title : "no box yet")
-    width: 600
+    width: 612
 
     property string platform: Target.platform
     property string level: Target.level

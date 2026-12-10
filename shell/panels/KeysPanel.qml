@@ -10,7 +10,7 @@ Sheet {
     id: root
 
     label: "keys · rebind in " + Paths.tilde(Paths.swayExtras)
-    width: 940
+    width: 1180
 
     property var groups: []
 
@@ -123,10 +123,11 @@ Sheet {
     }
     Component.onCompleted: parse(file.text())
 
-    // Three columns, filled in order; each group a small panel.
+    // Three columns, filled in order; each group a small panel. The cards
+    // sit a gutter apart face to face: their shadow is inside the column.
     Row {
         id: cols
-        spacing: 16
+        spacing: Theme.gutter - Theme.elevMedium
         readonly property real colWidth: (parent.width - 2 * spacing) / 3
 
         Repeater {
@@ -135,7 +136,7 @@ Sheet {
                 id: col
                 required property int index
                 width: cols.colWidth
-                spacing: 16
+                spacing: Theme.gutter
 
                 Repeater {
                     // Balance by rows: greedy, in order.
@@ -153,14 +154,14 @@ Sheet {
                         id: group
                         required property var modelData
                         width: col.width - Theme.elevMedium
-                        height: rows.implicitHeight + 22
+                        height: rows.implicitHeight + 2 * 16
 
                         Column {
                             id: rows
-                            x: 14
-                            y: 12
-                            width: parent.width - 28
-                            spacing: 7
+                            x: 18
+                            y: 16
+                            width: parent.width - 2 * 18
+                            spacing: 8
 
                             Meta {
                                 text: group.modelData.name
@@ -176,9 +177,10 @@ Sheet {
                                     required property var modelData
                                     width: rows.width
                                     // Long key sets go under their line rather
-                                    // than squeeze it into a narrow column.
-                                    readonly property real room: width - caps.width - 10
-                                    readonly property bool stacked: room < 100 && natural.advanceWidth > room
+                                    // than squeeze it into a narrow column:
+                                    // a line wraps only when it is long anyway.
+                                    readonly property real room: width - caps.width - 12
+                                    readonly property bool stacked: natural.advanceWidth > room && room < width * 0.6
 
                                     TextMetrics {
                                         id: natural
@@ -191,7 +193,7 @@ Sheet {
                                     Text {
                                         id: what
                                         y: line.stacked ? 0 : Math.round((line.height - implicitHeight) / 2)
-                                        width: line.stacked ? line.width : line.width - caps.width - 10
+                                        width: line.stacked ? line.width : line.width - caps.width - 12
                                         text: line.modelData.what
                                         wrapMode: Text.Wrap
                                         color: Theme.fg

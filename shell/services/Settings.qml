@@ -14,7 +14,7 @@ Singleton {
         THEME: "dark",
         WALLPAPER_DARK: "press-at-night",
         WALLPAPER_LIGHT: "newsprint",
-        MASTHEAD: "CTF Vault",
+        MASTHEAD: "IFoundThatX",
         TITLEBARS: "on",
         SHADOWS: "on",
         MOTION: "on",

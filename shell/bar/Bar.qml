@@ -34,13 +34,13 @@ PanelWindow {
         id: content
         anchors.fill: parent
         anchors.bottomMargin: Theme.borderLarge
-        anchors.leftMargin: 14
-        anchors.rightMargin: 14
+        anchors.leftMargin: Theme.edge
+        anchors.rightMargin: Theme.edge
 
         Row {
             id: left
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 18
+            spacing: Theme.gutter
 
             Logo {
                 anchors.verticalCenter: parent.verticalCenter
@@ -63,7 +63,7 @@ PanelWindow {
             id: right
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 14
+            spacing: Theme.gutter
 
             Lhost {
                 anchors.verticalCenter: parent.verticalCenter

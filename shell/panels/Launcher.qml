@@ -10,7 +10,7 @@ Sheet {
     id: root
 
     label: "launch · apps, actions, > runs a command"
-    width: 660
+    width: 672
 
     property string query: ""
     property int current: 0
@@ -317,6 +317,16 @@ Sheet {
         printErrors: false
         blockLoading: true
         atomicWrites: true
+    }
+
+    // Text handed over while the launcher is already open (or closing).
+    Connections {
+        target: Ui
+        function onLauncherSeedChanged() {
+            if (Ui.launcherSeed === "") return;
+            field.text = Ui.launcherSeed;
+            Ui.launcherSeed = "";
+        }
     }
 
     Component.onCompleted: {

@@ -45,44 +45,23 @@ Item {
             }
         }
 
-        Text {
+        // Legible over any wallpaper: the name on a card strip.
+        Plate {
             text: Target.name ? Target.name.charAt(0).toUpperCase() + Target.name.slice(1) : Target.ip
-            color: Theme.fg
-            font.family: Theme.display
-            font.pixelSize: 92
-            font.weight: Font.Bold
-            font.letterSpacing: -2.5
-            // Legible over any wallpaper: the name sits on a card strip.
-            Rectangle {
-                z: -1
-                x: -18
-                y: 8
-                width: parent.width + 36
-                height: parent.height - 10
-                color: Theme.card
-                border.width: Theme.border
-                border.color: Theme.line
-                radius: Theme.radius
-                Rectangle {
-                    z: -1
-                    x: Theme.elevLarge
-                    y: Theme.elevLarge
-                    width: parent.width
-                    height: parent.height
-                    radius: parent.radius
-                    color: Theme.line
-                }
-            }
+            size: 92
+            tracking: -2.5
+            padX: 28
+            padY: 22
         }
 
         Row {
-            spacing: 34
+            spacing: 2 * Theme.gutter
 
             // The case file: the site's tilted terminal panel.
             Raised {
                 id: tty
                 width: 520
-                height: lines.implicitHeight + 34 + 40
+                height: lines.y + lines.implicitHeight + Theme.pad + Theme.borderLarge
                 rotation: Theme.tilt
                 elev: Theme.elevLarge
                 border: Theme.borderLarge
@@ -95,8 +74,9 @@ Item {
 
                 Column {
                     id: lines
-                    x: 24
-                    y: 34 + Theme.borderLarge + 18
+                    x: Theme.borderLarge + Theme.pad + 4
+                    // The mono line box carries air above the capitals.
+                    y: Theme.borderLarge + 34 + Theme.pad - 4
                     spacing: 9
 
                     Text {
@@ -200,86 +180,56 @@ Item {
     Column {
         id: intro
         visible: !Target.active
-        spacing: 26
+        spacing: 28
 
-        Row {
-            spacing: 22
-            Tile {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 78
-                height: 78
-                icon: "skull"
-                iconSize: 46
-                fill: Theme.red
-                ink: Theme.onRed
-                tilt: -3
-                elev: Theme.elevMedium
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: Settings.masthead
-                color: Theme.fg
-                font.family: Theme.display
-                font.pixelSize: 76
-                font.weight: Font.Bold
-                font.letterSpacing: -2
-                Rectangle {
-                    z: -1
-                    x: -16
-                    y: 6
-                    width: parent.width + 32
-                    height: parent.height - 8
-                    color: Theme.card
-                    border.width: Theme.border
-                    border.color: Theme.line
-                    radius: Theme.radius
-                    Rectangle {
-                        z: -1
-                        x: Theme.elevLarge
-                        y: Theme.elevLarge
-                        width: parent.width
-                        height: parent.height
-                        radius: parent.radius
-                        color: Theme.line
-                    }
-                }
-            }
+        Brand {
+            id: masthead
+            plate: true
+            size: 76
         }
 
-        // .caption-box: a card with a thick yellow rule on the left.
+        // .caption-box: a card with a thick yellow rule on the left, as wide
+        // as the masthead above it.
         Raised {
-            width: hints.implicitWidth + 48
-            height: hints.implicitHeight + 34
+            id: start
+            readonly property int rule: 6
+            width: Math.max(masthead.width, hints.implicitWidth + rule + 2 * Theme.pad)
+            height: hints.implicitHeight + 2 * Theme.pad
+
             Rectangle {
-                x: 0
-                width: 6
-                height: parent.height
+                width: start.rule
+                height: start.height
                 color: Theme.yellow
                 topLeftRadius: Theme.radius
                 bottomLeftRadius: Theme.radius
             }
             Column {
                 id: hints
-                x: 30
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 11
+                x: start.rule + Theme.pad
+                y: Theme.pad
+                spacing: 12
+                // The keycaps line up in one column, as wide as the widest.
+                property real capsWidth: 0
+
                 Meta {
                     text: "No target yet"
                     color: Theme.fg
+                    bottomPadding: 2
                 }
                 Repeater {
                     model: [
                         [["SUPER", "T"], "set the box: address, name, difficulty"],
                         [["SUPER", "ENTER"], "a terminal in its folder"],
                         [["SUPER", "SPACE"], "launch anything"],
-                        [["SUPER", "/"], "every key"]
+                        [["SUPER", "F1"], "every key"]
                     ]
                     Row {
                         required property var modelData
-                        spacing: 14
+                        spacing: 18
                         Row {
-                            width: 128
+                            width: hints.capsWidth
                             spacing: 6
+                            onImplicitWidthChanged: hints.capsWidth = Math.max(hints.capsWidth, implicitWidth)
                             Repeater {
                                 model: modelData[0]
                                 Kbd {

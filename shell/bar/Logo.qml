@@ -2,38 +2,19 @@ import QtQuick
 import qs.services
 import qs.ui
 
-// The site's logo: a red tile with the skull, tilted -3°, straightening the
-// other way on hover; then the masthead. A click opens the launcher.
+// The persona on the bar: the masthead and its red tile (IFoundThat + the X
+// stamp), tilted -3°, straightening the other way on hover, like the site's
+// logo. A click opens the launcher.
 Item {
     id: root
 
-    implicitWidth: row.implicitWidth
-    implicitHeight: row.implicitHeight
+    implicitWidth: brand.implicitWidth
+    implicitHeight: brand.implicitHeight
 
-    Row {
-        id: row
-        spacing: 11
-
-        Tile {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 30
-            height: 30
-            icon: "skull"
-            iconSize: 17
-            fill: Theme.red
-            ink: Theme.onRed
-            tilt: area.containsMouse ? 3 : -3
-        }
-
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: Settings.masthead
-            color: Theme.fg
-            font.family: Theme.display
-            font.pixelSize: 19
-            font.weight: Font.Bold
-            font.letterSpacing: -0.4
-        }
+    Brand {
+        id: brand
+        size: 19
+        tilt: area.containsMouse ? 3 : -3
     }
 
     MouseArea {

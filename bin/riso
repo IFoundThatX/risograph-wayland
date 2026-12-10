@@ -76,7 +76,7 @@ default_of() {
         THEME) echo dark ;;
         WALLPAPER_DARK) echo press-at-night ;;
         WALLPAPER_LIGHT) echo newsprint ;;
-        MASTHEAD) echo "CTF Vault" ;;
+        MASTHEAD) echo "IFoundThatX" ;;
         TITLEBARS|SHADOWS|MOTION|DESK_CARD) echo on ;;
         DND|IDLE_LOCK|REC_AUDIO) echo off ;;
         IDLE_MINUTES) echo 10 ;;
@@ -151,7 +151,7 @@ hint_values() {
         TERM_THEME) echo "dark (the site's code panels, always) | match (follow the theme)" ;;
         RENDERER) echo "software | gl (next login)" ;;
         CURSOR) echo "auto | software (next login)" ;;
-        MASTHEAD) echo "up to 24 characters" ;;
+        MASTHEAD) echo "up to 24 characters; a final X is stamped in red" ;;
         WALLPAPER_DARK|WALLPAPER_LIGHT) echo "a name from riso wall list" ;;
         CASES|SHOTS|VIDEOS) echo "a directory" ;;
         *) echo "?" ;;
@@ -545,7 +545,7 @@ notes_template() { # writes notes.md for the writeups site's _writeups/
     _diff=$( [ -n "$G_LEVEL" ] && upper "$G_LEVEL" || echo MEDIUM )
     cat <<EOF
 ---
-# A writeup for the CTF Vault site: drop this file into _writeups/ when the
+# A writeup for the writeups site: drop this file into _writeups/ when the
 # box retires. SCHEDULED with no unlock_date stays locked: the site never
 # ships the body until you set a date or switch to PUBLIC.
 slug: $_slug

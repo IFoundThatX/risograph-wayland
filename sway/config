@@ -3,7 +3,7 @@
 # This file only stitches the parts together; the installer keeps it up to
 # date. Put your own settings in ~/.config/sway/config.d/*.conf: they are
 # read last, so they win. `riso help` lists the desktop's commands and
-# SUPER / shows every key binding.
+# SUPER F1 shows every key binding.
 
 # Debian and Kali hand the session to systemd and D-Bus from here.
 include /etc/sway/config.d/*

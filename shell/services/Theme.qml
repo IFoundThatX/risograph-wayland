@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The design system of the CTF Vault site (writeups-jekyll), for the shell.
+// The design system of the writeups site (writeups-jekyll), for the shell.
 // Colours come from themes/<name>.theme, the same files bin/riso renders sway
 // and foot from; the rest is the site's scale: one hard shadow per raised
 // thing (2 / 4 / 6 px, down-right, in the line colour), 2px ink borders,
@@ -91,6 +91,14 @@ Singleton {
     // ── Shape ─────────────────────────────────────────────────────────────
     // The bar: the desk, the panels and the notices start under it.
     readonly property int barHeight: 48
+    // One measure for the space around things: the bar's ends, the windows'
+    // gaps (sway's gaps inner 16, outer 0) and the notices keep `edge` from
+    // the screen's edges; raised things sit `gutter` apart, face to face
+    // (the shadow is not counted); panels and cards pad their content by
+    // `pad`, from the inside of their border.
+    readonly property int edge: 16
+    readonly property int gutter: 16
+    readonly property int pad: 20
     readonly property int radius: 6          // --radius, 0.35rem
     readonly property int radiusSmall: 3     // stamps, keycaps
     readonly property int radiusTile: 4      // icon tiles, tabs

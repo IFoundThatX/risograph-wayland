@@ -10,7 +10,7 @@ Sheet {
     id: root
 
     label: "looks · " + Settings.theme + " · " + Settings.wallpaper
-    width: 4 * 168 + 3 * 14 + 2 * pad
+    width: 4 * 168 + 3 * 14 + 2 * inset
 
     property int current: Math.max(0, Walls.list.findIndex(w => w.name === Settings.wallpaper))
 
@@ -202,7 +202,7 @@ Sheet {
             Repeater {
                 model: [
                     ["TITLEBARS", "Title bars", "panel-top"],
-                    ["SHADOWS", "Window shadows", "layers"],
+                    ["SHADOWS", "Shadows", "layers"],
                     ["DESK_CARD", "Desk card", "flag"],
                     ["MOTION", "Motion", "sparkles"],
                     ["DND", "Quiet", "bell-off"]
@@ -218,7 +218,8 @@ Sheet {
                 }
             }
             Choice {
-                text: "Terminal: " + (Settings.termTheme === "match" ? "follows theme" : "always dark")
+                // Short enough for the six to share one row.
+                text: "Terminal: " + (Settings.termTheme === "match" ? "themed" : "dark")
                 icon: "terminal"
                 chosen: Settings.termTheme === "match"
                 chosenFill: Theme.cyan

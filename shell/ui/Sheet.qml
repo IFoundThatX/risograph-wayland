@@ -2,12 +2,14 @@ import QtQuick
 import qs.services
 
 // A panel's frame: the site's large panel (3px rule, 6px shadow) with the
-// terminal title bar on top. Children go in the body, padded.
+// terminal title bar on top. Children go in the body, `pad` from the inside
+// of the frame on every side; a panel sized by its content adds 2 * inset.
 FocusScope {
     id: root
 
     property string label: ""
-    property real pad: 18
+    property real pad: Theme.pad
+    readonly property real inset: pad + Theme.borderLarge
     property alias barItems: term.trailing
     default property alias body: inner.data
 
@@ -29,9 +31,9 @@ FocusScope {
 
         Item {
             id: inner
-            x: root.pad
+            x: root.inset
             y: term.y + term.height + root.pad
-            width: frame.width - 2 * root.pad
+            width: frame.width - 2 * root.inset
             height: childrenRect.height
         }
     }

@@ -101,7 +101,8 @@ WlSessionLockSurface {
             id: card
             anchors.horizontalCenter: parent.horizontalCenter
             width: 440
-            label: "locked · " + (Quickshell.env("USER") || "")
+            // The persona, not the account: the video shows this.
+            label: "locked · " + Settings.masthead
             pad: 24
 
             transform: Translate { id: shake; x: 0 }
@@ -145,8 +146,9 @@ WlSessionLockSurface {
                         size: 16
                         color: Theme.mutedFg
                     }
+                    // After the caret, not under it.
                     Text {
-                        x: 42
+                        x: 42 + 9 + 8
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.lock.typed === ""
                         text: root.lock.checking ? "Checking…" : "Password"

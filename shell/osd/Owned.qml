@@ -14,6 +14,13 @@ PanelWindow {
     property string took: ""
     property bool shown: false
 
+    // riso hands the time as the clock writes it ("11m", "1h 05m"); in
+    // capitals "11M" could read as eleven million, so it is spelled out.
+    function spoken(t: string): string {
+        if (t === "0m") return "under a minute";
+        return t.replace(/(\d+)h/, "$1 h").replace(/(\d+)m/, "$1 min");
+    }
+
     function show(w: string, t: string): void {
         what = w;
         took = t;
@@ -112,9 +119,7 @@ PanelWindow {
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        // The name in capitals, the time as the clock writes
-                        // it: "11m", not "11M".
-                        text: (Target.name || Target.ip).toUpperCase() + (root.took ? "  ·  in " + root.took : "")
+                        text: ((Target.name || Target.ip) + (root.took ? " · in " + root.spoken(root.took) : "")).toUpperCase()
                         color: Theme.stampInk
                         font.family: Theme.mono
                         font.pixelSize: 20

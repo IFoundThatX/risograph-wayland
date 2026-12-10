@@ -9,8 +9,8 @@ import qs.ui
 Sheet {
     id: root
 
-    label: "session · " + (Quickshell.env("USER") || "")
-    width: 4 * 132 + 3 * 14 + 2 * pad
+    label: "session · " + Settings.masthead
+    width: 4 * 132 + 3 * 14 + 2 * inset
 
     property int current: 0
 
