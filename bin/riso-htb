@@ -6,11 +6,12 @@ submits flags. A machine that comes up becomes the desktop's target (riso
 target IP NAME htb LEVEL), and an accepted flag stamps USER or ROOT OWNED on
 the screen. Only Python's standard library: nothing to install.
 
-It talks to Hack The Box's API (labs.hackthebox.com/api/v4) with an App
-Token: app.hackthebox.com > Profile > Settings > App Tokens. The token comes
-from $HTB_TOKEN, or from ~/.config/risograph/htb-token (asked for on the
-first start and kept readable by you only). It is never shown on screen,
-and flags are typed hidden: the recording stays clean.
+It talks to Hack The Box's API (labs.hackthebox.com/api/v4, and /api/v5 for
+flags and the upcoming machines) with an App Token: app.hackthebox.com >
+Profile > Settings > App Tokens. The token comes from $HTB_TOKEN, or from
+~/.config/risograph/htb-token (asked for on the first start and kept
+readable by you only). It is never shown on screen, and flags are typed
+hidden: the recording stays clean.
 
     riso htb            the machines, in this terminal
     riso htb --window   the same, in its own floating terminal
@@ -38,6 +39,9 @@ from datetime import datetime, timezone
 
 VERSION = "1.0"
 API = os.environ.get("RISO_HTB_API", "https://labs.hackthebox.com/api/v4").rstrip("/")
+# Flags and the upcoming machines moved to v5, as Hack The Box's web app
+# uses them: their v4 routes answer 404.
+API5 = re.sub(r"/api/v\d+$", "/api/v5", API)
 USER_AGENT = "risograph-htb/" + VERSION
 HOME = os.path.expanduser("~")
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "risograph")
@@ -88,13 +92,13 @@ class Htb:
         self.opener = urllib.request.build_opener(
             _NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
         self.user = None
-        self._release_id = None
 
     # One request: (status, JSON). Errors that are not the server's answer
-    # to the request itself (network, login, rate limit) raise ApiError.
-    def call(self, method, path, body=None):
+    # to the request itself (network, login, rate limit, a route Hack The
+    # Box removed) raise ApiError.
+    def call(self, method, path, body=None, v5=False):
         data = None if body is None else json.dumps(body).encode()
-        req = urllib.request.Request(API + path, data=data, method=method)
+        req = urllib.request.Request((API5 if v5 else API) + path, data=data, method=method)
         req.add_header("Authorization", "Bearer " + self.token)
         req.add_header("User-Agent", USER_AGENT)
         req.add_header("Accept", "application/json, text/plain, */*")
@@ -120,10 +124,14 @@ class Htb:
             if b"cloudflare" in raw.lower():
                 raise ApiError("Cloudflare stopped the request: try again in a moment")
             raise ApiError("unexpected answer from Hack The Box (HTTP %d)" % status)
+        # Not "machine not found": the API itself has no such route.
+        if status == 404 and re.match(r"The route .* could not be found", message_of(payload)):
+            raise ApiError("Hack The Box changed its API (%s is gone): riso htb needs an update"
+                           % path.split("?")[0])
         return status, payload
 
-    def get(self, path):
-        status, data = self.call("GET", path)
+    def get(self, path, v5=False):
+        status, data = self.call("GET", path, v5=v5)
         if status >= 400:
             raise ApiError(message_of(data, "Hack The Box said no (HTTP %d)" % status))
         return data
@@ -146,16 +154,20 @@ class Htb:
 
     # ── Machines ──────────────────────────────────────────────────────────
     def machines(self, kind):
-        if kind == "upcoming":
-            data = self.get("/machine/unreleased/").get("data") or []
-            return [machine(m, upcoming=True) for m in data if isinstance(m, dict)]
-        path = ("/machine/paginated/?per_page=100" if kind == "active"
-                else "/machine/list/retired/paginated/?per_page=100&sort_by=release-date")
+        # The upcoming ones come from v5's one list of machines, as the web
+        # app's Unreleased tab reads them; active and retired stay on v4.
+        upcoming = kind == "upcoming"
+        if upcoming:
+            path = "/machines?state=unreleased&per_page=100"
+        elif kind == "active":
+            path = "/machine/paginated/?per_page=100"
+        else:
+            path = "/machine/list/retired/paginated/?per_page=100&sort_by=release-date"
         out, page, last = [], 1, 1
         while page <= last and page <= 30:
-            data = self.get(path + "&page=%d" % page)
+            data = self.get(path + "&page=%d" % page, v5=upcoming)
             items = data.get("data") or []
-            out.extend(machine(m) for m in items if isinstance(m, dict))
+            out.extend(machine(m, upcoming=upcoming) for m in items if isinstance(m, dict))
             meta = data.get("meta") or {}
             try:
                 last = int(meta.get("last_page") or 1)
@@ -171,16 +183,6 @@ class Htb:
     def profile(self, mid):
         info = self.get("/machine/profile/%s" % mid).get("info") or {}
         return machine(info, detailed=True)
-
-    def release_id(self):
-        # The newest machine plays in the Release Arena (htb-cli's test).
-        if self._release_id is None:
-            try:
-                card = self.get("/machine/recommended/").get("card1") or {}
-                self._release_id = card.get("id") or 0
-            except ApiError:
-                self._release_id = 0
-        return self._release_id
 
     # The machine running for you, if any: id, name, ip, expiry, arena.
     def running(self):
@@ -201,42 +203,39 @@ class Htb:
                     "arena": True, "spawning": False}
         return None
 
-    def _post(self, path, body):
-        status, data = self.call("POST", path, body)
+    def _post(self, path, body, v5=False):
+        status, data = self.call("POST", path, body, v5)
         msg = message_of(data, "")
         ok = status < 400 and data.get("success") not in (0, False, "0") and \
             not re.search(r"\b(incorrect|wrong|invalid|must stop|not allowed|failed|cannot|can't)\b", msg, re.I)
         return ok, msg or ("done" if status < 400 else "Hack The Box said no (HTTP %d)" % status)
 
+    # One set of routes for every plan and every machine, as the web app
+    # uses them: a free account gets a place on a shared lab server, VIP
+    # and VIP+ a machine of their own, and the Release Arena is a VPN of its
+    # own rather than routes of its own. (/machine/play, /machine/stop and
+    # /arena/* are gone: they answer 404.)
     def start(self, m):
-        if m["id"] == self.release_id():
-            return self._post("/arena/start", {}) + (True,)
-        if self.plan in ("vip", "vip+"):
-            return self._post("/vm/spawn", {"machine_id": m["id"]}) + (False,)
-        return self._post("/machine/play/%d" % m["id"], {}) + (False,)
+        return self._post("/vm/spawn", {"machine_id": m["id"]})
 
-    def stop(self, m, arena):
-        if arena:
-            return self._post("/arena/stop", {})
-        path = "/vm/terminate" if self.plan in ("vip", "vip+") else "/machine/stop"
-        return self._post(path, {"machine_id": str(m["id"])})
+    def stop(self, m):
+        return self._post("/vm/terminate", {"machine_id": m["id"]})
 
-    def reset(self, m, arena):
-        return self._post("/arena/reset" if arena else "/vm/reset", {"machine_id": m["id"]})
+    def reset(self, m):
+        return self._post("/vm/reset", {"machine_id": m["id"]})
 
     def extend(self, m):
         return self._post("/vm/extend", {"machine_id": m["id"]})
 
-    def own(self, m, flag, arena):
-        return self._post("/arena/own" if arena else "/machine/own", {"id": m["id"], "flag": flag})
+    # The flag alone: the difficulty rating is a question of its own now.
+    def own(self, m, flag):
+        return self._post("/machine/own", {"id": m["id"], "flag": flag}, v5=True)
 
     # The address of a machine that is starting; None while it has none.
-    def address(self, m, arena):
+    def address(self, m):
         run = self.running()
         if run and run["id"] == m["id"] and run["ip"]:
             return run["ip"]
-        if arena:
-            return None
         p = self.profile(m["id"])
         if p.get("ip") and p.get("spawned"):
             return p["ip"]
@@ -251,7 +250,9 @@ def _num(value, cast=float):
 
 
 def machine(d, detailed=False, upcoming=False):
-    level = str(d.get("difficultyText") or d.get("difficulty_text") or "").strip().lower()
+    # v4 names first; v5's list may name them otherwise.
+    level = d.get("difficultyText") or d.get("difficulty_text") or d.get("difficulty")
+    level = level.strip().lower() if isinstance(level, str) else ""
     play = d.get("playInfo") or d.get("play_info") or {}
     makers = [x.get("name") for x in (d.get("maker"), d.get("maker2")) if isinstance(x, dict) and x.get("name")]
     m = {
@@ -570,7 +571,7 @@ class Ui:
         elif name == "running":
             self.run = value
         elif name == "start":
-            m, ok, msg, arena, ip = value
+            m, ok, msg, ip = value
             self.starting = None
             if not ok:
                 if re.search(r"must stop|already have|another", msg, re.I) and self.run and self.run["id"] != m["id"]:
@@ -621,29 +622,29 @@ class Ui:
 
     # ── Actions (on the worker) ───────────────────────────────────────────
     def do_start(self, m):
-        ok, msg, arena = self.api.start(m)
+        ok, msg = self.api.start(m)
         ip = None
         if ok:
             t0 = time.time()
             while time.time() - t0 < 300:
-                ip = self.api.address(m, arena)
+                ip = self.api.address(m)
                 if ip:
                     break
                 self.results.put(("progress", "%s is starting %s %ds" % (m["name"], G["ell"], int(time.time() - t0)), None))
                 time.sleep(5)
-        return m, ok, msg, arena, ip
+        return m, ok, msg, ip
 
     def do_swap(self, m):
         run = self.run or {}
-        ok, msg = self.api.stop({"id": run.get("id", 0)}, run.get("arena", False))
+        ok, msg = self.api.stop({"id": run.get("id", 0)})
         if not ok:
-            return m, False, msg, False, None
+            return m, False, msg, None
         time.sleep(3)
         return self.do_start(m)
 
-    def do_flag(self, m, flag, arena):
+    def do_flag(self, m, flag):
         before = self.api.profile(m["id"])
-        ok, msg = self.api.own(m, flag, arena)
+        ok, msg = self.api.own(m, flag)
         which = None
         if ok:
             after = self.api.profile(m["id"])
@@ -725,16 +726,14 @@ class Ui:
             if not self.is_running(m):
                 self.say("%s is not running" % m["name"], "info")
             else:
-                arena = self.run["arena"]
                 self.confirm("Stop %s?" % m["name"],
-                             lambda: self.job("stop", "stopping", lambda: (m,) + self.api.stop(m, arena)))
+                             lambda: self.job("stop", "stopping", lambda: (m,) + self.api.stop(m)))
         elif ch == "r":
             if not self.is_running(m):
                 self.say("%s is not running" % m["name"], "info")
             else:
-                arena = self.run["arena"]
                 self.confirm("Reset %s? Everything on it goes back to the start." % m["name"],
-                             lambda: self.job("reset", "resetting", lambda: (m,) + self.api.reset(m, arena)))
+                             lambda: self.job("reset", "resetting", lambda: (m,) + self.api.reset(m)))
         elif ch == "e":
             if not self.is_running(m):
                 self.say("%s is not running" % m["name"], "info")
@@ -799,8 +798,7 @@ class Ui:
                 self.say("No flag typed", "info")
                 return True
             m = md["machine"]
-            arena = bool(self.is_running(m) and self.run["arena"])
-            self.job("flag", "checking the flag", self.do_flag, m, flag, arena)
+            self.job("flag", "checking the flag", self.do_flag, m, flag)
         elif md["kind"] == "token":
             if not looks_like_token(text):
                 self.ask_token("That does not look like an App Token.")
