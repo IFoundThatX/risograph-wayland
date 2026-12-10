@@ -65,9 +65,12 @@ Singleton {
         onTriggered: root.refresh()
     }
 
+    // ip monitor never exits by itself, and a shell that dies (sway ending
+    // the session takes it down at once) leaves its children behind: setpriv
+    // (util-linux) has it end with the shell.
     Process {
         id: monitor
-        command: ["ip", "monitor", "address", "route"]
+        command: ["sh", "-c", "command -v setpriv >/dev/null && exec setpriv --pdeathsig TERM -- ip monitor address route; exec ip monitor address route"]
         running: false
         stdout: SplitParser {
             onRead: settle.restart()

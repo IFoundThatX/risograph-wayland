@@ -241,7 +241,8 @@ load_theme() { # name: sets T_<KEY>
 # Render a template: {{KEY}} is the colour (#RRGGBB), {{KEY.raw}} the same
 # without the hash, plus a few settings. Values are checked hex or numbers,
 # so none of them can break the sed program.
-render() { # template output
+# A template with the theme's colours and the settings filled in, on stdout.
+render_text() { # template
     _r_prog=
     for _k in $THEME_KEYS; do
         eval "_v=\$T_$_k"
@@ -249,7 +250,11 @@ render() { # template output
     done
     _r_prog="${_r_prog}s|{{FONT_SIZE}}|$R_FONT_SIZE|g${NL}s|{{TERM_INITIAL}}|$R_TERM_INITIAL|g${NL}"
     _r_prog="${_r_prog}s|{{BORDER}}|$R_BORDER|g${NL}"
-    sed "$_r_prog" "$1" | write_atomic "$2"
+    sed "$_r_prog" "$1"
+}
+render() { # template output
+    [ -r "$1" ] || return 1
+    render_text "$1" | write_atomic "$2"
 }
 
 gtk_theme_for() { # dark|light: the best GTK theme this machine has
@@ -310,7 +315,10 @@ apply_theme() {
     _tpl=$RDATA/templates
     [ -d "$_tpl" ] || die "templates missing: $(tilde "$_tpl") (reinstall?)"
     render "$_tpl/sway-theme.conf" "$CONF_HOME/sway/risograph/theme.conf" || die "could not write the sway theme"
-    render "$_tpl/foot.ini" "$CONF_HOME/foot/foot.ini" || die "could not write foot.ini"
+    [ -r "$_tpl/foot.ini" ] || die "templates missing: $(tilde "$_tpl/foot.ini") (reinstall?)"
+    _fver=$(foot_version) || _fver=999999
+    render_text "$_tpl/foot.ini" | foot_compat "$_fver" | write_atomic "$CONF_HOME/foot/foot.ini" ||
+        die "could not write foot.ini"
     apply_gtk "$_name"
 
     # Running programs: sway reloads its colours (existing windows get the
@@ -327,11 +335,48 @@ apply_theme() {
     return 0
 }
 
+# The installed foot's version as one number (1.21.0 is 12100), or nothing.
+foot_version() {
+    have foot || return 1
+    _fv=$(foot --version 2>/dev/null | awk '$1 == "foot" && $2 == "version:" {
+        n = split($3, v, ".")
+        if (n >= 2 && v[1] ~ /^[0-9]+$/) { printf "%d\n", v[1] * 10000 + v[2] * 100 + v[3]; exit }
+    }')
+    [ -n "$_fv" ] && printf '%s\n' "$_fv"
+}
+
+# foot.ini for the foot that is installed. The template is written for foot
+# 1.26 and later: [colors-dark] and [colors-light], picked by
+# initial-color-theme=dark|light and switched by SIGUSR1/SIGUSR2.
+#   1.23 to 1.25  the same two palettes, as [colors] and [colors2] (1|2)
+#   older         one [colors], the palette in use (Debian 13 has 1.21)
+foot_compat() { # version; the rendered foot.ini on stdin
+    if [ "$1" -ge 12600 ]; then
+        cat
+    elif [ "$1" -ge 12300 ]; then
+        sed -e 's/\[colors-dark\]/[colors]/g' -e 's/\[colors-light\]/[colors2]/g' \
+            -e 's/^initial-color-theme=dark$/initial-color-theme=1/' \
+            -e 's/^initial-color-theme=light$/initial-color-theme=2/'
+    else
+        awk -v keep="[colors-$R_TERM_INITIAL]" '
+            /^initial-color-theme=/ { next }
+            /^\[/ {
+                drop = ($0 ~ /^\[colors-(dark|light)\]$/ && $0 != keep)
+                if ($0 == keep) { print "[colors]"; next }
+            }
+            !drop { print }'
+    fi
+}
+
 # foot switches palette on SIGUSR1 (dark) and SIGUSR2 (light). Only the
 # terminals of this sway session get it, found by their windows: a foot in
 # another session (or another desktop) keeps its colours.
 foot_signal() { # USR1|USR2
     [ -n "${SWAYSOCK:-}" ] && have swaymsg && have jq || return 0
+    # foot 1.23.1 and later take these signals; an older foot has no handler
+    # for them and would quit, taking its shell with it.
+    _fsv=$(foot_version) || return 0
+    [ "$_fsv" -ge 12301 ] || return 0
     swaymsg -t get_tree -r 2>/dev/null |
         jq -r '.. | objects | select(.pid? != null and (.type == "con" or .type == "floating_con")) | .pid' |
         sort -u | while IFS= read -r _pid; do
@@ -884,8 +929,8 @@ vol_read() { # prints "percent muted(0|1)"
         wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '
             { v = int($2 * 100 + 0.5); m = ($0 ~ /MUTED/) ? 1 : 0; print v, m }'
     elif have pactl; then
-        _pv=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | awk -F/ 'NR == 1 { gsub(/[ %]/, "", $2); print $2 }')
-        _pm=$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{ print ($2 == "yes") ? 1 : 0 }')
+        _pv=$(LC_ALL=C pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | awk -F/ 'NR == 1 { gsub(/[ %]/, "", $2); print $2 }')
+        _pm=$(LC_ALL=C pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{ print ($2 == "yes") ? 1 : 0 }')
         printf '%s %s\n' "${_pv:-0}" "${_pm:-0}"
     else
         return 1
@@ -921,7 +966,7 @@ cmd_vol() {
         if have wpctl; then
             _mv=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
         else
-            _mv=$(pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null | sed 's/yes/MUTED/')
+            _mv=$(LC_ALL=C pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null | sed 's/yes/MUTED/')
         fi
         [ -n "$_mv" ] || { [ -t 2 ] && warn "no sound server answered"; return 0; }
         case $_mv in *MUTED*) _mm=muted ;; *) _mm=live ;; esac
@@ -1023,6 +1068,8 @@ cmd_start() {
     # key bindings need riso (and pipx tools) on the PATH.
     case :$PATH: in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
     export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway XDG_SESSION_TYPE=wayland
+    # riso session can tell this login apart from the plain "Sway" entry.
+    export RISO_START=1
     if [ "$(setting RENDERER)" = gl ]; then
         unset WLR_RENDERER
     else
@@ -1053,16 +1100,62 @@ cmd_start() {
 }
 
 # Started once by sway. Hands the environment to D-Bus, starts the guest
-# agents (sway runs no XDG autostart), then keeps the shell running.
+# agents (sway runs no XDG autostart), then keeps the shell running. Its own
+# messages and the shell's go to ~/.local/state/risograph/shell.log, which
+# outlives the session (the one before it is shell.log.1).
 cmd_session() {
-    mkdir -p "$RRUN"
+    mkdir -p "$RRUN" "$RSTATE"
+    SHELL_LOG=$RSTATE/shell.log
+    [ -f "$SHELL_LOG" ] && mv -f "$SHELL_LOG" "$SHELL_LOG.1"
+    exec 2>>"$SHELL_LOG"
     if [ "${1:-}" != --shell ]; then
         session_login
     fi
     session_supervise
 }
 
+# A line of the session's own in the shell log (stderr, see cmd_session).
+log_line() { printf '== %s  %s\n' "$(date '+%F %T')" "$*" >&2; }
+
+# What a person needs from a shell log: the lines that say what failed.
+log_errors() { # file
+    [ -r "$1" ] || return 0
+    sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -v '^== ' |
+        grep -iE 'error|fatal|fail|could not|cannot|unable|not installed|unavailable|abort|segmentation' |
+        awk '!seen[$0]++' | head -n 12 | cut -c1-200
+}
+
+# The message bar's line for a shell that keeps failing: what to do about a
+# failure we know, else the first error line.
+log_advice() { # file exit-status
+    _la=$(log_errors "$1")
+    case $_la in
+        *'platform plugin "wayland"'*)
+            echo "Qt's Wayland plugin is missing: sudo apt install qt6-wayland" ;;
+        *'module "'*'" is not installed'*)
+            _lm=$(printf '%s\n' "$_la" | sed -n 's/.*module "\([^"]*\)" is not installed.*/\1/p' | head -n 1)
+            echo "The $_lm module is missing: sudo apt install $(qml_package "$_lm")" ;;
+        '') echo "The shell keeps failing to start (exit status $2)." ;;
+        *)
+            # A hard error before a warning that merely mentions a failure;
+            # without the log level and the shell's own folder in front.
+            _lf=$(printf '%s\n' "$_la" | grep -iE 'fatal|error|could not|cannot|not installed|unavailable' | head -n 1)
+            [ -n "$_lf" ] || _lf=$(printf '%s\n' "$_la" | head -n 1)
+            _lf=$(printf '%s\n' "$_lf" | sed -e 's/^ *\(FATAL\|ERROR\|CRITICAL\|WARN\)[^:]*: //' -e "s#file://$SHELL_DIR/##g")
+            echo "The shell keeps failing to start: $(printf '%s' "$_lf" | cut -c1-100)" ;;
+    esac
+}
+# A QML module and the Debian package that has it: QtQuick.Layouts is in
+# qml6-module-qtquick-layouts, Quickshell's own are in quickshell.
+qml_package() { # module
+    case $1 in
+        Quickshell*) echo quickshell ;;
+        *) printf 'qml6-module-%s\n' "$(lower "$1" | tr . -)" ;;
+    esac
+}
+
 session_login() {
+    log_line "login: riso session on ${WAYLAND_DISPLAY:-?}, sway $(sway --version 2>/dev/null | awk '{print $3; exit}')"
     # A new login starts unlocked, whatever an earlier session left behind.
     rm -f "$RRUN/locked"
     if have dbus-update-activation-environment; then
@@ -1072,30 +1165,44 @@ session_login() {
             XDG_CURRENT_DESKTOP XDG_SESSION_TYPE >/dev/null 2>&1 || true
     fi
     # Hypervisor guest agents are X11 clients: Xwayland starts for them, and
-    # sway keeps the X11 and Wayland clipboards in step.
+    # sway keeps the X11 and Wayland clipboards in step. They start in the
+    # background: spice-vdagent alone may wait 10 seconds for its daemon.
     _virt=none
     have systemd-detect-virt && _virt=$(systemd-detect-virt 2>/dev/null || true)
     case $_virt in
         kvm|qemu)
             if have spice-vdagent && ! pgrep -u "$(id -u)" -x spice-vdagent >/dev/null 2>&1; then
-                spice-vdagent >/dev/null 2>&1 || true
+                (spice-vdagent >/dev/null 2>&1 &)
             fi ;;
         oracle)
-            if have VBoxClient-all; then VBoxClient-all >/dev/null 2>&1 || true
+            if have VBoxClient-all; then (VBoxClient-all >/dev/null 2>&1 &)
             elif have VBoxClient; then
-                for _f in --clipboard --draganddrop --seamless --vmsvga; do
+                (for _f in --clipboard --draganddrop --seamless --vmsvga; do
                     VBoxClient "$_f" >/dev/null 2>&1 || true
-                done
+                done &)
             fi ;;
         vmware)
             if have vmware-user-suid-wrapper && ! pgrep -u "$(id -u)" -f 'vmtoolsd.*vmusr' >/dev/null 2>&1; then
-                vmware-user-suid-wrapper >/dev/null 2>&1 &
+                (vmware-user-suid-wrapper >/dev/null 2>&1 &)
             fi ;;
     esac
+    # The login screen's plain "Sway" entry reads this config too, but
+    # without `riso start`: no VM renderer, no keyboard layout. Say so.
+    if [ -z "${RISO_START:-}" ]; then
+        log_line "started without riso start (the plain Sway entry of the login screen?)"
+        (sleep 8; notify normal "Plain Sway session" "Pick Risograph at the login screen for the VM settings and your keyboard layout.") &
+    fi
 }
 
 session_supervise() {
-    have qs || die "Quickshell (qs) is not installed"
+    _log=${SHELL_LOG:-$RSTATE/shell.log}
+    nag_close
+    if ! have qs; then
+        log_line "Quickshell (qs) is not installed"
+        session_fallback "Quickshell is not installed: sudo apt install quickshell qt6-wayland" \
+            "Quickshell 0.3 or later draws the desktop. Parrot 7 has it in echo-backports,${NL}Debian 13 in trixie-backports. Risograph's install.sh installs it too."
+        return 1
+    fi
     printf '%s\n' "$$" > "$RRUN/session.pid"
     export QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1
     # Quickshell's i3 module looks for I3SOCK first and warns without it.
@@ -1130,8 +1237,17 @@ session_supervise() {
     while :; do
         rm -f "$RRUN/restart"
         _t0=$(date +%s)
-        qs -n -p "$SHELL_DIR" >"$RRUN/shell.log" 2>&1
+        log_line "starting the shell: $(qs --version 2>/dev/null | head -n 1 | cut -c1-40)"
+        qs -n --no-color -p "$SHELL_DIR" >>"$_log" 2>&1 &
+        _qpid=$!
+        printf '%s\n' "$_qpid" > "$RRUN/shell.pid"
+        shell_watch "$_qpid" &
+        _wpid=$!
+        wait "$_qpid"
         _rc=$?
+        kill "$_wpid" 2>/dev/null
+        rm -f "$RRUN/shell.pid"
+        log_line "the shell exited with status $_rc"
         if [ -e "$RRUN/restart" ]; then _fails=0; continue; fi   # riso restart
         [ "$_rc" -eq 0 ] && break                                 # asked to quit
         sleep 1
@@ -1149,12 +1265,76 @@ session_supervise() {
             continue
         fi
         if [ "$_fails" -ge 4 ]; then
-            notify critical "Risograph" "The shell keeps crashing: riso doctor shows why."
+            log_line "the shell failed 4 times in a row: stopped (riso restart tries again)"
+            session_fallback "$(log_advice "$_log" "$_rc")" "$(log_errors "$_log")"
             break
         fi
     done
     # Only our own: a newer session may have written its pid since.
     [ "$(cat "$RRUN/session.pid" 2>/dev/null)" = "$$" ] && rm -f "$RRUN/session.pid"
+    return 0
+}
+
+# Does the running shell answer? (A stuck one may never reply: 5 seconds.)
+shell_answers() {
+    if have timeout; then timeout 5 qs ipc -p "$SHELL_DIR" call riso ping >/dev/null 2>&1
+    else ipc ping; fi
+}
+
+# While the shell starts: once it answers there is nothing to do. If it has
+# not answered after 30 seconds (stuck before its first frame), the message
+# bar comes up, and goes away again when it does answer.
+shell_watch() { # qs pid
+    _sw_t=0
+    while sleep "$( [ "$_sw_t" -lt 30 ] && echo 3 || echo 15 )"; do
+        kill -0 "$1" 2>/dev/null || return 0
+        if shell_answers; then nag_close; return 0; fi
+        _sw_t=$((_sw_t + 3))
+        [ "$_sw_t" -eq 30 ] &&
+            session_fallback "The shell is running but has not drawn the desktop yet." "$(log_errors "$_log")"
+    done
+}
+
+# The desktop without its shell, never a black screen: sway paints the
+# wallpaper (with swaybg) and a bar says what went wrong, with ways out.
+# SUPER ENTER opens a terminal as always.
+session_fallback() { # message [details]
+    log_line "on screen: $1"
+    [ -n "${SWAYSOCK:-}" ] && have swaymsg || return 0
+    load_theme "$(setting THEME)" 2>/dev/null ||
+        { T_BG=#191714; T_CARD=#24211E; T_FG=#E8E3D8; T_RED=#F55E47; }
+    # sway paints every background, a plain colour too, through swaybg.
+    if have swaybg; then
+        _fw=$(wallpaper_path "$(setting "WALLPAPER_$(upper "$(setting THEME)")")") || _fw=
+        case $_fw in *'"'*|*"'"*) _fw= ;; esac
+        if [ -n "$_fw" ]; then swaymsg "output * bg \"$_fw\" fill" >/dev/null 2>&1 || true
+        else swaymsg "output * bg $T_BG solid_color" >/dev/null 2>&1 || true; fi
+    fi
+    have swaynag || return 0
+    nag_close
+    _me=$0
+    case $_me in /*) ;; *) _me=$DATA_HOME/risograph/bin/riso ;; esac
+    {
+        printf '%s\n' "${2:-The log has no error lines.}"
+        printf '\nThe whole log: %s\n' "$(tilde "$RSTATE/shell.log")"
+        printf 'From a terminal: riso doctor checks the install; riso restart tries again.\n'
+    } | swaynag -t error -e top -y overlay -f "JetBrains Mono 10" -l \
+            -m "RISOGRAPH   $1" \
+            --background "${T_BG#\#}" --border "${T_RED#\#}" \
+            --border-bottom "${T_RED#\#}" --border-bottom-size 3 \
+            --button-background "${T_CARD#\#}" --text "${T_FG#\#}" --button-text "${T_FG#\#}" \
+            -L "Details" -s "Close" \
+            -Z "Try again" "'$_me' restart" \
+            -B "Terminal" "'$_me' term --home" \
+            -B "Log" "'$_me' term --home -- less +G '$RSTATE/shell.log'" >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "$RRUN/nag.pid"
+}
+
+# Take down the message bar, if it is still ours.
+nag_close() {
+    _np=$(cat "$RRUN/nag.pid" 2>/dev/null) || return 0
+    rm -f "$RRUN/nag.pid"
+    [ "$(cat "/proc/$_np/comm" 2>/dev/null)" = swaynag ] && kill "$_np" 2>/dev/null
     return 0
 }
 
@@ -1164,6 +1344,13 @@ cmd_restart() {
     if [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null; then
         : > "$RRUN/restart"
         qs kill -p "$SHELL_DIR" >/dev/null 2>&1 || true
+        # A shell stuck too deep to hear that goes the hard way.
+        _qp=$(cat "$RRUN/shell.pid" 2>/dev/null || true)
+        if [ -n "$_qp" ]; then
+            _i=0
+            while kill -0 "$_qp" 2>/dev/null && [ "$_i" -lt 6 ]; do sleep 0.5; _i=$((_i + 1)); done
+            kill -0 "$_qp" 2>/dev/null && kill -9 "$_qp" 2>/dev/null
+        fi
         say "shell restarted"
     else
         [ -n "${WAYLAND_DISPLAY:-}" ] || die "run this inside the Risograph session"
@@ -1184,10 +1371,33 @@ cmd_doctor() {
     for _c in sway qs foot grim slurp wl-copy jq; do
         if have "$_c"; then _ok "$_c" "$(command -v "$_c")"; else _no "$_c" "missing"; fi
     done
-    for _c in wf-recorder tmux notify-send wpctl pactl swaylock; do
+    for _c in wf-recorder tmux notify-send wpctl pactl swaylock swaybg; do
         have "$_c" && _ok "$_c" "optional" || _meh "$_c" "optional, not installed"
     done
-    if have qs; then _ok quickshell "$(qs --version 2>/dev/null | head -n 1 | cut -c1-60)"; fi
+    if have qs; then
+        _qv=$(qs --version 2>/dev/null | head -n 1 | cut -c1-60)
+        case $_qv in
+            *" 0."[012]"."*) _no quickshell "$_qv: Risograph needs 0.3 or later" ;;
+            *) _ok quickshell "$_qv" ;;
+        esac
+    fi
+    # Qt draws the shell through its Wayland plugin, which Debian packages on
+    # its own (qt6-wayland): nothing pulls it in on a system without Qt
+    # desktop apps, and without it the shell cannot open a window.
+    _qw=
+    for _p in /usr/lib/qt6/plugins /usr/lib/*/qt6/plugins /usr/lib64/qt6/plugins; do
+        # libqwayland-generic.so up to Qt 6.9, libqwayland.so from 6.10
+        for _f in libqwayland-generic.so libqwayland.so; do
+            [ -f "$_p/platforms/$_f" ] && { _qw=$_p/platforms/$_f; break 2; }
+        done
+    done
+    if [ -n "$_qw" ]; then _ok qt-wayland "$_qw"
+    else _no qt-wayland "Qt's Wayland plugin is missing: sudo apt install qt6-wayland"; fi
+    if _fv=$(foot_version); then
+        _fvs=$((_fv / 10000)).$((_fv / 100 % 100)).$((_fv % 100))
+        if [ "$_fv" -ge 12301 ]; then _ok foot-theme "foot $_fvs: open terminals follow the theme"
+        else _meh foot-theme "foot $_fvs: new terminals follow the theme, open ones keep theirs"; fi
+    fi
     if have fc-match; then
         for _f in "Space Grotesk" "Inter Variable" "JetBrains Mono" lucide; do
             case $(fc-match -f '%{family}' "$_f" 2>/dev/null) in
@@ -1198,15 +1408,26 @@ cmd_doctor() {
     fi
     for _t in dark light; do load_theme "$_t" 2>/dev/null && _ok theme "$_t" || _no theme "$_t is missing or broken"; done
     _w=$(wallpaper_path "$(setting "WALLPAPER_$(upper "$(setting THEME)")")") && _ok wallpaper "$(tilde "$_w")" || _no wallpaper "not found (riso wall list)"
+    _up=0
     if [ -n "${SWAYSOCK:-}" ]; then
-        if ipc ping; then _ok shell "running"
-        else _no shell "not answering (riso restart; log: $(tilde "$RRUN/shell.log"))"; fi
+        if ipc ping; then _ok shell "running"; _up=1
+        else _no shell "not answering (riso restart tries again)"; fi
     else
         _meh shell "not in a sway session"
     fi
-    if [ -s "$RRUN/shell.log" ]; then
-        _errs=$(grep -ci 'error\|warn' "$RRUN/shell.log" 2>/dev/null || true)
-        [ "${_errs:-0}" -gt 0 ] && _meh log "$_errs warning lines in $(tilde "$RRUN/shell.log")"
+    # This session's log, or from a console the last session's.
+    _log=$RSTATE/shell.log
+    [ -s "$_log" ] || _log=$_log.1
+    if [ -s "$_log" ]; then
+        _errs=$(log_errors "$_log")
+        if [ -z "$_errs" ]; then
+            _ok log "$(tilde "$_log"): no errors"
+        elif [ "$_up" = 1 ]; then
+            _meh log "$(printf '%s\n' "$_errs" | wc -l | tr -d ' ') error lines in $(tilde "$_log")"
+        else
+            _no log "$(tilde "$_log") says:"
+            printf '%s\n' "$_errs" | sed 's/^/        /'
+        fi
     fi
     [ -f /etc/pam.d/login ] && _ok pam "/etc/pam.d/login" || _no pam "no /etc/pam.d/login: the lock screen cannot check passwords"
     return $_bad

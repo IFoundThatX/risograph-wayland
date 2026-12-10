@@ -68,13 +68,37 @@ printf '%sRisograph%s %s\n' "$B" "$X" "$(sed -n 's/^VERSION=//p' "$REPO/bin/riso
 [ "$UPGRADE" = 1 ] && info "an earlier install is there: upgrading it"
 
 # ---------------------------------------------------------------- packages
-REQUIRED="sway quickshell foot grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig"
+# qt6-wayland: Qt's Wayland plugin, which the shell draws through. Debian
+# packages it apart and quickshell does not depend on it. swaybg paints the
+# wallpaper if the shell ever cannot start.
+REQUIRED="sway swaybg quickshell qt6-wayland foot grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig"
 OPTIONAL="wf-recorder swaylock xdg-desktop-portal-wlr tmux"
 
 missing_packages() {
     for p in "$@"; do
         dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || printf '%s ' "$p"
     done
+}
+# The version apt would install, or nothing when no source has the package.
+candidate() {
+    LC_ALL=C apt-cache policy "$1" 2>/dev/null | sed -n 's/^ *Candidate: //p' | grep -v '^(none)$' | head -n 1
+}
+# Quickshell is newer than most stable releases: Debian 13 and Parrot 7
+# carry it in their backports (Parrot turns those on by itself).
+quickshell_source_help() {
+    cat >&2 <<'MSG'
+  Debian 13: add trixie-backports, for example as
+      /etc/apt/sources.list.d/backports.sources:
+          Types: deb
+          URIs: http://deb.debian.org/debian
+          Suites: trixie-backports
+          Components: main
+          Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+  Parrot 7: echo-backports is on by default (Suites: echo echo-backports
+      in /etc/apt/sources.list.d/parrot.sources)
+  Kali: kali-rolling has it.
+  Then run sudo apt-get update and ./install.sh again.
+MSG
 }
 
 step "Packages"
@@ -90,13 +114,32 @@ else
     else
         info "to install: $need"
         if ask "Install them with sudo apt-get?"; then
+            sudo apt-get update -qq || die "apt-get update failed; fix it or rerun with --no-packages"
+            case " $need " in *" quickshell "*)
+                qv=$(candidate quickshell)
+                if [ -z "$qv" ]; then
+                    printf '%sinstall.sh:%s quickshell is not in your apt sources.\n' "$R" "$X" >&2
+                    quickshell_source_help; exit 1
+                elif dpkg --compare-versions "$qv" lt 0.3; then
+                    printf '%sinstall.sh:%s apt has quickshell %s; Risograph needs 0.3 or later.\n' "$R" "$X" "$qv" >&2
+                    quickshell_source_help; exit 1
+                fi
+                info "quickshell $qv" ;;
+            esac
             # shellcheck disable=SC2086
-            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends $need ||
+            sudo apt-get install -y --no-install-recommends $need ||
                 die "apt-get failed; fix it or rerun with --no-packages"
             ok "installed"
         else
             warn "skipped: the desktop will not start without $(missing_packages $REQUIRED)"
         fi
+    fi
+fi
+
+if have dpkg-query; then
+    qv=$(dpkg-query -W -f='${Version}' quickshell 2>/dev/null || true)
+    if [ -n "$qv" ] && dpkg --compare-versions "$qv" lt 0.3; then
+        warn "quickshell $qv is installed; Risograph needs 0.3 or later (backports)"
     fi
 fi
 

@@ -33,7 +33,7 @@ its address, its name and how long you have been at it.
 
 ## Install
 
-On Kali (or Debian with sway and Quickshell available):
+On Kali, Parrot 7 or Debian 13, as your user (not root):
 
 ```sh
 git clone <this repository> risograph
@@ -42,11 +42,16 @@ cd risograph
 ```
 
 It asks before anything that needs `sudo`: the packages
-(`sway quickshell foot grim slurp wl-clipboard jq libnotify-bin xwayland
-fontconfig`, and when available `wf-recorder swaylock xdg-desktop-portal-wlr
-tmux`) and a **Risograph** entry on the login screen. Then log out, pick
-Risograph in the session menu and log in. From a text console, `riso start`
-does the same.
+(`sway swaybg quickshell qt6-wayland foot grim slurp wl-clipboard jq
+libnotify-bin xwayland fontconfig`, and when available `wf-recorder swaylock
+xdg-desktop-portal-wlr tmux`) and a **Risograph** entry on the login screen.
+Then log out, pick **Risograph** (not the plain "Sway" entry next to it) in
+the session menu and log in. From a text console, `riso start` does the same.
+
+Quickshell 0.3 or later is needed. Parrot 7 has it in `echo-backports`, which
+Parrot turns on by itself; Debian 13 has it in `trixie-backports`, which you
+add first; Kali has it in `kali-rolling`. The installer says so if apt cannot
+find it.
 
 | Option | |
 | --- | --- |
@@ -179,8 +184,10 @@ They live in `~/.config/risograph/settings`.
 - **Guest tools.** `spice-vdagent`, `VBoxClient` or `vmware-user` start with
   the session when installed, for the shared clipboard. Xwayland is on for
   them, and for the X11 tools a CTF needs.
-- **Keyboard.** The layout comes from `/etc/default/keyboard` (Kali's
-  installer writes it).
+- **Keyboard.** The layout comes from `/etc/default/keyboard` (the Kali and
+  Parrot installers write it).
+- **Terminals.** foot 1.23 and later switch open terminals to a new theme;
+  the foot of Debian 13 and Parrot 7 (1.21) gives it to new terminals only.
 
 ## Make it yours
 
@@ -197,10 +204,16 @@ They live in `~/.config/risograph/settings`.
 
 ## When something is off
 
-- `riso doctor` checks the tools, fonts, themes, wallpaper, the running
-  shell and PAM.
-- The shell's log is `$XDG_RUNTIME_DIR/risograph/shell.log`; `riso restart`
-  starts it again (the session restarts it by itself if it crashes).
+- **No bar, no desk.** If the shell cannot start, the wallpaper comes up
+  with a red bar on top that says why, with buttons to try again, open a
+  terminal or read the log; `SUPER ENTER` opens a terminal as always.
+- `riso doctor` checks the packages (Quickshell's version, Qt's Wayland
+  plugin), fonts, themes, wallpaper, the running shell and PAM, and prints
+  what the log says when the shell is not running. From a text console
+  (`CTRL ALT F3`) it reads the last session's log.
+- The log is `~/.local/state/risograph/shell.log` (the session before is
+  `shell.log.1`); `riso restart` starts the shell again (the session restarts
+  it by itself if it crashes).
 - If the shell dies while the screen is locked, sway keeps the screen
   locked; the shell comes back and takes the lock again, or `swaylock` does
   if the shell keeps failing.
