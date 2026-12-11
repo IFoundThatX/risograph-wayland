@@ -16,8 +16,9 @@ Singleton {
 
     property string mode: "default"
 
-    // Per output name: { windows: [{ x, y, width, height, focused }],
-    // empty: bool, fullscreen: bool }, in output coordinates.
+    // Per output name: { workspace, windows: [{ x, y, width, height,
+    // focused, ids }], empty: bool, fullscreen: bool }, in output
+    // coordinates; ids are sway's, of the windows a panel stands for.
     property var outputs: ({})
 
     // The tree is only read when something on screen uses it.
@@ -53,10 +54,56 @@ Singleton {
                 break;
             }
             default:
+                root.forget(event);
                 root.refresh();
             }
         }
     }
+
+    // A window that closes, moves or floats, and a workspace that leaves
+    // the screen, take their shadows with them now: the next look at the
+    // tree (a process and a parse, a few frames on a slow VM) brings the
+    // rest, and until then a shadow would stand where nothing is.
+    function forget(event: var): void {
+        if (event.type !== "window" && event.type !== "workspace") return;
+        let data;
+        try { data = JSON.parse(event.data); } catch (e) { return; }
+        const next = Object.assign({}, outputs);
+        let changed = false;
+        if (event.type === "window") {
+            if (["close", "move", "floating"].indexOf(data.change) < 0) return;
+            const id = (data.container || {}).id;
+            for (const name in outputs) {
+                const out = outputs[name];
+                const windows = [];
+                for (const w of out.windows) {
+                    const ids = w.ids || [];
+                    if (ids.indexOf(id) < 0) { windows.push(w); continue; }
+                    changed = true;
+                    // A tab or a stack keeps its panel while others are in it.
+                    if (ids.length > 1)
+                        windows.push(Object.assign({}, w, { ids: ids.filter(i => i !== id) }));
+                }
+                next[name] = Object.assign({}, out, { windows: windows });
+            }
+        } else if (data.change === "focus") {
+            const ws = data.current || {};
+            const out = outputs[ws.output];
+            if (out && out.workspace !== ws.name && out.windows.length > 0) {
+                next[ws.output] = Object.assign({}, out, { windows: [] });
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        // The tree as last read no longer matches the screen: the next read
+        // must land even when it brings back the same, and one already on
+        // its way saw the window still there.
+        last = "";
+        generation++;
+        outputs = next;
+    }
+    property int generation: 0     // bumped by forget()
+    property int readAt: 0         // the generation a read started in
 
     // ── The tree ──────────────────────────────────────────────────────────
     function refresh(): void {
@@ -99,8 +146,11 @@ Singleton {
     Process {
         id: tree
         command: ["swaymsg", "-r", "-t", "get_tree"]
+        onRunningChanged: if (running) root.readAt = root.generation
         stdout: StdioCollector {
             onStreamFinished: {
+                // Stale: forget() has run since, and its refresh() reads again.
+                if (root.readAt !== root.generation) return;
                 let data;
                 try { data = JSON.parse(text); } catch (e) { return; }
                 const next = root.collect(data);
@@ -118,7 +168,7 @@ Singleton {
         for (const out of rootNode.nodes || []) {
             if (out.type !== "output" || out.name.startsWith("__")) continue;
             const ox = out.rect.x, oy = out.rect.y;
-            const entry = { windows: [], empty: true, fullscreen: false };
+            const entry = { workspace: out.current_workspace, windows: [], empty: true, fullscreen: false };
             const ws = (out.nodes || []).find(w => w.type === "workspace" && w.name === out.current_workspace);
             if (ws) {
                 const add = (n, withDeco) => {
@@ -128,7 +178,8 @@ Singleton {
                         y: n.rect.y - oy - deco,
                         width: n.rect.width,
                         height: n.rect.height + deco,
-                        focused: !!n.focused || hasFocus(n)
+                        focused: !!n.focused || hasFocus(n),
+                        ids: leafIds(n)
                     });
                 };
                 const walk = n => {
@@ -156,6 +207,14 @@ Singleton {
             result[out.name] = entry;
         }
         return result;
+    }
+
+    function leafIds(n: var): var {
+        const kids = n.nodes || [];
+        if (kids.length === 0) return [n.id];
+        let ids = [];
+        for (const k of kids) ids = ids.concat(leafIds(k));
+        return ids;
     }
 
     function hasFocus(n: var): bool {
