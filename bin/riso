@@ -10,6 +10,12 @@ VERSION=4.0
 NL='
 '
 
+# Set by the shell for its buttons and keys: an error is put on screen as
+# well, or the button would seem to do nothing. Not passed on to what riso
+# starts: a terminal opened from the launcher prints its errors, as any.
+NOTIFY_ERRORS=${RISO_NOTIFY:-}
+unset RISO_NOTIFY
+
 : "${HOME:?HOME is not set}"
 CONF_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -47,7 +53,13 @@ fi
 say()  { printf '%s\n' "$*"; }
 info() { printf '%s%s%s\n' "$c_d" "$*" "$c_x"; }
 warn() { printf '%sriso:%s %s\n' "$c_yel" "$c_x" "$*" >&2; }
-die()  { printf '%sriso:%s %s\n' "$c_red" "$c_x" "$*" >&2; exit 1; }
+die()  {
+    printf '%sriso:%s %s\n' "$c_red" "$c_x" "$*" >&2
+    if [ -n "$NOTIFY_ERRORS" ] && have notify-send; then
+        notify-send -a Risograph "riso ${_cmd:-} failed" "$*" >/dev/null 2>&1 || true
+    fi
+    exit 1
+}
 have() { command -v "$1" >/dev/null 2>&1; }
 row()  { printf '  %s%-8s%s %s\n' "$c_d" "$1" "$c_x" "$2"; }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
@@ -152,6 +164,21 @@ set_setting() { # KEY VALUE
     } | write_atomic "$SETTINGS"
 }
 
+# Why set_setting failed, for die. The owner by kind, not by name: this
+# can end up on screen, in a recording.
+not_saved() { # what
+    if [ -d "$RCONF" ] && [ ! -w "$RCONF" ]; then
+        case $(stat -c %u "$RCONF" 2>/dev/null) in
+            0) _ns_who=" (it belongs to root)" ;;
+            "$(id -u)") _ns_who= ;;
+            *) _ns_who=" (it belongs to another user)" ;;
+        esac
+        printf 'could not save %s: %s is not writable%s' "$1" "$(tilde "$RCONF")" "$_ns_who"
+    else
+        printf 'could not save %s in %s' "$1" "$(tilde "$SETTINGS")"
+    fi
+}
+
 hint_values() {
     case $1 in
         THEME) echo "dark | light" ;;
@@ -177,7 +204,8 @@ cmd_set() {
         case $(setting "$_key") in on) _val=off ;; off) _val=on ;;
             *) die "$_key is not an on/off setting" ;; esac
     fi
-    set_setting "$_key" "$_val" || die "$_key: expected $(hint_values "$_key")"
+    valid_setting "$_key" "$_val" || die "$_key: expected $(hint_values "$_key")"
+    set_setting "$_key" "$_val" || die "$(not_saved "$_key")"
     say "$_key=$_val"
     after_setting "$_key" "$_val"
 }
@@ -425,7 +453,7 @@ cmd_theme() {
         list) say dark; say light; return ;;
         *) die "usage: riso theme [dark|light|toggle|list]" ;;
     esac
-    set_setting THEME "$_t" || die "could not save the theme"
+    set_setting THEME "$_t" || die "$(not_saved "the theme")"
     apply_theme
     say "theme: $_t"
 }
@@ -490,7 +518,7 @@ cmd_wall() {
         *) _new=$1 ;;
     esac
     wallpaper_path "$_new" >/dev/null || die "no wallpaper named $_new (riso wall list)"
-    set_setting "$_key" "$_new" || die "could not save the wallpaper"
+    set_setting "$_key" "$_new" || die "$(not_saved "the wallpaper")"
     say "wallpaper ($_theme): $_new"
 }
 
@@ -1243,7 +1271,7 @@ cmd_dnd() {
         toggle) _v=$( [ "$(setting DND)" = on ] && echo off || echo on ) ;;
         *) die "usage: riso dnd [on|off|toggle]" ;;
     esac
-    set_setting DND "$_v"
+    set_setting DND "$_v" || die "$(not_saved "Quiet")"
     after_setting DND "$_v"
     say "quiet: $_v"
 }
@@ -1602,6 +1630,12 @@ cmd_doctor() {
     elif _w=$(wallpaper_path "$(shown_wallpaper "$(setting THEME)")"); then
         _meh wallpaper "$_wn is gone, so the theme's own shows: $(tilde "$_w")"
     else _no wallpaper "$_wn not found (riso wall list)"; fi
+    # The looks panel, riso set and riso theme all save here.
+    _sd=$RCONF; [ -d "$_sd" ] || _sd=$CONF_HOME
+    if [ -e "$SETTINGS" ] && [ ! -r "$SETTINGS" ]; then
+        _no settings "$(tilde "$SETTINGS") is not readable: sudo chown -R \"\$USER\": $(tilde "$RCONF")"
+    elif [ -w "$_sd" ]; then _ok settings "$(tilde "$SETTINGS")"
+    else _no settings "$(tilde "$_sd") is not writable, so no setting can be saved: sudo chown -R \"\$USER\": $(tilde "$_sd")"; fi
     _up=0
     if [ -n "${SWAYSOCK:-}" ]; then
         if ipc ping; then _ok shell "running"; _up=1

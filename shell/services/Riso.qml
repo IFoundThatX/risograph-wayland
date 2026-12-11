@@ -9,9 +9,11 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    // Fire and forget.
+    // Fire and forget, but not in silence: RISO_NOTIFY has riso put an
+    // error on screen as a notice too, so a button that cannot do its job
+    // says why instead of seeming dead.
     function run(args: var): void {
-        Quickshell.execDetached([Paths.riso].concat(args));
+        Quickshell.execDetached(["env", "RISO_NOTIFY=1", Paths.riso].concat(args));
     }
 
     // Run and hear back: done(ok, output). One at a time; a second call
