@@ -1,8 +1,10 @@
 # Wallpapers
 
 Found on [wallhaven](https://wallhaven.cc), cropped to 16:9 and saved at
-2560×1440 (the thin frame around `blackbird` is trimmed off). The two
-Japanese woodblock prints are in the public domain. Every other picture
+2560×1440. The thin frame around `blackbird` is trimmed off, and the
+signature in the corner of `ascii-skull` is painted out: the original is
+at its wallhaven link. The two Japanese woodblock prints are in the
+public domain. Every other picture
 belongs to its artist, named here when wallhaven or the picture itself
 says who it is. They ship for your desktop; ask the artist before using
 one anywhere else.
