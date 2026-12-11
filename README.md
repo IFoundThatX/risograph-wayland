@@ -81,9 +81,11 @@ settings.
 1. `SUPER T`, type `10.10.11.42 inkblot htb hard`, `Enter`. The address field
    takes the whole line in any order; the platform and difficulty buttons do
    the same with the mouse. The clock starts.
-2. `SUPER Enter` opens a terminal in `~/ctf/inkblot`. `$RHOST`, `$LHOST`,
-   `$TARGET` and `$CASE` are set in it, and in every terminal already open at
-   the next prompt.
+2. `SUPER Enter` opens a terminal in `~/ctf/inkblot`, which holds `content/`,
+   `nmap/`, `exploits/` and `scripts/`. `$RHOST`, `$LHOST`, `$TARGET` and
+   `$CASE` are set in it, and in every terminal already open at the next
+   prompt. `extractPorts nmap/allPorts` lists the open ports of an
+   `nmap -oG` scan and copies them.
 3. **Hosts** in the target panel (or `riso target hosts`) adds `inkblot.htb`
    to `/etc/hosts` inside a marked block, with sudo. Run it again on the next
    box and the block is replaced, not added to.
@@ -175,7 +177,7 @@ look
 
 session
   riso term [--home] [-- CMD]     terminal in the box's folder
-  riso open browser|burp|files    riso copy [lhost|rhost]
+  riso open browser|burp|files    riso copy [lhost|rhost|LABEL VALUE]
   riso lock | riso dnd [on|off] | riso restart | riso doctor
   riso vol [up|down|mute|mic] | riso bright [up|down]
   riso display [list|auto|1920x1080]
@@ -189,7 +191,7 @@ They live in `~/.config/risograph/settings`.
 | Key | Default | |
 | --- | --- | --- |
 | `THEME` | `dark` | `dark` or `light` |
-| `WALLPAPER_DARK`, `WALLPAPER_LIGHT` | `press-at-night`, `newsprint` | one per theme, a name from `riso wall list` |
+| `WALLPAPER_DARK`, `WALLPAPER_LIGHT` | `duel`, `lake-suwa` | one per theme, a name from `riso wall list` |
 | `MASTHEAD` | `IFoundThatX` | the name on the bar, the desk, the lock and the session panel; a final X is stamped in the red tile |
 | `TITLEBARS`, `SHADOWS`, `MOTION`, `DESK_CARD` | `on` | `on`, `off` or `toggle` |
 | `DND` | `off` | quiet mode |
@@ -206,9 +208,12 @@ They live in `~/.config/risograph/settings`.
 - **Rendering.** sway draws with pixman and the shell with Qt's software
   renderer: no 3D acceleration needed, and nothing to break on VirtualBox,
   VMware or QEMU. With working 3D, `riso set RENDERER gl`.
-- **Screen size.** The virtual screen's own size is used. `riso display
-  1920x1080` sets any other (a virtual GPU takes any mode) and keeps it for
-  the next login; `riso display auto` goes back.
+- **Screen size.** The installer picks it: a VM's screen that is still on
+  the hypervisor's default (QEMU's 1280x800) gets 1920x1080, or the largest
+  mode under it; one whose viewer passed its window size, and a real
+  monitor, keep their own. `riso display 2560x1440` sets any other (a
+  virtual GPU takes any mode) and keeps it for the next login; `riso
+  display auto` picks the best again.
 - **Guest tools.** `spice-vdagent`, `VBoxClient` or `vmware-user` start with
   the session when installed, for the shared clipboard. Xwayland is on for
   them, and for the X11 tools a CTF needs.
@@ -252,5 +257,6 @@ They live in `~/.config/risograph/settings`.
 - Fonts (in `fonts/`, with their licences): Space Grotesk, Inter and
   JetBrains Mono under the SIL Open Font License; icons from
   [Lucide](https://lucide.dev) (ISC), a subset rebuilt by `tools/icons.py`.
-- Wallpapers: photographs from [Unsplash](https://unsplash.com), credited
-  one by one in [`wallpapers/CREDITS.md`](wallpapers/CREDITS.md).
+- Wallpapers: found on [wallhaven](https://wallhaven.cc), two of them
+  public-domain woodblock prints by Hokusai and Hiroshige; the artists are
+  credited one by one in [`wallpapers/CREDITS.md`](wallpapers/CREDITS.md).

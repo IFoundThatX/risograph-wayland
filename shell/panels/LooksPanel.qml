@@ -9,10 +9,10 @@ import qs.ui
 Sheet {
     id: root
 
-    label: "looks · " + Settings.theme + " · " + Settings.wallpaper
+    label: "looks · " + Settings.theme + " · " + Walls.name
     width: 4 * 168 + 3 * 14 + 2 * inset
 
-    property int current: Math.max(0, Walls.list.findIndex(w => w.name === Settings.wallpaper))
+    property int current: Math.max(0, Walls.list.findIndex(w => w.name === Walls.name))
 
     Component.onCompleted: Walls.refresh()
 
@@ -136,7 +136,7 @@ Sheet {
                     id: cell
                     required property var modelData
                     required property int index
-                    readonly property bool chosen: modelData.name === Settings.wallpaper
+                    readonly property bool chosen: modelData.name === Walls.name
                     readonly property bool selected: index === root.current
                     width: grid.cellWidth
                     height: grid.cellHeight

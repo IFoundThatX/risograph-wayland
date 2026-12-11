@@ -2,7 +2,7 @@
 # Read by the shell and by `riso theme`; KEY=#RRGGBB, nothing else.
 NAME=Dark
 VARIANT=dark
-WALLPAPER=press-at-night
+WALLPAPER=duel
 
 # surfaces
 BG=#191714

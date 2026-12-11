@@ -12,7 +12,12 @@ Singleton {
     property var list: []          // [{ name, path }]
     property var paths: ({})       // name -> path
 
-    readonly property string current: paths[Settings.wallpaper] || ""
+    // A name that is gone (a file deleted, a set an update replaced) shows
+    // the theme's own wallpaper rather than a bare desk.
+    readonly property string current: paths[Settings.wallpaper] || paths[Settings.defaultWallpaper] || ""
+    // The name of the one shown, for the picker.
+    readonly property string name: (paths[Settings.wallpaper] || !paths[Settings.defaultWallpaper])
+        ? Settings.wallpaper : Settings.defaultWallpaper
 
     function refresh(): void {
         if (!proc.running) proc.running = true;

@@ -51,7 +51,7 @@ ask() {
 
 [ "$(id -u)" != 0 ] || die "run it as your user, not root: it installs into your home and asks sudo when it must"
 : "${HOME:?HOME is not set}"
-for f in bin/riso bin/riso-htb shell/shell.qml sway/config themes/dark.theme templates/foot.ini; do
+for f in bin/riso bin/riso-htb bin/extractPorts shell/shell.qml sway/config themes/dark.theme templates/foot.ini; do
     [ -f "$REPO/$f" ] || die "incomplete checkout: $f is missing"
 done
 
@@ -235,13 +235,18 @@ cp "$REPO/prompt/prompt.sh" "$RDATA/prompt.sh"
 cp "$REPO/config/tmux.conf" "$RDATA/tmux.conf"
 cp "$REPO/bin/riso" "$RDATA/bin/riso.new" && chmod 755 "$RDATA/bin/riso.new" && mv "$RDATA/bin/riso.new" "$RDATA/bin/riso"
 cp "$REPO/bin/riso-htb" "$RDATA/bin/riso-htb.new" && chmod 755 "$RDATA/bin/riso-htb.new" && mv "$RDATA/bin/riso-htb.new" "$RDATA/bin/riso-htb"
+cp "$REPO/bin/extractPorts" "$RDATA/bin/extractPorts.new" && chmod 755 "$RDATA/bin/extractPorts.new" && mv "$RDATA/bin/extractPorts.new" "$RDATA/bin/extractPorts"
 sed -n 's/^VERSION=/VERSION=/p' "$REPO/bin/riso" > "$RDATA/VERSION"
 ok "$RDATA"
 
-if [ -e "$HOME/.local/bin/riso" ] && [ ! -L "$HOME/.local/bin/riso" ]; then save "$HOME/.local/bin/riso"; fi
-[ -e "$HOME/.local/bin/riso" ] || created "$HOME/.local/bin/riso"
-ln -sfn "$RDATA/bin/riso" "$HOME/.local/bin/riso"
-ok "~/.local/bin/riso"
+# riso, and extractPorts for the nmap scans (a function of the same name in
+# the shell's rc file still wins over it).
+for b in riso extractPorts; do
+    if [ -e "$HOME/.local/bin/$b" ] && [ ! -L "$HOME/.local/bin/$b" ]; then save "$HOME/.local/bin/$b"; fi
+    [ -e "$HOME/.local/bin/$b" ] || created "$HOME/.local/bin/$b"
+    ln -sfn "$RDATA/bin/$b" "$HOME/.local/bin/$b"
+    ok "~/.local/bin/$b"
+done
 
 FONTS=$DATA/fonts/risograph
 mkdir_noted "$DATA/fonts"
@@ -274,6 +279,20 @@ if [ ! -e "$CONF/risograph/settings" ]; then
 fi
 ok "~/.config/risograph (settings, wallpapers/ for your own)"
 
+# A wallpaper picked from a set this version replaced: the choice goes, so
+# the theme shows its own (the desk would fall back to it anyway).
+wall_names=$("$RDATA/bin/riso" wall names | cut -f1)
+for wall_key in WALLPAPER_DARK WALLPAPER_LIGHT; do
+    [ -n "$wall_names" ] || break
+    grep -q "^$wall_key=" "$CONF/risograph/settings" || continue
+    wall_name=$("$RDATA/bin/riso" get "$wall_key")
+    printf '%s\n' "$wall_names" | grep -qxF -- "$wall_name" && continue
+    { grep -v "^$wall_key=" "$CONF/risograph/settings" || true; } > "$CONF/risograph/settings.new" &&
+        mv -f "$CONF/risograph/settings.new" "$CONF/risograph/settings"
+    case $wall_key in *DARK) wall_theme=dark ;; *) wall_theme=light ;; esac
+    ok "wallpaper $wall_name is gone: the $wall_theme theme shows $("$RDATA/bin/riso" get "$wall_key")"
+done
+
 # Themed files: rendered by riso, backed up first
 mkdir_noted "$CONF/foot" "$CONF/gtk-3.0" "$CONF/gtk-4.0"
 save "$CONF/foot/foot.ini"
@@ -281,6 +300,10 @@ save_once "$CONF/gtk-3.0/settings.ini"
 save_once "$CONF/gtk-4.0/settings.ini"
 "$RDATA/bin/riso" render || die "riso render failed"
 ok "theme: sway colours, foot, GTK ($("$RDATA/bin/riso" get THEME))"
+
+# The screen's best mode, unless one was chosen before (riso display): a
+# VM's screen would open at the hypervisor's default, 1280x800 on QEMU.
+"$RDATA/bin/riso" display init 2>&1 | while IFS= read -r l; do ok "screen $l"; done
 
 if [ "$PROMPT" = 1 ]; then
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do

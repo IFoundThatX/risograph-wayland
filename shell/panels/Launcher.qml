@@ -35,7 +35,7 @@ Sheet {
         { id: "a:rhost", name: "Copy RHOST", sub: Target.ip || "No target set", icon: "clipboard", keys: "ip target address", when: () => Target.active, run: () => Riso.run(["copy", "rhost"]) },
         { id: "a:htb", name: "Hack The Box", sub: "Machines: start them, submit flags", icon: "box", keys: "htb machines spawn flag lab", run: () => Riso.run(["htb", "--window"]) },
         { id: "a:notes", name: "Case notes", sub: "notes.md, a writeup skeleton", icon: "notebook-pen", keys: "writeup markdown", when: () => Target.name !== "", run: () => Riso.run(["notes"]) },
-        { id: "a:folder", name: "Case folder", sub: Target.caseDir ? Paths.tilde(Target.caseDir) : "", icon: "folder-open", keys: "files loot scans", when: () => Target.name !== "", run: () => Riso.run(["open", "files"]) },
+        { id: "a:folder", name: "Case folder", sub: Target.caseDir ? Paths.tilde(Target.caseDir) : "", icon: "folder-open", keys: "files content nmap exploits scripts", when: () => Target.name !== "", run: () => Riso.run(["open", "files"]) },
         { id: "a:hosts", name: "Add the box to /etc/hosts", sub: "Asks for sudo in a terminal", icon: "server", keys: "dns vhost hosts", when: () => Target.name !== "", run: () => Riso.run(sh("riso target hosts")) },
         { id: "a:shot", name: "Screenshot a region", sub: "Into the box's shots/, and copied", icon: "camera", keys: "capture print", run: () => Riso.run(["shot", "region"]) },
         { id: "a:shotw", name: "Screenshot a window", sub: "Into the box's shots/, and copied", icon: "app-window", keys: "capture print", run: () => Riso.run(["shot", "window"]) },

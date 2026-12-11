@@ -12,8 +12,8 @@ Singleton {
 
     readonly property var defaults: ({
         THEME: "dark",
-        WALLPAPER_DARK: "press-at-night",
-        WALLPAPER_LIGHT: "newsprint",
+        WALLPAPER_DARK: "duel",
+        WALLPAPER_LIGHT: "lake-suwa",
         MASTHEAD: "IFoundThatX",
         TITLEBARS: "on",
         SHADOWS: "on",
@@ -32,6 +32,7 @@ Singleton {
 
     readonly property string theme: values.THEME === "light" ? "light" : "dark"
     readonly property string wallpaper: theme === "light" ? values.WALLPAPER_LIGHT : values.WALLPAPER_DARK
+    readonly property string defaultWallpaper: theme === "light" ? defaults.WALLPAPER_LIGHT : defaults.WALLPAPER_DARK
     readonly property string masthead: values.MASTHEAD
     readonly property bool titlebars: values.TITLEBARS !== "off"
     readonly property bool shadows: values.SHADOWS !== "off"

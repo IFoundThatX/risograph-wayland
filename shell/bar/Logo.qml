@@ -2,9 +2,9 @@ import QtQuick
 import qs.services
 import qs.ui
 
-// The persona on the bar: the masthead and its red tile (IFoundThat + the X
-// stamp), tilted -3°, straightening the other way on hover, like the site's
-// logo. A click opens the launcher.
+// The persona's mark on the bar: the red tile alone (the X stamp of
+// IFoundThatX, without the rest of the name), tilted -3°, straightening the
+// other way on hover, like the site's logo. A click opens the launcher.
 Item {
     id: root
 
@@ -14,6 +14,7 @@ Item {
     Brand {
         id: brand
         size: 19
+        mark: true
         tilt: area.containsMouse ? 3 : -3
     }
 

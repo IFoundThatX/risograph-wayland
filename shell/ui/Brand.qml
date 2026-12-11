@@ -4,12 +4,14 @@ import qs.services
 // The persona: the masthead (riso set MASTHEAD) with its stamp. A name that
 // ends in X, like IFoundThatX, has that X stamped in the red tile, tilted
 // like a rubber stamp, right after the rest of the name. Any other name
-// follows the site's logo: the skull tile, then the name.
+// follows the site's logo: the skull tile, then the name. As a mark (the
+// bar's logo), only the tile: the X, or the skull for any other name.
 Item {
     id: root
 
     property int size: 19              // the name's pixel size
     property bool plate: false         // the name on a card strip (the desk)
+    property bool mark: false          // the tile alone, without the name
     property real tilt: -3
     property int gap: plate ? Theme.gutter : Math.round(size * 0.5)
 
@@ -42,14 +44,14 @@ Item {
         Plate {
             id: strip
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.plate
+            visible: root.plate && !root.mark
             text: root.lead
             size: root.size
             tracking: -root.size * 0.026
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            visible: !root.plate
+            visible: !root.plate && !root.mark
             text: root.lead
             color: Theme.fg
             font.family: Theme.display

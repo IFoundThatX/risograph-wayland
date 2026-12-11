@@ -84,8 +84,8 @@ write_atomic() {
 default_of() {
     case $1 in
         THEME) echo dark ;;
-        WALLPAPER_DARK) echo press-at-night ;;
-        WALLPAPER_LIGHT) echo newsprint ;;
+        WALLPAPER_DARK) echo duel ;;
+        WALLPAPER_LIGHT) echo lake-suwa ;;
         MASTHEAD) echo "IFoundThatX" ;;
         TITLEBARS|SHADOWS|MOTION|DESK_CARD) echo on ;;
         DND|IDLE_LOCK|REC_AUDIO) echo off ;;
@@ -359,7 +359,9 @@ foot_version() {
 # 1.26 and later: [colors-dark] and [colors-light], picked by
 # initial-color-theme=dark|light and switched by SIGUSR1/SIGUSR2.
 #   1.23 to 1.25  the same two palettes, as [colors] and [colors2] (1|2)
-#   older         one [colors], the palette in use (Debian 13 has 1.21)
+#   older         one [colors], the palette in use (Debian 13 has 1.21), and
+#                 its cursor colours as [cursor] color=: foot 1.23 moved
+#                 them to [colors] cursor=, which an older foot rejects
 foot_compat() { # version; the rendered foot.ini on stdin
     if [ "$1" -ge 12600 ]; then
         cat
@@ -368,13 +370,25 @@ foot_compat() { # version; the rendered foot.ini on stdin
             -e 's/^initial-color-theme=dark$/initial-color-theme=1/' \
             -e 's/^initial-color-theme=light$/initial-color-theme=2/'
     else
+        # Read it all first: [cursor] comes before the palettes.
         awk -v keep="[colors-$R_TERM_INITIAL]" '
-            /^initial-color-theme=/ { next }
-            /^\[/ {
-                drop = ($0 ~ /^\[colors-(dark|light)\]$/ && $0 != keep)
-                if ($0 == keep) { print "[colors]"; next }
-            }
-            !drop { print }'
+            { line[NR] = $0 }
+            /^\[/ { sect = $0 }
+            sect == keep && /^cursor=/ { cursor = substr($0, 8) }
+            END {
+                for (i = 1; i <= NR; i++) {
+                    l = line[i]
+                    if (l ~ /^initial-color-theme=/) continue
+                    if (l ~ /^\[/) {
+                        drop = (l ~ /^\[colors-(dark|light)\]$/ && l != keep)
+                        palette = (l == keep)
+                        if (palette) l = "[colors]"
+                    }
+                    if (drop || (palette && l ~ /^cursor=/)) continue
+                    print l
+                    if (l == "[cursor]" && cursor != "") print "color=" cursor
+                }
+            }'
     fi
 }
 
@@ -439,10 +453,21 @@ wallpaper_names() {
     done | awk '!seen[$0]++'
 }
 
+# The name a theme shows: the one chosen, or the theme's own when that file
+# is gone (deleted, or from a set an update replaced), as on the desk.
+shown_wallpaper() { # theme → name
+    _sw_key=WALLPAPER_$(upper "$1")
+    _sw_name=$(setting "$_sw_key")
+    if ! wallpaper_path "$_sw_name" >/dev/null && wallpaper_path "$(default_of "$_sw_key")" >/dev/null; then
+        _sw_name=$(default_of "$_sw_key")
+    fi
+    printf '%s\n' "$_sw_name"
+}
+
 cmd_wall() {
     _theme=$(setting THEME)
     _key=WALLPAPER_$(upper "$_theme")
-    _cur=$(setting "$_key")
+    _cur=$(shown_wallpaper "$_theme")
     case ${1:-} in
         '') say "$_cur"; return ;;
         list)
@@ -583,7 +608,9 @@ post_root:
 ## Enumeration
 
 \`\`\`bash
-nmap -sC -sV -oN scans/initial.txt $G_IP
+nmap -p- --open -sS --min-rate 5000 -n -Pn -oG nmap/allPorts $G_IP
+extractPorts nmap/allPorts
+nmap -sCV -p<ports> -oN nmap/targeted $G_IP
 \`\`\`
 
 ## Foothold
@@ -594,9 +621,12 @@ nmap -sC -sV -oN scans/initial.txt $G_IP
 EOF
 }
 
+# The folders of a box, as S4vitar's mkt makes them. shots/ comes with the
+# first screenshot (riso shot).
 ensure_case() {
     _cd=$(case_dir) || return 0
-    mkdir -p "$_cd/scans" "$_cd/loot" "$_cd/shots" || { warn "could not create $(tilde "$_cd")"; return 0; }
+    mkdir -p "$_cd/content" "$_cd/nmap" "$_cd/exploits" "$_cd/scripts" ||
+        { warn "could not create $(tilde "$_cd")"; return 0; }
     [ -e "$_cd/notes.md" ] || notes_template > "$_cd/notes.md"
 }
 
@@ -884,18 +914,28 @@ cmd_apps() {
 }
 
 # Put an address on the clipboard: the one a reverse shell needs, or the box.
+# LABEL VALUE copies any value, under that label on the screen (extractPorts
+# copies its ports so).
 cmd_copy() {
     have wl-copy || die "wl-copy is not installed (wl-clipboard)"
-    case ${1:-lhost} in
-        lhost) _l=$(lhost) || die "no VPN or network address"
-               _v=${_l#* }; _what=LHOST ;;
-        rhost|target) load_target
-               [ -n "$G_IP" ] || die "no target set"
-               _v=$G_IP; _what=RHOST ;;
-        *) die "usage: riso copy [lhost|rhost]" ;;
-    esac
+    if [ $# -eq 2 ]; then
+        [ -n "$2" ] || die "nothing to copy"
+        _what=$(upper "$1"); _v=$2
+    else
+        case ${1:-lhost} in
+            lhost) _l=$(lhost) || die "no VPN or network address"
+                   _v=${_l#* }; _what=LHOST ;;
+            rhost|target) load_target
+                   [ -n "$G_IP" ] || die "no target set"
+                   _v=$G_IP; _what=RHOST ;;
+            *) die "usage: riso copy [lhost|rhost] | riso copy LABEL VALUE" ;;
+        esac
+    fi
     printf '%s' "$_v" | wl-copy 2>/dev/null || die "could not reach the clipboard"
-    osd_call copied "$_what" "$_v"
+    # A long value is cut short on the screen; the clipboard holds all of it.
+    _show=$_v
+    [ "${#_v}" -le 48 ] || _show="$(printf '%.46s' "$_v")…"
+    osd_call copied "$_what" "$_show"
     say "$_v"
 }
 
@@ -1086,7 +1126,76 @@ cmd_bright() {
 }
 
 # ------------------------------------------------------------------ display
+# The screens the kernel sees, one line each: NAME VIRTUAL MODE..., the
+# preferred mode first as DRM lists them; VIRTUAL is 1 for a VM's screen.
+# Read from sysfs, so it works outside sway too (the installer).
+screens() {
+    _vm=0
+    have systemd-detect-virt && systemd-detect-virt -q --vm 2>/dev/null && _vm=1
+    for _c in /sys/class/drm/card*-*; do
+        [ "$(cat "$_c/status" 2>/dev/null)" = connected ] && [ -s "$_c/modes" ] || continue
+        _n=${_c##*/}; _n=${_n#card*-}
+        _v=$_vm
+        case $_n in Virtual-*) _v=1 ;; esac
+        printf '%s %s %s\n' "$_n" "$_v" "$(tr '\n' ' ' < "$_c/modes")"
+    done
+}
+
+# The mode a screen should run at, when its preferred one is not it. A
+# monitor prefers its native mode, which sway takes already. A VM's screen
+# prefers the hypervisor's default (QEMU's 1280x800; 1024x768 or 800x600
+# elsewhere) unless the viewer passed its window size (virt-manager: View >
+# Scale Display > Auto resize VM with window). Then it is Full HD, or the
+# largest mode under it: what videos are made at, and what a VM without 3D
+# draws smoothly.
+best_mode() { # a screens() line
+    printf '%s\n' "$1" | awk '
+        $2 != 1 { exit }
+        $3 != "1280x800" && $3 != "1024x768" && $3 != "800x600" && $3 != "640x480" { exit }
+        {
+            for (i = 3; i <= NF; i++) {
+                if (split($i, d, "x") != 2) continue
+                w = d[1] + 0; h = d[2] + 0
+                if (w > 1920 || h > 1080 || w * h < area) continue
+                if (w * h > area || w * 9 == h * 16) { best = $i; area = w * h }
+            }
+            if (best != "" && best != $3) print best
+        }'
+}
+
+# Each screen without a mode of its own in outputs.conf gets its best one;
+# with --reset, every screen does. In the session it applies at once.
+display_best() { # [--reset]
+    _conf=$CONF_HOME/sway/risograph/outputs.conf
+    mkdir -p "${_conf%/*}" || die "cannot write $(tilde "${_conf%/*}")"
+    [ -f "$_conf" ] || printf '# riso display: screen modes kept across logins\n' > "$_conf"
+    _all=$(screens)
+    [ -n "$_all" ] || { info "no screen found in /sys/class/drm"; return 0; }
+    printf '%s\n' "$_all" | while read -r _n _v _modes; do
+        if [ "${1:-}" = --reset ]; then
+            grep -v "^output $_n " "$_conf" | write_atomic "$_conf"
+        elif grep -q "^output $_n " "$_conf"; then
+            say "$_n: $(sed -n "s/^output $_n mode *\(--custom \)*//p" "$_conf" | head -n 1) (chosen before)"
+            continue
+        fi
+        _best=$(best_mode "$_n $_v $_modes")
+        if [ -n "$_best" ]; then
+            printf 'output %s mode %s\n' "$_n" "$_best" >> "$_conf"
+            say "$_n: $_best"
+        else
+            say "$_n: ${_modes%% *}, its own"
+        fi
+    done
+    if [ -n "${SWAYSOCK:-}" ] && have swaymsg; then swaymsg reload >/dev/null 2>&1 || true; fi
+}
+
 cmd_display() {
+    case ${1:-} in
+        # The best mode of each screen: auto for all of them, init for those
+        # without one chosen (what the installer runs).
+        auto) display_best --reset; return ;;
+        init) display_best; return ;;
+    esac
     have swaymsg && [ -n "${SWAYSOCK:-}" ] || die "run this inside the Risograph session"
     have jq || die "jq is not installed"
     _out=$(focused_output)
@@ -1098,13 +1207,6 @@ cmd_display() {
                 "\(.name)  \(.current_mode.width)x\(.current_mode.height)" +
                     (if .current_mode.refresh > 0 then "@\(.current_mode.refresh / 1000 | floor)Hz" else "" end),
                 (.modes | map("\(.width)x\(.height)") | unique | reverse | .[] | "  " + .)'
-            return ;;
-        auto)
-            if [ -f "$_conf" ]; then
-                grep -v "^output $_out " "$_conf" | write_atomic "$_conf"
-            fi
-            swaymsg reload >/dev/null
-            say "$_out: back to its preferred mode"
             return ;;
     esac
     case $1 in
@@ -1122,7 +1224,7 @@ cmd_display() {
         [ -f "$_conf" ] && grep -v "^output $_out " "$_conf"
         printf 'output %s mode %s %s\n' "$_out" "$_flag" "$_mode"
     } | sed 's/  */ /g' | write_atomic "$_conf"
-    say "$_out: $_mode (kept for the next login; riso display auto undoes it)"
+    say "$_out: $_mode (kept for the next login; riso display auto picks the best again)"
 }
 
 # ----------------------------------------------------------------- session
@@ -1393,7 +1495,7 @@ session_fallback() { # message [details]
         { T_BG=#191714; T_CARD=#24211E; T_FG=#E8E3D8; T_RED=#F55E47; }
     # sway paints every background, a plain colour too, through swaybg.
     if have swaybg; then
-        _fw=$(wallpaper_path "$(setting "WALLPAPER_$(upper "$(setting THEME)")")") || _fw=
+        _fw=$(wallpaper_path "$(shown_wallpaper "$(setting THEME)")") || _fw=
         case $_fw in *'"'*|*"'"*) _fw= ;; esac
         if [ -n "$_fw" ]; then swaymsg "output * bg \"$_fw\" fill" >/dev/null 2>&1 || true
         else swaymsg "output * bg $T_BG solid_color" >/dev/null 2>&1 || true; fi
@@ -1495,7 +1597,11 @@ cmd_doctor() {
         done
     fi
     for _t in dark light; do load_theme "$_t" 2>/dev/null && _ok theme "$_t" || _no theme "$_t is missing or broken"; done
-    _w=$(wallpaper_path "$(setting "WALLPAPER_$(upper "$(setting THEME)")")") && _ok wallpaper "$(tilde "$_w")" || _no wallpaper "not found (riso wall list)"
+    _wn=$(setting "WALLPAPER_$(upper "$(setting THEME)")")
+    if _w=$(wallpaper_path "$_wn"); then _ok wallpaper "$(tilde "$_w")"
+    elif _w=$(wallpaper_path "$(shown_wallpaper "$(setting THEME)")"); then
+        _meh wallpaper "$_wn is gone, so the theme's own shows: $(tilde "$_w")"
+    else _no wallpaper "$_wn not found (riso wall list)"; fi
     _up=0
     if [ -n "${SWAYSOCK:-}" ]; then
         if ipc ping; then _ok shell "running"; _up=1
@@ -1557,7 +1663,7 @@ ${c_b}look${c_x}
 
 ${c_b}session${c_x}
   riso term [--home] [-- CMD]     terminal in the box's folder
-  riso open browser|burp|files    riso copy [lhost|rhost]
+  riso open browser|burp|files    riso copy [lhost|rhost|LABEL VALUE]
   riso lock | riso dnd [on|off] | riso restart | riso doctor
   riso vol [up|down|mute|mic] | riso bright [up|down]
   riso display [list|auto|1920x1080]

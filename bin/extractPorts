@@ -1,0 +1,160 @@
+#!/bin/sh
+# extractPorts: the open ports of an nmap scan, listed and copied. After
+# S4vitar's extractPorts, in Risograph's dress.
+#
+#   nmap -p- --open -sS --min-rate 5000 -n -Pn -oG nmap/allPorts 10.10.11.42
+#   extractPorts nmap/allPorts
+#   nmap -sCV -p22,80 -oN nmap/targeted 10.10.11.42      (ports pasted)
+#
+# It reads nmap's grepable output (-oG) or its normal one (-oN), from a file
+# or from stdin (-). Without a file it looks for allPorts, then
+# nmap/allPorts, in the current folder. The ports (open, or open|filtered as
+# a UDP scan reports them) go to the clipboard as 22,80,443: through riso
+# when it is installed, so the screen says so, else through wl-copy, xclip
+# or xsel. POSIX sh and awk: dash and mawk run it.
+
+set -u
+
+if [ -t 1 ]; then
+    c_b=$(printf '\033[1m'); c_d=$(printf '\033[2m'); c_x=$(printf '\033[0m')
+    c_red=$(printf '\033[31m'); c_cyan=$(printf '\033[36m'); c_yel=$(printf '\033[33m')
+    c_stamp=$(printf '\033[1;30;43m')
+else
+    c_b=; c_d=; c_x=; c_red=; c_cyan=; c_yel=; c_stamp=
+fi
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) tick='✓' ;;
+    *) tick='+' ;;
+esac
+SCAN='nmap -p- --open -sS --min-rate 5000 -n -Pn -oG allPorts IP'
+
+die() { printf '%sextractPorts:%s %s\n' "$c_red" "$c_x" "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+case ${1:-} in
+    -h|--help)
+        cat <<EOF
+usage: extractPorts [FILE|-]
+
+The open ports of an nmap scan (-oG or -oN output), listed per host and
+copied to the clipboard as 22,80,443. FILE defaults to allPorts, then
+nmap/allPorts; - reads stdin.
+
+  $SCAN
+  extractPorts allPorts
+EOF
+        exit 0 ;;
+    -?*) die "unknown option: $1 (extractPorts --help)" ;;
+esac
+[ $# -le 1 ] || die "one scan at a time (extractPorts --help)"
+
+file=${1:-}
+if [ -z "$file" ]; then
+    for f in allPorts nmap/allPorts; do
+        [ -f "$f" ] && { file=$f; break; }
+    done
+    [ -n "$file" ] || die "no scan given, and no allPorts or nmap/allPorts here: $SCAN"
+fi
+if [ "$file" = - ]; then
+    src=stdin
+else
+    [ -f "$file" ] || die "no such file: $file"
+    [ -r "$file" ] || die "cannot read $file"
+    src=$file
+fi
+
+# One line per host: its address, then its ports in order, comma-separated.
+# A grepable line holds a host and all its ports; in normal output a "Nmap
+# scan report for" line opens each host and its port lines follow.
+hosts=$(cat -- "$file" | awk '
+    function add(host, port) {
+        if (host == "" || port !~ /^[0-9]+$/ || port + 0 > 65535) return
+        if (!(host in seen)) { seen[host] = 1; order[++n] = host }
+        if (!((host, port) in got)) { got[host, port] = 1; ports[host] = ports[host] " " port }
+    }
+    /^Host: / && /\tPorts: / {
+        rest = $0
+        sub(/^.*\tPorts: /, "", rest)
+        sub(/\t.*$/, "", rest)
+        k = split(rest, item, ", ")
+        for (i = 1; i <= k; i++) {
+            split(item[i], f, "/")
+            if (f[2] ~ /^open/) add($2, f[1])
+        }
+        next
+    }
+    /^Nmap scan report for / {
+        host = $NF
+        gsub(/[()]/, "", host)
+        next
+    }
+    $1 ~ /^[0-9]+\/(tcp|udp|sctp)$/ && $2 ~ /^open/ {
+        split($1, f, "/")
+        add(host, f[1])
+    }
+    END {
+        for (h = 1; h <= n; h++) {
+            k = split(ports[order[h]], p, " ")
+            for (i = 2; i <= k; i++) {          # numeric order; lists are short
+                v = p[i] + 0
+                for (j = i - 1; j >= 1 && p[j] + 0 > v; j--) p[j + 1] = p[j]
+                p[j + 1] = v
+            }
+            out = ""
+            for (i = 1; i <= k; i++) out = out (i > 1 ? "," : "") p[i]
+            print order[h], out
+        }
+    }')
+
+if [ -z "$hosts" ]; then
+    printf '%sextractPorts:%s no open ports in %s\n' "$c_red" "$c_x" "$src" >&2
+    printf '  %sit reads a scan like: %s%s\n' "$c_d" "$SCAN" "$c_x" >&2
+    exit 1
+fi
+
+# Every host's ports in one list: what nmap -p takes, for one host or more.
+all=$(printf '%s\n' "$hosts" | awk '
+    {
+        k = split($2, p, ",")
+        for (i = 1; i <= k; i++) if (!(p[i] in seen)) { seen[p[i]] = 1; list[++n] = p[i] + 0 }
+    }
+    END {
+        for (i = 2; i <= n; i++) {
+            v = list[i]
+            for (j = i - 1; j >= 1 && list[j] > v; j--) list[j + 1] = list[j]
+            list[j + 1] = v
+        }
+        for (i = 1; i <= n; i++) printf "%s%s", (i > 1 ? "," : ""), list[i]
+        print ""
+    }')
+nhosts=$(printf '%s\n' "$hosts" | awk 'END { print NR }')
+targets=$(printf '%s\n' "$hosts" | awk '{ printf "%s%s", (NR > 1 ? " " : ""), $1 }')
+
+copied=
+if have riso && riso copy PORTS "$all" >/dev/null 2>&1; then
+    copied=1
+elif [ -n "${WAYLAND_DISPLAY:-}" ] && have wl-copy && printf '%s' "$all" | wl-copy 2>/dev/null; then
+    copied=1
+elif [ -n "${DISPLAY:-}" ] && have xclip && printf '%s' "$all" | xclip -selection clipboard 2>/dev/null; then
+    copied=1
+elif [ -n "${DISPLAY:-}" ] && have xsel && printf '%s' "$all" | xsel --clipboard --input 2>/dev/null; then
+    copied=1
+fi
+
+printf '\n %s EXTRACT PORTS %s  %s%s%s\n\n' "$c_stamp" "$c_x" "$c_d" "$src" "$c_x"
+printf '%s\n' "$hosts" | while read -r ip ports; do
+    n=$(printf '%s' "$ports" | awk -F, '{ print NF }')
+    printf '   %sHOST%s    %s%s%s\n' "$c_d" "$c_x" "$c_cyan$c_b" "$ip" "$c_x"
+    printf '   %sPORTS%s   %s%s%s  %s%s open%s\n\n' "$c_d" "$c_x" "$c_yel$c_b" "$ports" "$c_x" "$c_d" "$n" "$c_x"
+done
+if [ "$nhosts" -gt 1 ]; then
+    n=$(printf '%s' "$all" | awk -F, '{ print NF }')
+    printf '   %sALL%s     %s%s%s  %s%s ports, %s hosts%s\n\n' "$c_d" "$c_x" "$c_yel$c_b" "$all" "$c_x" "$c_d" "$n" "$nhosts" "$c_x"
+fi
+if [ -n "$copied" ]; then
+    printf '   %s%s%s copied to the clipboard\n' "$c_cyan$c_b" "$tick" "$c_x"
+else
+    printf '   %s!%s no clipboard here (wl-copy, xclip or xsel): take them from above\n' "$c_yel$c_b" "$c_x"
+fi
+out=$( [ -d nmap ] && echo nmap/targeted || echo targeted )
+printf '   %snext%s    nmap -sCV -p%s -oN %s %s\n\n' "$c_d" "$c_x" "$all" "$out" "$targets"
