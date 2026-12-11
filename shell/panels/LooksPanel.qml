@@ -17,6 +17,7 @@ Sheet {
     Component.onCompleted: Walls.refresh()
 
     Keys.onPressed: event => {
+        if (event.key === Qt.Key_T) { Riso.run(["theme", "toggle"]); event.accepted = true; return; }
         const n = Walls.list.length;
         if (n === 0) return;
         let next = current;
@@ -25,7 +26,6 @@ Sheet {
         else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) next = Math.min(n - 1, current + 4);
         else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) next = Math.max(0, current - 4);
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { pick(current); event.accepted = true; return; }
-        else if (event.key === Qt.Key_T) { Riso.run(["theme", "toggle"]); event.accepted = true; return; }
         else return;
         current = next;
         grid.positionViewAtIndex(next, GridView.Contain);
