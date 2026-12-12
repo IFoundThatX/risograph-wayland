@@ -88,7 +88,7 @@ Raised {
             icon: "crown"
             size: 10.5
             fill: Theme.red
-            ink: Theme.onRed
+            ink: Theme.redInk
         }
     }
 

@@ -42,7 +42,7 @@ Raised {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             visible: text !== ""
-            color: root.variant === "default" ? Theme.onRed : Theme.fg
+            color: root.variant === "default" ? Theme.redInk : Theme.fg
             font.family: Theme.sans
             font.pixelSize: root.small ? 12 : 14
             font.weight: Font.Bold

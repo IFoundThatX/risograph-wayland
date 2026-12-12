@@ -45,7 +45,7 @@ Row {
                 id: label
                 anchors.centerIn: parent
                 text: tab.modelData.name
-                color: tab.urgent ? Theme.onRed : (tab.current ? Theme.fg : Theme.mutedFg)
+                color: tab.urgent ? Theme.redInk : (tab.current ? Theme.fg : Theme.mutedFg)
                 font.family: Theme.display
                 font.pixelSize: 15
                 font.weight: Font.Bold

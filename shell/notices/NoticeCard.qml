@@ -16,7 +16,7 @@ Raised {
     readonly property bool critical: n.urgency === NotificationUrgency.Critical
     readonly property bool low: n.urgency === NotificationUrgency.Low
     readonly property color strip: critical ? Theme.red : (low ? Theme.muted : Theme.cyan)
-    readonly property color stripInk: critical ? Theme.onRed : (low ? Theme.fg : Theme.stampInk)
+    readonly property color stripInk: critical ? Theme.redInk : (low ? Theme.fg : Theme.stampInk)
     readonly property string when: Qt.formatTime(new Date(), "HH:mm")
     readonly property string picture: {
         if (n.image) return n.image;

@@ -37,7 +37,9 @@ Singleton {
     readonly property color yellow: palette.YELLOW
     readonly property color violet: palette.VIOLET
     readonly property color green: palette.GREEN
-    readonly property color onRed: palette.ON_RED
+    // Not "onRed": QML reads a name like that as a signal handler, and the
+    // colour came out black.
+    readonly property color redInk: palette.ON_RED
     readonly property color term: palette.TERM
     readonly property color code: palette.CODE
 

@@ -205,7 +205,7 @@ WlSessionLockSurface {
                         text: root.lock.message + (root.lock.fails > 1 ? " ×" + root.lock.fails : "")
                         icon: "circle-alert"
                         fill: Theme.red
-                        ink: Theme.onRed
+                        ink: Theme.redInk
                         rotation: -Theme.tilt
                     }
                     Meta {

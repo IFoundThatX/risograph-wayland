@@ -36,7 +36,7 @@ Item {
             height: root.tileSize
             icon: "skull"
             fill: Theme.red
-            ink: Theme.onRed
+            ink: Theme.redInk
             tilt: root.tilt
             elev: root.plate ? Theme.elevMedium : Theme.elevSmall
         }
@@ -68,7 +68,7 @@ Item {
             glyph: "X"
             glyphSize: Math.round(root.size * (root.plate ? 1.0 : 1.15))
             fill: Theme.red
-            ink: Theme.onRed
+            ink: Theme.redInk
             tilt: root.tilt
             elev: root.plate ? Theme.elevMedium : Theme.elevSmall
         }

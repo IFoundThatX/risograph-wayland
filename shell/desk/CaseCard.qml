@@ -41,7 +41,7 @@ Item {
                 icon: "crown"
                 size: 15
                 fill: Theme.red
-                ink: Theme.onRed
+                ink: Theme.redInk
             }
         }
 

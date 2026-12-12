@@ -30,7 +30,7 @@ Row {
                 width: 8
                 height: 8
                 radius: 4
-                color: Theme.onRed
+                color: Theme.redInk
                 SequentialAnimation on opacity {
                     running: Rec.recording
                     loops: Animation.Infinite
@@ -43,7 +43,7 @@ Row {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "REC " + Rec.clock
-                color: Theme.onRed
+                color: Theme.redInk
                 font.family: Theme.mono
                 font.pixelSize: 12
                 font.weight: Font.Bold

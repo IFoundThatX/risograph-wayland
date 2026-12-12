@@ -67,12 +67,12 @@ Sheet {
                         anchors.horizontalCenter: parent.horizontalCenter
                         name: tile.modelData.icon
                         size: 34
-                        color: tile.selected && tile.modelData.danger ? Theme.onRed : Theme.fg
+                        color: tile.selected && tile.modelData.danger ? Theme.redInk : Theme.fg
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: tile.modelData.name
-                        color: tile.selected && tile.modelData.danger ? Theme.onRed : Theme.fg
+                        color: tile.selected && tile.modelData.danger ? Theme.redInk : Theme.fg
                         font.family: Theme.display
                         font.pixelSize: 16
                         font.weight: Font.Bold
