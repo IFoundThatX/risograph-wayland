@@ -16,6 +16,9 @@ PanelWindow {
     property bool shown: false
 
     readonly property bool meter: kind === "volume" || kind === "brightness"
+    // "QUIET ON", "TARGET CLEARED": what changed, then (the big line) how.
+    readonly property bool stated: (kind === "toggle" || kind === "target") && value === ""
+    readonly property int split: stated ? label.lastIndexOf(" ") : -1
     readonly property int level: Math.max(0, Math.min(100, parseInt(value) || 0))
     readonly property string icon: {
         switch (kind) {
@@ -35,7 +38,7 @@ PanelWindow {
         case "copied": return "copied · " + label;
         case "mic": return "microphone";
         }
-        return label;
+        return split > 0 ? label.slice(0, split) : label;
     }
     readonly property string big: {
         switch (kind) {
@@ -45,7 +48,7 @@ PanelWindow {
         case "mic": return value === "muted" ? "MUTED" : "LIVE";
         case "copied": return value;
         }
-        return value;
+        return split > 0 ? label.slice(split + 1) : value;
     }
 
     function show(k: string, l: string, v: string): void {
@@ -69,13 +72,19 @@ PanelWindow {
         onTriggered: root.shown = false
     }
 
+    // The face's distance from the bottom of the screen.
+    readonly property int lift: 80
+
     screen: Ui.focusedScreen
     visible: shown || card.opacity > 0
     anchors.bottom: true
-    margins.bottom: 72
+    // The shadow hangs below the face, inside the window.
+    margins.bottom: lift - Theme.elevMedium
     exclusionMode: ExclusionMode.Ignore
-    implicitWidth: card.width + Theme.elevMedium + 8
-    implicitHeight: card.height + Theme.elevMedium + 8
+    // The face padded by its shadow on both sides: the screen centres the
+    // window, and so the face, not the face and its shadow.
+    implicitWidth: card.width + 2 * Theme.elevMedium
+    implicitHeight: card.height + Theme.elevMedium
     color: "transparent"
     mask: Region {}
     WlrLayershell.namespace: "risograph-osd"
@@ -83,9 +92,9 @@ PanelWindow {
 
     Raised {
         id: card
-        x: 2
-        y: 2
-        width: Math.max(300, row.implicitWidth + 40)
+        x: Theme.elevMedium
+        // Even, so the face centres on the screen to the pixel.
+        width: 2 * Math.ceil(Math.max(300, row.implicitWidth + 2 * Theme.pad) / 2)
         height: 74
         fill: Theme.ink
         opacity: root.shown ? 1 : 0
@@ -94,7 +103,7 @@ PanelWindow {
         Row {
             id: row
             anchors.verticalCenter: parent.verticalCenter
-            x: 20
+            x: Math.round((parent.width - width) / 2)
             spacing: 16
 
             Icon {
@@ -108,15 +117,12 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 5
 
-                Text {
+                Meta {
                     text: root.title
                     color: Theme.paper
                     opacity: 0.8
-                    font.family: Theme.mono
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 11 * 0.1
+                    size: 11
+                    tracking: 0.1
                 }
                 Row {
                     spacing: 14

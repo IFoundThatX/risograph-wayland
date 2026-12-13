@@ -14,4 +14,7 @@ Text {
     font.capitalization: caps ? Font.AllUppercase : Font.MixedCase
     font.letterSpacing: size * tracking
     elide: Text.ElideRight
+    // Labels carry text from outside (app names, PAM, file names): shown as
+    // written, never read as markup that could load a picture.
+    textFormat: Text.PlainText
 }

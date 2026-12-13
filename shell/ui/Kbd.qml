@@ -1,28 +1,56 @@
 import QtQuick
 import qs.services
 
-// A keycap: mono, bold, in a small raised frame.
-Raised {
+// Keycaps: mono, bold, each in a small raised frame, a few px apart, the
+// same on every surface. `text` is one cap; `keys` a combination, a cap
+// per key, where "|" reads "or" between two of them and "…" is a faded cap
+// for a run (1 … 0). A `caption` after the caps says what they do.
+Row {
     id: root
 
     property string text: ""
-    property real size: 11
-    property bool quiet: false     // the search field's faded hint
+    property var keys: []
+    property real size: 10
+    property bool quiet: false     // a faded hint, as the search field's ESC
+    property string caption: ""
 
-    elev: quiet ? 0 : Theme.elevSmall
-    radius: Theme.radiusSmall
-    fill: quiet ? Theme.muted : Theme.card
-    edge: quiet ? Qt.rgba(Theme.line.r, Theme.line.g, Theme.line.b, 0.4) : Theme.line
-    implicitWidth: Math.max(implicitHeight, label.implicitWidth + 12)
-    implicitHeight: Math.round(size * 2)
+    spacing: Theme.elevSmall + 4
 
-    Text {
-        id: label
-        anchors.centerIn: parent
-        text: root.text
-        color: root.quiet ? Theme.mutedFg : Theme.fg
-        font.family: Theme.mono
-        font.pixelSize: Math.round(root.size)
-        font.weight: Font.Bold
+    Repeater {
+        model: root.keys.length > 0 ? root.keys : (root.text !== "" ? [root.text] : [])
+
+        Raised {
+            id: cap
+            required property string modelData
+            readonly property bool or: modelData === "|"
+            readonly property bool faded: root.quiet || modelData === "…"
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: or ? label.implicitWidth + 4 : Math.max(height, label.implicitWidth + 12)
+            height: Math.round(root.size * 2)
+            elev: or || faded ? 0 : Theme.elevSmall
+            border: or ? 0 : Theme.border
+            radius: Theme.radiusSmall
+            fill: or ? "transparent" : (faded ? Theme.muted : Theme.card)
+            edge: faded ? Theme.alpha(Theme.line, 0.4) : Theme.line
+
+            Text {
+                id: label
+                anchors.centerIn: parent
+                text: cap.or ? "or" : cap.modelData
+                color: cap.or || cap.faded ? Theme.mutedFg : Theme.fg
+                font.family: Theme.mono
+                font.pixelSize: Math.round(root.size)
+                font.weight: cap.or ? Font.Normal : Font.Bold
+            }
+        }
+    }
+
+    Meta {
+        visible: root.caption !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        leftPadding: 2
+        text: root.caption
+        size: root.size
     }
 }

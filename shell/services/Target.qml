@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 // The box being worked on: ~/.local/state/risograph/target, written by
 // `riso target` (the panel runs it too) and read live.
@@ -20,7 +19,9 @@ Singleton {
 
     readonly property bool active: ip !== ""
     readonly property string title: name || ip
-    readonly property string levelLabel: level.toUpperCase()
+    // Set by address, not by a name such as box.htb: /etc/hosts needs one,
+    // so `riso target hosts` refuses the rest.
+    readonly property bool numeric: ip.indexOf(":") >= 0 || /^[0-9.]+$/.test(ip)
     readonly property string platformName: Theme.platformName(platform)
 
     // Time on the box, to the minute (the bar and the desk card), and the
@@ -36,16 +37,11 @@ Singleton {
         return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
     }
     // The same for capitals (buttons, stamps): "11 MIN" cannot be read as
-    // eleven million the way "11M" can.
+    // eleven million the way "11M" can, and the first minute is "under a
+    // minute", never "0 min".
     function spoken(seconds: real): string {
-        const m = Math.floor(Math.max(0, seconds) / 60);
-        if (m < 60) return m + " min";
-        return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min";
-    }
-
-    // riso target … with the CLI's checks; errors come back to the caller.
-    function run(args: var): void {
-        Quickshell.execDetached([Paths.riso, "target"].concat(args));
+        if (seconds < 60) return "under a minute";
+        return duration(seconds).replace("h", " h").replace(/m$/, " min");
     }
 
     function parse(text: string): void {
@@ -64,16 +60,8 @@ Singleton {
         ownRoot = parseInt(v.OWN_ROOT) || 0;
     }
 
-    FileView {
-        id: file
+    StateFile {
         path: Paths.state + "/target"
-        watchChanges: true
-        printErrors: false
-        blockLoading: true
-        onFileChanged: reload()
-        onLoaded: root.parse(text())
-        onLoadFailed: root.parse("")
+        onRead: text => root.parse(text)
     }
-
-    Component.onCompleted: parse(file.text())
 }

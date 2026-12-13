@@ -16,10 +16,10 @@ Item {
     Column {
         id: box
         visible: Target.active
-        spacing: 20
+        spacing: Theme.gutter
 
         Row {
-            spacing: 12
+            spacing: Theme.gutter
             rotation: -Theme.tilt
             Stamp {
                 visible: Target.level !== ""
@@ -55,28 +55,20 @@ Item {
         }
 
         Row {
-            spacing: 2 * Theme.gutter
+            spacing: Theme.gutter
 
             // The case file: the site's tilted terminal panel.
-            Raised {
+            Sheet {
                 id: tty
                 width: 520
-                height: lines.y + lines.implicitHeight + Theme.pad + Theme.borderLarge
                 rotation: Theme.tilt
-                elev: Theme.elevLarge
-                border: Theme.borderLarge
                 fill: Theme.ink
-
-                TermBar {
-                    inset: Theme.borderLarge
-                    label: "case file · " + Target.title
-                }
+                label: "case file · " + Target.title
 
                 Column {
                     id: lines
-                    x: Theme.borderLarge + Theme.pad + 4
-                    // The mono line box carries air above the capitals.
-                    y: Theme.borderLarge + 34 + Theme.pad - 4
+                    readonly property int keyWidth: 92
+                    width: parent.width
                     spacing: 9
 
                     Text {
@@ -98,25 +90,26 @@ Item {
                         ]
                         Row {
                             required property var modelData
-                            spacing: 0
-                            Text {
-                                width: 92
+                            Meta {
+                                width: lines.keyWidth
                                 text: modelData[0]
                                 color: Theme.yellow
-                                font.family: Theme.mono
-                                font.pixelSize: 15
-                                font.weight: Font.Bold
-                                font.capitalization: Font.AllUppercase
-                                font.letterSpacing: 1.2
+                                size: 15
+                                tracking: 0.08
                             }
-                            Text {
+                            // A long case path gives up its middle and keeps
+                            // the ~ and the box's folder.
+                            Meta {
+                                width: Math.min(implicitWidth, lines.width - lines.keyWidth - (sub.visible ? sub.implicitWidth : 0))
                                 text: modelData[1]
                                 color: modelData[1].startsWith("owned") ? Theme.dotCyan : Theme.paper
-                                font.family: Theme.mono
-                                font.pixelSize: 15
-                                font.weight: Font.Bold
+                                caps: false
+                                size: 15
+                                tracking: 0
+                                elide: Text.ElideMiddle
                             }
                             Text {
+                                id: sub
                                 visible: modelData[2] !== ""
                                 leftPadding: 12
                                 text: modelData[2]
@@ -130,11 +123,13 @@ Item {
                 }
             }
 
-            // Time on the box: countdown cells, alternately tilted.
+            // Time on the box: countdown cells, alternately tilted, centred
+            // on the case file's face (the Sheet's height counts its shadow).
             Row {
                 anchors.verticalCenter: tty.verticalCenter
+                anchors.verticalCenterOffset: -Theme.elevLarge / 2
                 visible: Target.started > 0
-                spacing: 12
+                spacing: Theme.gutter
                 Repeater {
                     model: [
                         [String(Math.floor(Target.elapsed / 3600)).padStart(2, "0"), "hours"],
@@ -143,14 +138,28 @@ Item {
                     Raised {
                         required property var modelData
                         required property int index
-                        width: 104
+                        // As wide as its figures and a pad each side: from
+                        // 100 hours on, three figures.
+                        width: Math.ceil(digits.implicitWidth) + 2 * Theme.pad
                         height: 112
                         rotation: index % 2 ? Theme.tilt : -Theme.tilt
                         fill: Theme.ink
+
+                        // Centred by the ink, not the line boxes: the figures
+                        // have the font's air above them, the capitals under
+                        // them only the descent. Measured on a 0, so the
+                        // cell's contents keep still as the figures change.
+                        TextMetrics {
+                            id: figure
+                            text: "0"
+                            font: digits.font
+                        }
                         Column {
                             anchors.centerIn: parent
+                            anchors.verticalCenterOffset: -Math.round((digits.baselineOffset + figure.tightBoundingRect.y - (unit.height - unit.baselineOffset)) / 2)
                             spacing: 6
                             Text {
+                                id: digits
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData[0]
                                 color: Theme.dotYellow
@@ -159,15 +168,13 @@ Item {
                                 font.weight: Font.Bold
                                 font.features: { "tnum": 1 }
                             }
-                            Text {
+                            Meta {
+                                id: unit
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData[1]
                                 color: Theme.paper
-                                font.family: Theme.mono
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                font.capitalization: Font.AllUppercase
-                                font.letterSpacing: 10.5 * 0.1
+                                size: 11
+                                tracking: 0.1
                             }
                         }
                     }
@@ -180,7 +187,7 @@ Item {
     Column {
         id: intro
         visible: !Target.active
-        spacing: 28
+        spacing: Theme.gutter
 
         Brand {
             id: masthead
@@ -193,8 +200,10 @@ Item {
         Raised {
             id: start
             readonly property int rule: 6
-            width: Math.max(masthead.width, hints.implicitWidth + rule + 2 * Theme.pad)
-            height: hints.implicitHeight + 2 * Theme.pad
+            // The rule covers the left border; the other sides pad from the
+            // inside of theirs.
+            width: Math.max(masthead.width, rule + hints.implicitWidth + 2 * Theme.pad + Theme.border)
+            height: hints.implicitHeight + 2 * (Theme.pad + Theme.border)
 
             Rectangle {
                 width: start.rule
@@ -206,7 +215,7 @@ Item {
             Column {
                 id: hints
                 x: start.rule + Theme.pad
-                y: Theme.pad
+                y: Theme.border + Theme.pad
                 spacing: 12
                 // The keycaps line up in one column, as wide as the widest.
                 property real capsWidth: 0
@@ -221,22 +230,16 @@ Item {
                         [["SUPER", "T"], "set the box: address, name, difficulty"],
                         [["SUPER", "ENTER"], "a terminal in its folder"],
                         [["SUPER", "SPACE"], "launch anything"],
-                        [["SUPER", "F1"], "every key"]
+                        [["SUPER", "F1"], "the key sheet"]
                     ]
                     Row {
                         required property var modelData
                         spacing: 18
-                        Row {
+                        Kbd {
                             width: hints.capsWidth
-                            spacing: 6
+                            keys: modelData[0]
+                            size: 11
                             onImplicitWidthChanged: hints.capsWidth = Math.max(hints.capsWidth, implicitWidth)
-                            Repeater {
-                                model: modelData[0]
-                                Kbd {
-                                    required property string modelData
-                                    text: modelData
-                                }
-                            }
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter

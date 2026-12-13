@@ -53,7 +53,6 @@ Raised {
             visible: root.key !== ""
             anchors.verticalCenter: parent.verticalCenter
             text: root.key
-            size: 10
             quiet: true
         }
     }

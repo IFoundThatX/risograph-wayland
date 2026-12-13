@@ -35,7 +35,8 @@ PanelWindow {
         layout: root.layout
     }
 
-    // The card scales with the screen: drawn for 1600x900, readable at 720p.
+    // The card scales with the screen: drawn for 1600x900 (1:1 there, under
+    // the bar), readable at 720p.
     Item {
         id: stage
         x: 0
@@ -48,7 +49,7 @@ PanelWindow {
         CaseCard {
             id: card
             anchors.centerIn: parent
-            scale: Math.max(0.72, Math.min(1.4, Math.min(stage.width / 1600, stage.height / 860)))
+            scale: Math.max(0.72, Math.min(1.4, Math.min(stage.width / 1600, stage.height / (900 - root.barHeight))))
             visible: opacity > 0
             opacity: 0
 

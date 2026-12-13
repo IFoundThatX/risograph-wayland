@@ -13,7 +13,17 @@ Singleton {
     // error on screen as a notice too, so a button that cannot do its job
     // says why instead of seeming dead.
     function run(args: var): void {
-        Quickshell.execDetached(["env", "RISO_NOTIFY=1", Paths.riso].concat(args));
+        Quickshell.execDetached(command(args));
+    }
+    // The same command line, for a caller that runs it itself to know when
+    // it is done.
+    function command(args: var): var {
+        return ["env", "RISO_NOTIFY=1", Paths.riso].concat(args);
+    }
+    // A terminal that runs a command and waits for Enter, so its output
+    // can be read (sudo prompts, the doctor's report).
+    function runHeld(script: string): void {
+        run(["term", "--", "sh", "-c", script + "; printf '\\n\\033[2mEnter closes this window.\\033[0m '; read _"]);
     }
 
     // Run and hear back: done(ok, output). One at a time; a second call

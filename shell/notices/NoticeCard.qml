@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Services.Notifications
 import qs.services
 import qs.ui
@@ -17,19 +16,17 @@ Raised {
     readonly property bool low: n.urgency === NotificationUrgency.Low
     readonly property color strip: critical ? Theme.red : (low ? Theme.muted : Theme.cyan)
     readonly property color stripInk: critical ? Theme.redInk : (low ? Theme.fg : Theme.stampInk)
-    readonly property string when: Qt.formatTime(new Date(), "HH:mm")
-    readonly property string picture: {
-        if (n.image) return n.image;
-        const icon = n.appIcon || "";
-        if (icon.startsWith("/")) return "file://" + icon;
-        if (icon.startsWith("file://")) return icon;
-        return icon ? Quickshell.iconPath(icon, true) : "";
-    }
+    // When it came in: a card held back by Quiet shows up later.
+    readonly property string when: Qt.formatTime(Notifs.arrival(n), "HH:mm")
+    readonly property string picture: n.image || Paths.iconUrl(n.appIcon || "")
     readonly property var defaultAction: n.actions.find(a => a.identifier === "default") || null
     readonly property var buttons: n.actions.filter(a => a.identifier !== "default" && a.text)
 
-    width: 380
-    height: body.y + body.height + 16
+    // The panels' pad, from the inside of the border. Whole pixels tall, so
+    // the cards under it keep the gutter to the pixel.
+    readonly property int inset: Theme.border + Theme.pad
+
+    height: Math.ceil(body.y + body.height + inset)
     elev: Theme.elevMedium
 
     // Pop in: the site's pop-in keyframes.
@@ -66,34 +63,30 @@ Raised {
 
         Halftone {
             anchors.fill: parent
-            dot: Qt.rgba(Theme.line.r, Theme.line.g, Theme.line.b, 0.22)
+            dot: Theme.alpha(Theme.line, 0.22)
             spacing: 9
             dotRadius: 1.3
         }
         Icon {
             id: glyph
-            x: 12
+            x: Theme.pad
             anchors.verticalCenter: parent.verticalCenter
             name: root.critical ? "triangle-alert" : "bell"
             size: 15
             color: root.stripInk
         }
-        Text {
+        Meta {
             anchors.left: glyph.right
             anchors.leftMargin: 9
             anchors.right: time.left
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             text: root.n.appName || "Notice"
-            elide: Text.ElideRight
             color: root.stripInk
-            font.family: Theme.mono
-            font.pixelSize: 12
-            font.weight: Font.Bold
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: 12 * 0.1
+            size: 12
+            tracking: 0.1
         }
-        Text {
+        Meta {
             id: time
             anchors.right: close.left
             anchors.rightMargin: 8
@@ -101,14 +94,15 @@ Raised {
             text: root.when
             color: root.stripInk
             opacity: 0.75
-            font.family: Theme.mono
-            font.pixelSize: 11
-            font.weight: Font.Bold
+            caps: false
+            size: 11
+            tracking: 0
         }
         MouseArea {
             id: close
+            // The X's box ends where the message does.
             anchors.right: parent.right
-            anchors.rightMargin: 6
+            anchors.rightMargin: Theme.pad - (width - cross.width) / 2
             anchors.verticalCenter: parent.verticalCenter
             width: 24
             height: 24
@@ -116,6 +110,7 @@ Raised {
             cursorShape: Qt.PointingHandCursor
             onClicked: root.n.dismiss()
             Icon {
+                id: cross
                 anchors.centerIn: parent
                 name: "x"
                 size: 15
@@ -134,9 +129,9 @@ Raised {
     // ── The message ───────────────────────────────────────────────────────
     Item {
         id: body
-        x: 16
-        y: head.y + head.height + 14
-        width: parent.width - 32
+        x: root.inset
+        y: head.y + head.height + Theme.pad
+        width: parent.width - 2 * root.inset
         height: Math.max(words.height, pic.visible ? pic.height : 0) + (actions.visible ? actions.height + 12 : 0)
 
         Raised {
@@ -168,6 +163,7 @@ Raised {
             Text {
                 width: parent.width
                 text: root.n.summary
+                textFormat: Text.PlainText    // as the body: shown as sent
                 color: Theme.fg
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -179,8 +175,10 @@ Raised {
             Text {
                 width: parent.width
                 visible: text !== ""
-                // Plain text: markup in a body is shown, never run.
-                text: root.n.body.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+                // Plain text, as the server tells apps it takes: shown as
+                // sent, tags and all (a payload in a body is not cut), never
+                // run.
+                text: root.n.body
                 textFormat: Text.PlainText
                 color: Theme.mutedFg
                 wrapMode: Text.Wrap

@@ -4,7 +4,8 @@ import qs.services
 // The site's terminal title bar (code blocks, the case file): the three
 // dots and a label in capitals, on the constant terminal colour, with a 2px
 // rule under it. Put it at the top of a Raised; it rounds its top corners
-// to sit inside the frame.
+// to sit inside the frame. Children go at its right end (the key sheet's
+// path, which keeps its case).
 Rectangle {
     id: root
 
@@ -28,7 +29,7 @@ Rectangle {
         anchors.verticalCenterOffset: -1
     }
 
-    Text {
+    Meta {
         anchors.left: dots.right
         anchors.leftMargin: 14
         anchors.right: trail.left
@@ -36,18 +37,15 @@ Rectangle {
         anchors.verticalCenter: dots.verticalCenter
         text: root.label
         color: Theme.termText
-        elide: Text.ElideRight
-        font.family: Theme.mono
-        font.pixelSize: 11
-        font.weight: Font.Bold
-        font.capitalization: Font.AllUppercase
-        font.letterSpacing: 11 * 0.08
+        size: 11
+        tracking: 0.08
     }
 
+    // As far in from the right as the dots are from the left.
     Row {
         id: trail
         anchors.right: parent.right
-        anchors.rightMargin: 10
+        anchors.rightMargin: dots.x
         anchors.verticalCenter: dots.verticalCenter
         spacing: 6
     }
@@ -55,7 +53,7 @@ Rectangle {
     Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
-        height: 2
+        height: Theme.border
         color: Theme.line
     }
 }

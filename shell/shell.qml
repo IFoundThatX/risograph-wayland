@@ -59,10 +59,6 @@ ShellRoot {
         function open(panel: string): void {
             Ui.toggle(panel);
         }
-        function launch(text: string): void {
-            Ui.launcherSeed = text;
-            Ui.open("launcher");
-        }
         function close(): void {
             Ui.close();
         }

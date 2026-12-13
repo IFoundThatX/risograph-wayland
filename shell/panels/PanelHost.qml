@@ -38,7 +38,7 @@ PanelWindow {
     Rectangle {
         id: scrim
         anchors.fill: parent
-        color: Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, Theme.dark ? 0.55 : 0.35)
+        color: Theme.alpha(Theme.ink, Theme.dark ? 0.55 : 0.35)
         opacity: root.open ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
@@ -57,11 +57,11 @@ PanelWindow {
         // Under the bar, a seventh of the way down when there is room; a panel
         // taller or wider than the screen (the key sheet at 720p) is scaled
         // down to fit rather than cut.
-        readonly property int topEdge: Theme.barHeight + 12
+        readonly property int topEdge: Theme.barHeight + Theme.edge
         readonly property real fit: loader.height > 0 && loader.width > 0
-            ? Math.min(1, (height - topEdge - 16) / loader.height, (width - 32) / loader.width) : 1
+            ? Math.min(1, (height - topEdge - Theme.edge) / loader.height, (width - 2 * Theme.edge) / loader.width) : 1
         readonly property int restY: Math.round(Math.max(topEdge,
-            Math.min(height * 0.14, height - 16 - loader.height * fit)))
+            Math.min(height * 0.14, height - Theme.edge - loader.height * fit)))
 
         Loader {
             id: loader

@@ -129,10 +129,12 @@ Singleton {
     // Sway says nothing when the mouse resizes tiled windows, or when a
     // script runs a layout command. While a screen shows two or more
     // windows, a slow look catches those; nothing redraws unless it moved.
+    // Not under a fullscreen window, which hides the shadows: leaving
+    // fullscreen is an event.
     readonly property bool watching: {
         if (!Settings.shadows || Session.locked) return false;
         for (const name in outputs)
-            if (outputs[name].windows.length > 1) return true;
+            if (outputs[name].windows.length > 1 && !outputs[name].fullscreen) return true;
         return false;
     }
     Timer {
@@ -171,38 +173,57 @@ Singleton {
             const entry = { workspace: out.current_workspace, windows: [], empty: true, fullscreen: false };
             const ws = (out.nodes || []).find(w => w.type === "workspace" && w.name === out.current_workspace);
             if (ws) {
-                const add = (n, withDeco) => {
-                    const deco = withDeco ? n.deco_rect.height : 0;
+                const tiled = ws.nodes || [];
+                const floating = ws.floating_nodes || [];
+                // n stands for the windows under it; rect is what it covers.
+                const add = (n, rect) => {
                     entry.windows.push({
-                        x: n.rect.x - ox,
-                        y: n.rect.y - oy - deco,
-                        width: n.rect.width,
-                        height: n.rect.height + deco,
-                        focused: !!n.focused || hasFocus(n),
+                        x: rect.x - ox,
+                        y: rect.y - oy,
+                        width: rect.width,
+                        height: rect.height,
+                        focused: hasFocus(n),
                         ids: leafIds(n)
                     });
                 };
+                // sway gives a container's rect without its title bar, and
+                // deco_rect is that one title bar.
+                const withTitle = n => ({
+                    x: n.rect.x,
+                    y: n.rect.y - n.deco_rect.height,
+                    width: n.rect.width,
+                    height: n.rect.height + n.deco_rect.height
+                });
                 const walk = n => {
-                    if (n.fullscreen_mode === 1) entry.fullscreen = true;
                     const kids = n.nodes || [];
                     if (kids.length === 0) {
-                        if (n.type === "con" && n.visible !== false) add(n, true);
+                        if (n.type === "con" && n.visible !== false) add(n, withTitle(n));
                         return;
                     }
                     // Tabs and stacks: one panel for the whole container.
                     if (n.layout === "tabbed" || n.layout === "stacked") {
-                        add(n, n.type === "con");
+                        add(n, withTitle(n));
                         return;
                     }
                     kids.forEach(walk);
                 };
-                (ws.nodes || []).forEach(walk);
+                // A workspace in tabs or a stack (`layout stacking` on an
+                // empty one) holds the windows itself: one panel, the
+                // workspace's rect (inside the gaps), as a tabbed container
+                // gets. Walked, a stack's window would come out short at the
+                // top (sway moves its rect down past every title in the
+                // stack, not one), and a tab bar over a split would go
+                // without its shadow.
+                if (tiled.length > 0 && (ws.layout === "tabbed" || ws.layout === "stacked"))
+                    add({ nodes: tiled }, ws.rect);
+                else
+                    tiled.forEach(walk);
                 // Floating windows cast no shadow: the desk is under the tiled
                 // ones too, so theirs would show as strays in the gaps (and
                 // sway does not say when the mouse drags them).
-                for (const f of ws.floating_nodes || [])
-                    if (f.fullscreen_mode === 1) entry.fullscreen = true;
-                entry.empty = (ws.nodes || []).length === 0 && (ws.floating_nodes || []).length === 0;
+                const full = n => n.fullscreen_mode === 1 || (n.nodes || []).some(full);
+                entry.fullscreen = tiled.some(full) || floating.some(full);
+                entry.empty = tiled.length === 0 && floating.length === 0;
             }
             result[out.name] = entry;
         }

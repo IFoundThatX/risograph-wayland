@@ -10,7 +10,13 @@ Sheet {
     id: root
 
     label: "looks · " + Settings.theme + " · " + Walls.name
-    width: 4 * 168 + 3 * 14 + 2 * inset
+    width: columns * tileWidth + (columns - 1) * Theme.gutter + 2 * inset
+
+    // The wallpapers four across, a gutter apart both ways, face to face;
+    // a theme swatch is as wide as a tile.
+    readonly property int columns: 4
+    readonly property int tileWidth: 168
+    readonly property int tileHeight: 95
 
     property int current: Math.max(0, Walls.list.findIndex(w => w.name === Walls.name))
 
@@ -21,10 +27,13 @@ Sheet {
         const n = Walls.list.length;
         if (n === 0) return;
         let next = current;
+        // Up and down only ever move a row: on the first or last row they
+        // stay put, and down into a shorter last row lands on its end.
+        const row = Math.floor(current / columns), rows = Math.ceil(n / columns);
         if (event.key === Qt.Key_Right || event.key === Qt.Key_L) next = (current + 1) % n;
         else if (event.key === Qt.Key_Left || event.key === Qt.Key_H) next = (current + n - 1) % n;
-        else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) next = Math.min(n - 1, current + 4);
-        else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) next = Math.max(0, current - 4);
+        else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) next = row < rows - 1 ? Math.min(n - 1, current + columns) : current;
+        else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) next = row > 0 ? current - columns : current;
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { pick(current); event.accepted = true; return; }
         else return;
         current = next;
@@ -43,50 +52,67 @@ Sheet {
 
         // ── Theme ─────────────────────────────────────────────────────────
         Row {
-            spacing: 14
+            spacing: Theme.gutter
             Repeater {
-                model: [["dark", "#191714", "#24211E", "#696259", "#E8E3D8"], ["light", "#F7F4ED", "#FCFBF8", "#241E19", "#221C16"]]
+                // Each theme in its own colours, read from its file as the
+                // shell reads the live one: yours in ~/.config/risograph/themes
+                // first, then the installed one. The colours here, by the
+                // same keys, are for when neither can be read.
+                model: [
+                    { name: "dark", BG: "#191714", CARD: "#24211E", LINE: "#696259", FG: "#E8E3D8", RED: "#F55E47", CODE: "#09090B" },
+                    { name: "light", BG: "#F7F4ED", CARD: "#FCFBF8", LINE: "#241E19", FG: "#221C16", RED: "#D12F1A", CODE: "#09090B" }
+                ]
                 Raised {
                     id: swatch
                     required property var modelData
-                    readonly property bool chosen: Settings.theme === modelData[0]
-                    width: 168
+                    readonly property bool chosen: Settings.theme === modelData.name
+                    property string userText: ""
+                    property string dataText: ""
+                    readonly property var pal: Theme.paletteOf(userText) || Theme.paletteOf(dataText) || modelData
+                    width: root.tileWidth
                     height: 92
                     interactive: true
                     focusRing: chosen
-                    fill: modelData[1]
-                    edge: chosen ? Theme.cyan : modelData[3]
-                    shadow: chosen ? Theme.cyan : modelData[3]
-                    onClicked: Riso.run(["theme", modelData[0]])
+                    fill: pal.BG
+                    edge: chosen ? Theme.cyan : pal.LINE
+                    shadow: chosen ? Theme.cyan : pal.LINE
+                    onClicked: Riso.run(["theme", modelData.name])
+
+                    StateFile {
+                        path: Paths.config + "/themes/" + swatch.modelData.name + ".theme"
+                        onRead: text => swatch.userText = text
+                    }
+                    StateFile {
+                        path: Paths.data + "/themes/" + swatch.modelData.name + ".theme"
+                        onRead: text => swatch.dataText = text
+                    }
 
                     // A tiny desktop: the bar, the red tile, a window.
                     Rectangle {
                         x: 2; y: 2
                         width: parent.width - 4
                         height: 18
-                        color: swatch.modelData[2]
+                        color: swatch.pal.CARD
                         topLeftRadius: Theme.radius - 2
                         topRightRadius: Theme.radius - 2
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: swatch.modelData[3] }
-                        Rectangle { x: 7; y: 4; width: 9; height: 9; radius: 2; color: "#F55E47"; rotation: -3 }
-                        Rectangle { x: 21; y: 6; width: 34; height: 5; radius: 2; color: swatch.modelData[4] }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: swatch.pal.LINE }
+                        Rectangle { x: 7; y: 4; width: 9; height: 9; radius: 2; color: swatch.pal.RED; rotation: -3 }
+                        Rectangle { x: 21; y: 6; width: 34; height: 5; radius: 2; color: swatch.pal.FG }
                     }
                     Rectangle {
                         x: 18; y: 33
                         width: 72; height: 40
-                        color: "#09090B"
+                        color: swatch.pal.CODE
                         border.width: 2
-                        border.color: swatch.modelData[3]
-                        Rectangle { x: 5; y: 5; width: 4; height: 4; radius: 2; color: "#F55E47" }
-                        Rectangle { x: 11; y: 5; width: 4; height: 4; radius: 2; color: "#F3C63F" }
-                        Rectangle { x: 17; y: 5; width: 4; height: 4; radius: 2; color: "#39BCD0" }
+                        border.color: swatch.pal.LINE
+                        Dots { x: 5; y: 5; size: 4; spacing: 2 }
                     }
                     Text {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.margins: 10
-                        text: swatch.modelData[0]
-                        color: swatch.modelData[4]
+                        text: swatch.modelData.name
+                        color: swatch.pal.FG
                         font.family: Theme.display
                         font.pixelSize: 17
                         font.weight: Font.Bold
@@ -100,35 +126,33 @@ Sheet {
                 leftPadding: 8
                 spacing: 8
                 Meta { text: "theme" }
-                Row {
-                    spacing: 6
-                    Kbd { text: "T"; size: 10 }
-                    Meta { anchors.verticalCenter: parent.verticalCenter; text: "toggles"; size: 10 }
-                }
-                Row {
-                    spacing: 6
-                    Kbd { text: "SUPER SHIFT T"; size: 10 }
-                    Meta { anchors.verticalCenter: parent.verticalCenter; text: "anywhere"; size: 10 }
-                }
+                Kbd { text: "T"; caption: "toggles" }
+                Kbd { keys: ["SUPER", "SHIFT", "T"]; caption: "anywhere" }
             }
         }
 
         // ── Wallpapers ────────────────────────────────────────────────────
         Column {
             width: parent.width
-            spacing: 9
             Meta { text: "wallpaper for the " + Settings.theme + " theme" }
 
+            // A cell is a tile and a gutter, the tile `margin` in from its
+            // top left: room for a lifted face before it and for the shadow
+            // after it, inside the clip. The grid starts `margin` early, so
+            // the faces line up with the pad, a gutter apart; the same room
+            // spaces the tiles from the captions above and below.
             GridView {
                 id: grid
-                width: parent.width + 8
+                readonly property int margin: (Theme.gutter - Theme.elevSmall) / 2
+                x: -margin
+                width: root.columns * cellWidth
                 // Four across (the arrow keys count on it), three rows shown;
                 // more of your own scroll.
-                height: Math.min(3, Math.ceil(count / 4)) * cellHeight
-                cellWidth: Math.floor(width / 4)
-                cellHeight: 112
+                height: Math.min(3, Math.ceil(count / root.columns)) * cellHeight
+                cellWidth: root.tileWidth + Theme.gutter
+                cellHeight: root.tileHeight + Theme.gutter
                 clip: true
-                interactive: count > 12
+                interactive: count > 3 * root.columns
                 boundsBehavior: Flickable.StopAtBounds
                 model: Walls.list
 
@@ -142,10 +166,11 @@ Sheet {
                     height: grid.cellHeight
 
                     Raised {
-                        x: 2
-                        y: 4
-                        width: 168
-                        height: 95
+                        id: tile
+                        x: grid.margin
+                        y: grid.margin
+                        width: root.tileWidth
+                        height: root.tileHeight
                         interactive: true
                         elev: cell.chosen ? Theme.elevMedium : Theme.elevSmall
                         focusRing: cell.chosen || cell.selected
@@ -167,7 +192,7 @@ Sheet {
                             asynchronous: true
                         }
                         Rectangle {
-                            visible: cell.chosen || parent.hovered || cell.selected
+                            visible: cell.chosen || tile.hovered || cell.selected
                             anchors.left: parent.left
                             anchors.bottom: parent.bottom
                             anchors.margins: 6
@@ -175,22 +200,23 @@ Sheet {
                             height: 20
                             radius: Theme.radiusSmall
                             color: Theme.ink
-                            Text {
+                            Meta {
                                 id: tag
                                 anchors.centerIn: parent
                                 text: cell.modelData.name
                                 color: Theme.paper
-                                font.family: Theme.mono
-                                font.pixelSize: 10
-                                font.weight: Font.Bold
-                                font.capitalization: Font.AllUppercase
+                                size: 10
+                                tracking: 0
                             }
                         }
                     }
                 }
             }
+            // In capitals but for the path, which would name a folder that
+            // does not exist.
             Meta {
-                text: "your own: ~/.config/risograph/wallpapers  ·  arrows and enter pick"
+                text: "YOUR OWN: " + Paths.tilde(Paths.config + "/wallpapers") + "  ·  ARROWS AND ENTER PICK"
+                caps: false
                 size: 10
             }
         }
@@ -218,8 +244,10 @@ Sheet {
                 }
             }
             Choice {
-                // Short enough for the six to share one row.
-                text: "Terminal: " + (Settings.termTheme === "match" ? "themed" : "dark")
+                // On: terminals follow the theme; off: they stay dark, like
+                // the site's code panels. A label that does not change, so
+                // the six share one row either way.
+                text: "Terminal theme"
                 icon: "terminal"
                 chosen: Settings.termTheme === "match"
                 chosenFill: Theme.cyan

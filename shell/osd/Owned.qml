@@ -11,15 +11,8 @@ PanelWindow {
     id: root
 
     property string what: ""       // USER or ROOT
-    property string took: ""
+    property string took: ""       // seconds on the box, as riso hands them
     property bool shown: false
-
-    // riso hands the time as the clock writes it ("11m", "1h 05m"); in
-    // capitals "11M" could read as eleven million, so it is spelled out.
-    function spoken(t: string): string {
-        if (t === "0m") return "under a minute";
-        return t.replace(/(\d+)h/, "$1 h").replace(/(\d+)m/, "$1 min");
-    }
 
     function show(w: string, t: string): void {
         what = w;
@@ -64,12 +57,13 @@ PanelWindow {
         opacity: root.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.motion ? 260 : 0 } }
 
-        // The burst: red halftone behind the stamp.
+        // The burst: red halftone behind the stamp, past it on every side
+        // however long the name on it.
         Halftone {
             anchors.centerIn: parent
-            width: 600
-            height: 300
-            dot: Qt.rgba(Theme.red.r, Theme.red.g, Theme.red.b, 0.8)
+            width: plate.width + 120
+            height: plate.height + 140
+            dot: Theme.alpha(Theme.red, 0.8)
             spacing: 12
             dotRadius: 2.2
             rotation: -8
@@ -117,14 +111,14 @@ PanelWindow {
                             font.letterSpacing: -1
                         }
                     }
-                    Text {
+                    // Spelled out: in capitals "11M" could read as eleven
+                    // million.
+                    Meta {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: ((Target.name || Target.ip) + (root.took ? " · in " + root.spoken(root.took) : "")).toUpperCase()
+                        text: Target.title + (root.took !== "" && !isNaN(root.took) ? " · in " + Target.spoken(Number(root.took)) : "")
                         color: Theme.stampInk
-                        font.family: Theme.mono
-                        font.pixelSize: 20
-                        font.weight: Font.Bold
-                        font.letterSpacing: 2
+                        size: 20
+                        tracking: 0.1
                     }
                 }
             }

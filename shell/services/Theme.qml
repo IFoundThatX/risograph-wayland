@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 // The design system of the writeups site (writeups-jekyll), for the shell.
 // Colours come from themes/<name>.theme, the same files bin/riso renders sway
@@ -15,13 +14,16 @@ Singleton {
     readonly property bool dark: Settings.theme !== "light"
 
     // ── Palette (dark values until the file loads: no flash at start) ─────
-    property var palette: ({
+    // Every key bin/riso's THEME_KEYS names, used here or not: a file must
+    // have them all, as riso asks.
+    readonly property var defaults: ({
         BG: "#191714", CARD: "#24211E", MUTED: "#2F2B28", ACCENT: "#34302D",
         FG: "#E8E3D8", MUTED_FG: "#AEA798", LINE: "#696259", INK: "#1E1915",
         PAPER: "#F2EEE3", RED: "#F55E47", CYAN: "#39BCD0", YELLOW: "#F3C63F",
         VIOLET: "#8D52E0", GREEN: "#2EB860", ON_RED: "#191714",
         TERM: "#101014", CODE: "#09090B"
     })
+    property var palette: defaults
 
     readonly property color bg: palette.BG
     readonly property color card: palette.CARD
@@ -35,23 +37,24 @@ Singleton {
     readonly property color red: palette.RED
     readonly property color cyan: palette.CYAN
     readonly property color yellow: palette.YELLOW
-    readonly property color violet: palette.VIOLET
-    readonly property color green: palette.GREEN
     // Not "onRed": QML reads a name like that as a signal handler, and the
     // colour came out black.
     readonly property color redInk: palette.ON_RED
     readonly property color term: palette.TERM
-    readonly property color code: palette.CODE
 
     // Constant across themes, as on the site: terminal bars and their text,
     // the difficulty stamps (_data/difficulty.yml), the platform dots.
     readonly property color termText: "#A1A1AA"
-    readonly property color termTitle: "#D4D4D8"
     readonly property color termDim: "#52525B"
     readonly property color dotRed: "#F55E47"
     readonly property color dotYellow: "#F3C63F"
     readonly property color dotCyan: "#39BCD0"
     readonly property color stampInk: "#16130F"
+
+    // A colour at opacity a. Plain JS, so it does not wait on Qt.alpha().
+    function alpha(c: color, a: real): color {
+        return Qt.rgba(c.r, c.g, c.b, a);
+    }
 
     function levelColor(level: string): color {
         switch (level) {
@@ -119,17 +122,29 @@ Singleton {
     readonly property var popCurve: [0.34, 1.56, 0.64, 1, 1, 1]
 
     // ── Loading ───────────────────────────────────────────────────────────
-    function parse(text: string): bool {
-        const p = Object.assign({}, palette);
-        let found = 0;
-        for (const raw of text.split("\n")) {
-            const line = raw.trim();
-            const m = line.match(/^([A-Z_]+)=(#[0-9A-Fa-f]{6})$/);
-            if (!m || !(m[1] in p)) continue;
-            p[m[1]] = m[2];
-            found++;
+    // A file is taken whole or not at all, by bin/riso's load_theme rules:
+    // a key it knows with anything but #RRGGBB, or one missing, and riso
+    // will not paint sway and foot with it, so the shell must not either.
+    // Comments, blank lines and other keys are skipped. The palette, or
+    // null for a file that is not taken; the looks panel reads its swatches
+    // with it too.
+    function paletteOf(text: string): var {
+        const p = {};
+        for (const line of text.split("\n")) {
+            const eq = line.indexOf("=");
+            const key = eq < 0 ? line : line.slice(0, eq);
+            if (!/^[A-Z_]+$/.test(key) || !(key in defaults)) continue;
+            const value = eq < 0 ? "" : line.slice(eq + 1);
+            if (!/^#[0-9A-Fa-f]{6}$/.test(value)) return null;
+            p[key] = value;
         }
-        if (found < 10) return false;
+        for (const key in defaults)
+            if (!(key in p)) return null;
+        return p;
+    }
+    function parse(text: string): bool {
+        const p = paletteOf(text);
+        if (!p) return false;
         palette = p;
         return true;
     }
@@ -139,26 +154,14 @@ Singleton {
         if (!parse(userFile.text())) parse(dataFile.text());
     }
 
-    FileView {
+    StateFile {
         id: userFile
         path: Paths.config + "/themes/" + Settings.theme + ".theme"
-        printErrors: false
-        blockLoading: true
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: root.load()
-        onLoadFailed: root.load()
+        onRead: root.load()
     }
-    FileView {
+    StateFile {
         id: dataFile
         path: Paths.data + "/themes/" + Settings.theme + ".theme"
-        printErrors: false
-        blockLoading: true
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: root.load()
-        onLoadFailed: root.load()
+        onRead: root.load()
     }
-
-    Component.onCompleted: load()
 }

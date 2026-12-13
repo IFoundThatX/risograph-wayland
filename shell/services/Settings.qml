@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 // ~/.config/risograph/settings, read live. The shell never writes it: every
 // change goes through `riso set`, which checks the value and updates sway,
@@ -34,7 +33,6 @@ Singleton {
     readonly property string wallpaper: theme === "light" ? values.WALLPAPER_LIGHT : values.WALLPAPER_DARK
     readonly property string defaultWallpaper: theme === "light" ? defaults.WALLPAPER_LIGHT : defaults.WALLPAPER_DARK
     readonly property string masthead: values.MASTHEAD
-    readonly property bool titlebars: values.TITLEBARS !== "off"
     readonly property bool shadows: values.SHADOWS !== "off"
     readonly property bool motion: values.MOTION !== "off"
     readonly property bool deskCard: values.DESK_CARD !== "off"
@@ -45,11 +43,6 @@ Singleton {
 
     function get(key: string): string {
         return values[key] !== undefined ? values[key] : "";
-    }
-
-    // riso set KEY VALUE (or toggle); the file watcher brings the result back.
-    function set(key: string, value: string): void {
-        Quickshell.execDetached([Paths.riso, "set", key, value]);
     }
 
     function parse(text: string): void {
@@ -64,16 +57,8 @@ Singleton {
         values = v;
     }
 
-    FileView {
-        id: file
+    StateFile {
         path: Paths.config + "/settings"
-        watchChanges: true
-        printErrors: false
-        blockLoading: true
-        onFileChanged: reload()
-        onLoaded: root.parse(text())
-        onLoadFailed: root.parse("")
+        onRead: text => root.parse(text)
     }
-
-    Component.onCompleted: parse(file.text())
 }

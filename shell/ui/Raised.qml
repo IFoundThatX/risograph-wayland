@@ -22,7 +22,6 @@ Item {
     property bool interactive: false
     readonly property bool hovered: area.containsMouse
     default property alias content: face.data
-    readonly property alias face: face
 
     signal clicked()
 

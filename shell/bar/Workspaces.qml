@@ -22,7 +22,7 @@ Row {
     Repeater {
         model: root.spaces
 
-        Raised {
+        BarChip {
             id: tab
 
             required property var modelData
@@ -30,10 +30,7 @@ Row {
             readonly property bool urgent: modelData.urgent && !current
 
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(32, label.implicitWidth + 22)
-            height: 30
-            radius: Theme.radiusTile
-            interactive: true
+            padX: 11
             lifted: false
             pressed: false
             elev: current ? Theme.elevSmall : 0
@@ -42,8 +39,7 @@ Row {
             onClicked: modelData.activate()
 
             Text {
-                id: label
-                anchors.centerIn: parent
+                anchors.verticalCenter: parent.verticalCenter
                 text: tab.modelData.name
                 color: tab.urgent ? Theme.redInk : (tab.current ? Theme.fg : Theme.mutedFg)
                 font.family: Theme.display

@@ -9,8 +9,19 @@ import qs.ui
 Sheet {
     id: root
 
-    label: "keys · rebind in " + Paths.tilde(Paths.swayExtras)
-    width: 1180
+    label: "keys"
+    // Wide enough that the longest lines stay beside their keys, and the
+    // three columns come out in whole pixels.
+    width: 1206
+    // The path keeps its case: in the title's capitals it names a folder
+    // that does not exist.
+    barItems: Meta {
+        text: "rebind in " + Paths.tilde(Paths.swayExtras)
+        caps: false
+        size: 11
+        tracking: 0.08
+        color: Theme.termText
+    }
 
     property var groups: []
 
@@ -124,11 +135,12 @@ Sheet {
     Component.onCompleted: parse(file.text())
 
     // Three columns, filled in order; each group a small panel. The cards
-    // sit a gutter apart face to face: their shadow is inside the column.
+    // sit a gutter apart face to face; the last one's shadow runs into the
+    // sheet's pad, as the launcher's field does.
     Row {
         id: cols
-        spacing: Theme.gutter - Theme.elevMedium
-        readonly property real colWidth: (parent.width - 2 * spacing) / 3
+        spacing: Theme.gutter
+        readonly property real colWidth: Math.floor((parent.width - 2 * spacing) / 3)
 
         Repeater {
             model: 3
@@ -153,14 +165,14 @@ Sheet {
                     Raised {
                         id: group
                         required property var modelData
-                        width: col.width - Theme.elevMedium
-                        height: rows.implicitHeight + 2 * 16
+                        width: col.width
+                        height: rows.implicitHeight + 2 * rows.y
 
                         Column {
                             id: rows
-                            x: 18
-                            y: 16
-                            width: parent.width - 2 * 18
+                            x: Theme.border + Theme.pad
+                            y: x
+                            width: parent.width - 2 * x
                             spacing: 8
 
                             Meta {
@@ -200,37 +212,11 @@ Sheet {
                                         font.family: Theme.sans
                                         font.pixelSize: 13
                                     }
-                                    Row {
+                                    Kbd {
                                         id: caps
                                         anchors.right: parent.right
                                         y: line.stacked ? what.implicitHeight + 5 : Math.round((line.height - height) / 2)
-                                        spacing: 3
-                                        Repeater {
-                                            model: line.modelData.keys
-                                            Item {
-                                                id: cap
-                                                required property string modelData
-                                                readonly property bool or: modelData === "|"
-                                                width: or ? orText.implicitWidth + 8 : kbd.width
-                                                height: kbd.height
-                                                Kbd {
-                                                    id: kbd
-                                                    visible: !cap.or
-                                                    text: cap.or ? "" : cap.modelData
-                                                    size: 10
-                                                    quiet: cap.modelData === "…"
-                                                }
-                                                Text {
-                                                    id: orText
-                                                    visible: cap.or
-                                                    anchors.centerIn: parent
-                                                    text: "or"
-                                                    color: Theme.mutedFg
-                                                    font.family: Theme.mono
-                                                    font.pixelSize: 10
-                                                }
-                                            }
-                                        }
+                                        keys: line.modelData.keys
                                     }
                                 }
                             }

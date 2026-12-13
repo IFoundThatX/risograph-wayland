@@ -28,13 +28,16 @@ Item {
     Row {
         id: row
         spacing: root.gap
+        // One tile: the skull leads the name, a stamped X follows it.
+        layoutDirection: root.stamped ? Qt.RightToLeft : Qt.LeftToRight
 
         Tile {
             anchors.verticalCenter: parent.verticalCenter
-            visible: !root.stamped
             width: root.tileSize
             height: root.tileSize
             icon: "skull"
+            glyph: root.stamped ? "X" : ""
+            glyphSize: Math.round(root.size * (root.plate ? 1.0 : 1.15))
             fill: Theme.red
             ink: Theme.redInk
             tilt: root.tilt
@@ -58,19 +61,6 @@ Item {
             font.pixelSize: root.size
             font.weight: Font.Bold
             font.letterSpacing: -root.size * 0.02
-        }
-
-        Tile {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.stamped
-            width: root.tileSize
-            height: root.tileSize
-            glyph: "X"
-            glyphSize: Math.round(root.size * (root.plate ? 1.0 : 1.15))
-            fill: Theme.red
-            ink: Theme.redInk
-            tilt: root.tilt
-            elev: root.plate ? Theme.elevMedium : Theme.elevSmall
         }
     }
 }

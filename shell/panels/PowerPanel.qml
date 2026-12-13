@@ -10,8 +10,9 @@ Sheet {
     id: root
 
     label: "session · " + Settings.masthead
-    width: 4 * 132 + 3 * 14 + 2 * inset
+    width: items.length * tileSize + (items.length - 1) * Theme.gutter + 2 * inset
 
+    readonly property int tileSize: 132
     property int current: 0
 
     readonly property var items: [
@@ -28,7 +29,9 @@ Sheet {
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_H || event.key === Qt.Key_Backtab) {
+        // Arrows and Tab move; a letter picks its own tile, so no H and L
+        // to move as in the looks panel (L locks).
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab) {
             current = (current + items.length - 1) % items.length;
         } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Tab) {
             current = (current + 1) % items.length;
@@ -43,7 +46,7 @@ Sheet {
     }
 
     Row {
-        spacing: 14
+        spacing: Theme.gutter
         Repeater {
             model: root.items
             Raised {
@@ -52,10 +55,13 @@ Sheet {
                 required property int index
                 readonly property bool selected: root.current === index
 
-                width: 132
-                height: 132
+                width: root.tileSize
+                height: root.tileSize
                 interactive: true
-                lifted: selected || hovered
+                // The keyboard's pick has the fill and the cyan ring; only
+                // the pointer lifts a tile. Hover does not pick: the panel
+                // can open under a resting pointer, and Enter must still
+                // mean the tile the keys chose.
                 focusRing: selected
                 fill: selected && modelData.danger ? Theme.red : (selected ? Theme.accent : Theme.card)
                 onClicked: root.choose(index)
@@ -80,7 +86,6 @@ Sheet {
                     Kbd {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: tile.modelData.key
-                        size: 10
                     }
                 }
             }

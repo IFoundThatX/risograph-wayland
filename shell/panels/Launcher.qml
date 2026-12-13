@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.ui
@@ -22,11 +21,10 @@ Sheet {
     readonly property string runText: query.replace(/^\s+/, "").slice(1).trim()
 
     // ── Actions ───────────────────────────────────────────────────────────
-    function sh(script: string): var {
-        // A terminal that runs a riso command and waits, so its output can
-        // be read (sudo prompts, the doctor's report).
-        return ["term", "--", "sh", "-c", script + "; printf '\\n\\033[2mEnter closes this window.\\033[0m '; read _"];
-    }
+    // Where riso puts a screenshot: the box's shots/ when there is a box
+    // with a folder, else the SHOTS setting.
+    readonly property string shotsTo: Target.caseDir ? "Into the box's shots/, and copied"
+        : "Into " + Paths.tilde(Settings.get("SHOTS")) + ", and copied"
     readonly property var actions: [
         { id: "a:target", name: "Set the target", sub: "Address, name, platform, difficulty", icon: "crosshair", keys: "box rhost ip machine", run: () => Ui.open("target") },
         { id: "a:user", name: "User owned", sub: "Mark the user flag on " + (Target.title || "the box"), icon: "flag", keys: "flag pwn", when: () => Target.active, run: () => Riso.run(["target", "own", "user"]) },
@@ -36,18 +34,18 @@ Sheet {
         { id: "a:htb", name: "Hack The Box", sub: "Machines: start them, submit flags", icon: "box", keys: "htb machines spawn flag lab", run: () => Riso.run(["htb", "--window"]) },
         { id: "a:notes", name: "Case notes", sub: "notes.md, a writeup skeleton", icon: "notebook-pen", keys: "writeup markdown", when: () => Target.name !== "", run: () => Riso.run(["notes"]) },
         { id: "a:folder", name: "Case folder", sub: Target.caseDir ? Paths.tilde(Target.caseDir) : "", icon: "folder-open", keys: "files content nmap exploits scripts", when: () => Target.name !== "", run: () => Riso.run(["open", "files"]) },
-        { id: "a:hosts", name: "Add the box to /etc/hosts", sub: "Asks for sudo in a terminal", icon: "server", keys: "dns vhost hosts", when: () => Target.name !== "", run: () => Riso.run(sh("riso target hosts")) },
-        { id: "a:shot", name: "Screenshot a region", sub: "Into the box's shots/, and copied", icon: "camera", keys: "capture print", run: () => Riso.run(["shot", "region"]) },
-        { id: "a:shotw", name: "Screenshot a window", sub: "Into the box's shots/, and copied", icon: "app-window", keys: "capture print", run: () => Riso.run(["shot", "window"]) },
-        { id: "a:shots", name: "Screenshot the screen", sub: "Into the box's shots/, and copied", icon: "monitor", keys: "capture print", run: () => Riso.run(["shot", "screen"]) },
-        { id: "a:rec", name: Rec.recording ? "Stop recording" : "Record the screen", sub: Rec.recording ? "Recording since " + Qt.formatTime(new Date(Rec.started * 1000), "HH:mm") : "wf-recorder, x264, into ~/Videos", icon: Rec.recording ? "circle-stop" : "circle-dot", keys: "video capture", run: () => Rec.toggle() },
+        { id: "a:hosts", name: "Add the box to /etc/hosts", sub: "Asks for sudo in a terminal", icon: "server", keys: "dns vhost hosts", when: () => Target.name !== "" && Target.numeric, run: () => Riso.runHeld("riso target hosts") },
+        { id: "a:shot", name: "Screenshot a region", sub: shotsTo, icon: "camera", keys: "capture print", run: () => Riso.run(["shot", "region"]) },
+        { id: "a:shotw", name: "Screenshot a window", sub: shotsTo, icon: "app-window", keys: "capture print", run: () => Riso.run(["shot", "window"]) },
+        { id: "a:shots", name: "Screenshot the screen", sub: shotsTo, icon: "monitor", keys: "capture print", run: () => Riso.run(["shot", "screen"]) },
+        { id: "a:rec", name: Rec.recording ? "Stop recording" : "Record the screen", sub: Rec.recording ? "Recording since " + Qt.formatTime(new Date(Rec.started * 1000), "HH:mm") : "wf-recorder, x264, into " + Paths.tilde(Settings.get("VIDEOS")), icon: Rec.recording ? "circle-stop" : "circle-dot", keys: "video capture", run: () => Rec.toggle() },
         { id: "a:theme", name: Theme.dark ? "Light theme" : "Dark theme", sub: "The shell, sway, GTK and terminals", icon: Theme.dark ? "sun" : "moon", keys: "theme mode colour color", run: () => Riso.run(["theme", "toggle"]) },
         { id: "a:looks", name: "Looks", sub: "Wallpaper, title bars, shadows, motion", icon: "palette", keys: "wallpaper background", run: () => Ui.open("looks") },
         { id: "a:dnd", name: Settings.dnd ? "Quiet off" : "Quiet on", sub: "Hold notifications while recording", icon: Settings.dnd ? "bell" : "bell-off", keys: "dnd notifications", run: () => Riso.run(["dnd", "toggle"]) },
-        { id: "a:keys", name: "Keys", sub: "Every key binding", icon: "keyboard", keys: "help shortcuts bindings", run: () => Ui.open("keys") },
+        { id: "a:keys", name: "Keys", sub: "The key sheet", icon: "keyboard", keys: "help shortcuts bindings", run: () => Ui.open("keys") },
         { id: "a:power", name: "Lock, log out, restart, shut down", sub: "The session panel", icon: "power", keys: "reboot shutdown poweroff logout exit lock", run: () => Ui.open("power") },
         { id: "a:restart", name: "Restart the shell", sub: "The bar, the desk and the panels", icon: "refresh-cw", keys: "reload quickshell", run: () => Riso.run(["restart"]) },
-        { id: "a:doctor", name: "Check the desktop", sub: "riso doctor: tools, fonts, theme", icon: "scan", keys: "doctor diagnose", run: () => Riso.run(sh("riso doctor")) }
+        { id: "a:doctor", name: "Check the desktop", sub: "riso doctor: tools, fonts, theme", icon: "scan", keys: "doctor diagnose", run: () => Riso.runHeld("riso doctor") }
     ]
 
     // ── Apps ──────────────────────────────────────────────────────────────
@@ -185,9 +183,11 @@ Sheet {
 
     onActiveFocusChanged: if (activeFocus) field.focusField()
 
+    // The rows' faces sit 4px inside them (the shadow takes 2 below), so
+    // the field, the rows and the keys are a gutter apart, face to face.
     Column {
         width: parent.width
-        spacing: 16
+        spacing: Theme.gutter - 4
 
         Field {
             id: field
@@ -196,14 +196,20 @@ Sheet {
             placeholder: "Search apps and actions, or > to run a command"
             hint: "ESC"
             input.focus: true
+            // The list's keys come first: the field reads Ctrl+K as delete
+            // to the end of the line.
+            input.Keys.forwardTo: [root]
             onTextChanged: root.query = text
             onAccepted: root.launch(root.results[root.current])
         }
 
+        // A row's shadow runs past the field's right edge: the list is
+        // wider by it, so the clip keeps it.
         ListView {
             id: list
-            width: parent.width
-            height: Math.min(8, Math.max(1, count)) * 54
+            visible: count > 0
+            width: parent.width + Theme.elevSmall
+            height: Math.min(8, count) * 54
             clip: true
             model: root.results
             currentIndex: root.current
@@ -217,20 +223,22 @@ Sheet {
                 required property int index
                 readonly property bool selected: index === root.current
 
-                width: list.width
+                width: list.width - Theme.elevSmall
                 height: 54
 
                 Raised {
                     anchors.fill: parent
-                    anchors.topMargin: 3
-                    anchors.bottomMargin: 5
-                    anchors.rightMargin: Theme.elevSmall
+                    anchors.topMargin: 4
+                    anchors.bottomMargin: 4
                     elev: row.selected ? Theme.elevSmall : 0
                     border: row.selected ? Theme.border : 0
                     radius: Theme.radiusTile
-                    fill: row.selected ? Theme.accent : (hover.hovered ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.6) : "transparent")
+                    fill: row.selected ? Theme.accent : (hover.hovered ? Theme.alpha(Theme.accent, 0.6) : "transparent")
 
-                    HoverHandler { id: hover }
+                    HoverHandler {
+                        id: hover
+                        cursorShape: Qt.PointingHandCursor
+                    }
                     TapHandler {
                         onTapped: {
                             root.current = row.index;
@@ -253,7 +261,7 @@ Sheet {
                             id: appIcon
                             anchors.fill: parent
                             visible: row.modelData.entry !== undefined && status === Image.Ready
-                            source: row.modelData.entry && row.modelData.image ? Quickshell.iconPath(row.modelData.image, true) : ""
+                            source: row.modelData.entry && row.modelData.image ? Paths.iconUrl(row.modelData.image) : ""
                             sourceSize: Qt.size(64, 64)
                             asynchronous: true
                             fillMode: Image.PreserveAspectFit
@@ -298,7 +306,7 @@ Sheet {
                     Meta {
                         id: kind
                         anchors.right: parent.right
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: 10      // in line with the field's ESC
                         anchors.verticalCenter: parent.verticalCenter
                         size: 10
                         text: row.modelData.entry ? (row.modelData.entry.runInTerminal ? "terminal" : "app")
@@ -309,12 +317,14 @@ Sheet {
             }
         }
 
+        // Where the first row would be.
         Meta {
-            visible: root.results.length === 0
+            visible: !list.visible
             width: parent.width
+            height: 54
             horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.runMode ? "Type a command" : "Nothing matches · > runs it as a command"
-            bottomPadding: 6
         }
 
         // The keys, along the bottom like the site's caption line.
@@ -322,19 +332,10 @@ Sheet {
             spacing: 18
             Repeater {
                 model: [["↑ ↓", "move"], ["ENTER", "open"], [">", "run a command"], ["ESC", "close"]]
-                Row {
+                Kbd {
                     required property var modelData
-                    spacing: 7
-                    Kbd {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData[0]
-                        size: 10
-                    }
-                    Meta {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData[1]
-                        size: 10
-                    }
+                    text: modelData[0]
+                    caption: modelData[1]
                 }
             }
         }
@@ -348,22 +349,10 @@ Sheet {
         atomicWrites: true
     }
 
-    // Text handed over while the launcher is already open (or closing).
-    Connections {
-        target: Ui
-        function onLauncherSeedChanged() {
-            if (Ui.launcherSeed === "") return;
-            field.text = Ui.launcherSeed;
-            Ui.launcherSeed = "";
-        }
-    }
-
     Component.onCompleted: {
         try {
             const data = JSON.parse(store.text() || "{}");
             if (data && typeof data === "object") counts = data;
         } catch (e) {}
-        field.text = Ui.launcherSeed;
-        Ui.launcherSeed = "";
     }
 }

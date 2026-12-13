@@ -10,6 +10,7 @@ FocusScope {
     property string label: ""
     property real pad: Theme.pad
     readonly property real inset: pad + Theme.borderLarge
+    property alias fill: frame.fill            // the desk's case file is ink
     property alias barItems: term.trailing
     default property alias body: inner.data
 

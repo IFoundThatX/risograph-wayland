@@ -73,14 +73,15 @@ PanelWindow {
             }
         }
 
-        // Centred on the screen, but never over the two ends.
+        // Centred on the screen, but never over the two ends: it gets the
+        // room between them and gives way to fit.
         TargetChip {
             id: chip
             anchors.verticalCenter: parent.verticalCenter
-            readonly property real lo: left.width + 24
-            readonly property real hi: content.width - right.width - 24 - width
+            readonly property real lo: left.width + Theme.gutter
+            readonly property real hi: content.width - right.width - Theme.gutter - width
+            room: content.width - left.width - right.width - 2 * Theme.gutter
             x: Math.max(lo, Math.min((content.width - width) / 2, hi))
-            visible: hi >= lo
         }
     }
 }

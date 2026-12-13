@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.services
 import qs.ui
+import qs.desk
 
 // One screen of the lock: the wallpaper under ink and a red halftone (the
 // site's CLASSIFIED overlay), the stamp, the clock and the password.
@@ -13,20 +14,17 @@ WlSessionLockSurface {
 
     color: Theme.bg
 
-    Image {
+    Wallpaper {
         anchors.fill: parent
-        source: Walls.current ? "file://" + Walls.current : ""
-        sourceSize: Qt.size(root.width, root.height)
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
+        source: Walls.current
     }
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, 0.72)
+        color: Theme.alpha(Theme.ink, 0.72)
     }
     Halftone {
         anchors.fill: parent
-        dot: Qt.rgba(Theme.dotRed.r, Theme.dotRed.g, Theme.dotRed.b, 0.32)
+        dot: Theme.alpha(Theme.dotRed, 0.32)
         spacing: 12
         dotRadius: 2
     }
@@ -53,19 +51,27 @@ WlSessionLockSurface {
     }
     Component.onCompleted: input.forceActiveFocus()
 
+    // Centred on the faces: the card's shadow is not counted, nor PAM's
+    // words under a refusal, which lengthen the card downwards instead of
+    // lifting the whole lock.
     Column {
         id: center
-        anchors.centerIn: parent
-        spacing: 34
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round((parent.height - height + Theme.elevLarge + (detail.visible ? footer.spacing + detail.height : 0)) / 2)
+        spacing: Theme.gutter
 
-        // CLASSIFIED: the site's lock stamp, big.
+        // CLASSIFIED: the site's lock stamp, big and tilted. Its box is the
+        // tilted face's bounds, so the column holds what is seen.
         Item {
+            readonly property real tilt: 6
+            readonly property real angle: tilt * Math.PI / 180
             anchors.horizontalCenter: parent.horizontalCenter
-            width: stamp.width
-            height: stamp.height
-            rotation: -6
+            width: Math.ceil(stamp.width * Math.cos(angle) + stamp.height * Math.sin(angle))
+            height: Math.ceil(stamp.height * Math.cos(angle) + stamp.width * Math.sin(angle))
             Raised {
                 id: stamp
+                anchors.centerIn: parent
+                rotation: -parent.tilt
                 width: stampRow.implicitWidth + 44
                 height: 62
                 elev: Theme.elevMedium
@@ -73,7 +79,9 @@ WlSessionLockSurface {
                 radius: 5
                 fill: Theme.paper
                 edge: Theme.stampInk
-                shadow: Theme.stampInk
+                // The card's shadow colour: stamp ink would vanish into the
+                // dark theme's backdrop.
+                shadow: Theme.line
                 Row {
                     id: stampRow
                     anchors.centerIn: parent
@@ -103,7 +111,6 @@ WlSessionLockSurface {
             width: 440
             // The persona, not the account: the video shows this.
             label: "locked · " + Settings.masthead
-            pad: 24
 
             transform: Translate { id: shake; x: 0 }
 
@@ -115,7 +122,12 @@ WlSessionLockSurface {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 4
                     Text {
+                        id: clock
                         anchors.horizontalCenter: parent.horizontalCenter
+                        // The line box's leading trimmed: the digits' tops sit
+                        // as far under the title bar as the footer's letters
+                        // sit over the bottom border.
+                        topPadding: Math.round(slot.slack - (clockFont.ascent + clockDigits.tightBoundingRect.y))
                         text: Time.hhmm
                         color: Theme.fg
                         font.family: Theme.display
@@ -123,6 +135,16 @@ WlSessionLockSurface {
                         font.weight: Font.Bold
                         font.letterSpacing: -2
                         font.features: { "tnum": 1 }
+
+                        FontMetrics {
+                            id: clockFont
+                            font: clock.font
+                        }
+                        TextMetrics {
+                            id: clockDigits
+                            font: clock.font
+                            text: "0123456789"
+                        }
                     }
                     Meta {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -131,39 +153,29 @@ WlSessionLockSurface {
                     }
                 }
 
-                // The password: one yellow block per character.
-                Raised {
+                // The password: one yellow block per character, as many as
+                // fit before the keycap, in the frame of the launcher's field.
+                Field {
+                    id: field
                     width: parent.width
-                    height: 46
+                    icon: "lock"
+                    hint: "ENTER"
+                    // The keys go to the hidden field above; this one's own
+                    // input stays out of the way.
+                    input.visible: false
                     focusRing: true
-                    edge: root.lock.message !== "" ? Theme.red : Theme.cyan
-                    shadow: root.lock.message !== "" ? Theme.red : Theme.cyan
+                    invalid: root.lock.message !== ""
 
-                    Icon {
-                        x: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "lock"
-                        size: 16
-                        color: Theme.mutedFg
-                    }
-                    // After the caret, not under it.
-                    Text {
-                        x: 42 + 9 + 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: root.lock.typed === ""
-                        text: root.lock.checking ? "Checking…" : "Password"
-                        color: Theme.mutedFg
-                        font.family: Theme.sans
-                        font.pixelSize: 15
-                    }
                     Row {
-                        x: 42
+                        id: blocks
+                        readonly property int block: 10
+                        x: field.input.x
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 5
                         Repeater {
-                            model: Math.min(root.lock.typed.length, 24)
+                            model: Math.max(0, Math.min(root.lock.typed.length, Math.floor((field.input.width - caret.width) / (blocks.block + blocks.spacing))))
                             Rectangle {
-                                width: 10
+                                width: blocks.block
                                 height: 14
                                 radius: 2
                                 color: Theme.yellow
@@ -171,47 +183,71 @@ WlSessionLockSurface {
                                 border.color: Theme.line
                             }
                         }
-                        // The caret: a hard-blinking block.
-                        Rectangle {
+                        // Gone while PAM checks: the footer says so.
+                        Caret {
+                            id: caret
+                            visible: !root.lock.checking
                             width: 9
                             height: 18
-                            color: Theme.red
-                            SequentialAnimation on opacity {
-                                running: Theme.motion && !root.lock.checking
-                                loops: Animation.Infinite
-                                PropertyAction { value: 1 }
-                                PauseAnimation { duration: 550 }
-                                PropertyAction { value: 0 }
-                                PauseAnimation { duration: 550 }
-                            }
                         }
                     }
-                    Kbd {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
+                    // After the caret, not under it.
+                    Text {
+                        anchors.left: blocks.right
+                        anchors.leftMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "ENTER"
-                        size: 10
-                        quiet: true
+                        visible: root.lock.typed === ""
+                        text: "Password"
+                        color: Theme.mutedFg
+                        font: field.input.font
                     }
                 }
 
-                Item {
+                Column {
+                    id: footer
                     width: parent.width
-                    height: 28
-                    Stamp {
-                        anchors.centerIn: parent
-                        visible: root.lock.message !== ""
-                        text: root.lock.message + (root.lock.fails > 1 ? " ×" + root.lock.fails : "")
-                        icon: "circle-alert"
-                        fill: Theme.red
-                        ink: Theme.redInk
-                        rotation: -Theme.tilt
+                    spacing: 8
+
+                    // As tall as the refusal stamp with its shadow.
+                    Item {
+                        id: slot
+                        // From the footer's letters down to the slot's end.
+                        readonly property real slack: height - hint.y - hint.baselineOffset
+                        width: parent.width
+                        height: refusal.height + Theme.elevSmall
+
+                        Stamp {
+                            id: refusal
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            visible: root.lock.message !== ""
+                            text: root.lock.message + (root.lock.fails > 1 ? " ×" + root.lock.fails : "")
+                            icon: "circle-alert"
+                            fill: Theme.red
+                            ink: Theme.redInk
+                            rotation: -Theme.tilt
+                        }
+                        Meta {
+                            id: hint
+                            anchors.centerIn: parent
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideMiddle
+                            visible: root.lock.message === ""
+                            text: root.lock.checking ? "checking…"
+                                : (Target.active ? ["case", Target.name, Target.ip].filter(s => s !== "").join(" · ") : "type to unlock")
+                        }
                     }
+                    // PAM's own words: a locked or expired account wants more
+                    // than another try.
                     Meta {
-                        anchors.centerIn: parent
-                        visible: root.lock.message === ""
-                        text: Target.active ? "case · " + Target.title + " · " + Target.ip : "type to unlock"
+                        id: detail
+                        width: parent.width
+                        visible: root.lock.message !== "" && root.lock.detail !== ""
+                        text: root.lock.detail
+                        caps: false
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
                     }
                 }
             }

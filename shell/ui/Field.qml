@@ -1,8 +1,9 @@
 import QtQuick
 import qs.services
 
-// .input: a raised text field; focus turns the frame cyan. The site's
-// selection: yellow ink under near-black type.
+// .input: a raised text field; focus turns the frame and its shadow cyan,
+// an invalid value red. The site's selection: yellow ink under near-black
+// type.
 Raised {
     id: root
 
@@ -12,16 +13,14 @@ Raised {
     property string icon: ""
     property string hint: ""         // a faded keycap on the right
     property bool mono: false
-    property bool small: false
     property bool invalid: false
-    property real textSize: small ? 13 : 15
 
     signal accepted()
 
-    elev: small ? Theme.elevSmall : Theme.elevMedium
     focusRing: input.activeFocus
     edge: invalid ? Theme.red : (focusRing ? Theme.cyan : Theme.line)
-    implicitHeight: small ? 34 : 42
+    shadow: edge
+    implicitHeight: 42
     implicitWidth: 240
 
     function focusField(): void {
@@ -49,21 +48,12 @@ Raised {
         selectedTextColor: Theme.stampInk
         selectByMouse: true
         font.family: root.mono ? Theme.mono : Theme.sans
-        font.pixelSize: Math.round(root.textSize)
+        font.pixelSize: 15
         font.weight: root.mono ? Font.Bold : Font.Medium
-        cursorDelegate: Rectangle {
-            // The site's terminal caret: a hard on/off block.
+        cursorDelegate: Caret {
             width: 2
-            color: Theme.red
             visible: input.activeFocus
-            SequentialAnimation on opacity {
-                running: input.activeFocus && Theme.motion
-                loops: Animation.Infinite
-                PropertyAction { value: 1 }
-                PauseAnimation { duration: 550 }
-                PropertyAction { value: 0 }
-                PauseAnimation { duration: 550 }
-            }
+            blinking: input.activeFocus
         }
         onAccepted: root.accepted()
 
@@ -85,7 +75,6 @@ Raised {
         anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         text: root.hint
-        size: 10
         quiet: true
     }
 }

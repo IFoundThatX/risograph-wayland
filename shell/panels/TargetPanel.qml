@@ -16,35 +16,45 @@ Sheet {
     property string level: Target.level
     property string error: ""
 
-    readonly property var platforms: [["htb", "Hack The Box"], ["thm", "TryHackMe"], ["pg", "Proving Grounds"], ["ctf", "CTF"]]
+    // The rule riso uses to keep a box's platform and level: the same
+    // name, or the same address with no other name.
+    readonly property bool sameBox: {
+        if (!Target.active) return false;
+        const addr = ip.text.trim().split(/\s+/)[0], nm = name.text.trim();
+        return (nm !== "" && nm === Target.name)
+            || (addr === Target.ip && (nm === "" || Target.name === ""));
+    }
+    readonly property var platforms: ["htb", "thm", "pg", "ctf"]
     readonly property var levels: ["easy", "medium", "hard", "insane"]
 
-    // "10.10.11.42 inkblot htb hard" in the address field fills the rest.
-    function splitAddress(): void {
-        const words = ip.text.trim().split(/\s+/);
-        if (words.length < 2) return;
-        ip.text = words[0];
-        for (const w of words.slice(1)) {
-            const k = w.toLowerCase();
-            const p = { htb: "htb", hackthebox: "htb", thm: "thm", tryhackme: "thm", pg: "pg", offsec: "pg", ctf: "ctf" }[k];
-            if (p) platform = p;
-            else if (levels.indexOf(k) >= 0) level = k;
-            else name.text = w;
+    // A caption over a control, and one before a row of them.
+    component Labeled: Column {
+        property alias label: head.text
+        spacing: 7
+        Meta { id: head }
+    }
+    component LabeledRow: Row {
+        property alias label: tag.text
+        spacing: 10
+        Meta {
+            id: tag
+            anchors.verticalCenter: parent.verticalCenter
+            width: 60
         }
     }
 
+    // riso reads the words after the address in any order, the last of a
+    // kind winning, and knows every spelling of a platform. The fields and
+    // chips go first, so what is typed after the address wins over them.
     function submit(): void {
-        splitAddress();
-        const args = [ip.text.trim()];
-        if (name.text.trim()) args.push(name.text.trim());
-        if (platform) args.push(platform);
-        if (level) args.push(level);
-        if (!args[0]) {
+        const words = ip.text.trim().split(/\s+/);
+        if (!words[0]) {
             error = "An address first: 10.10.11.42 or box.htb";
             ip.focusField();
             return;
         }
-        Riso.ask(["target"].concat(args), (ok, out) => {
+        const given = [name.text.trim(), platform, level].filter(w => w !== "");
+        Riso.ask(["target", words[0]].concat(given, words.slice(1)), (ok, out) => {
             if (ok) Ui.close();
             else root.error = out || "riso target failed";
         });
@@ -62,14 +72,18 @@ Sheet {
         spacing: 16
 
         // ── Address and name ──────────────────────────────────────────────
+        // Tab goes through the fields, the chips and the buttons in order:
+        // a text input is not in that chain unless it asks to be.
         Row {
+            id: fields
             width: parent.width
-            spacing: 14
+            spacing: Theme.gutter
+            // The address takes the larger share, in whole pixels.
+            readonly property int addressWidth: Math.round((width - spacing) * 0.55)
 
-            Column {
-                width: (parent.width - 14) * 0.55
-                spacing: 7
-                Meta { text: "rhost" }
+            Labeled {
+                width: fields.addressWidth
+                label: "rhost"
                 Field {
                     id: ip
                     width: parent.width
@@ -78,47 +92,47 @@ Sheet {
                     placeholder: "10.10.11.42"
                     invalid: root.error !== ""
                     input.focus: true
-                    KeyNavigation.tab: name.input
+                    input.activeFocusOnTab: true
                     onAccepted: root.submit()
                     onTextChanged: root.error = ""
                 }
             }
-            Column {
-                width: (parent.width - 14) * 0.45
-                spacing: 7
-                Meta { text: "name" }
+            Labeled {
+                width: fields.width - fields.spacing - fields.addressWidth
+                label: "name"
                 Field {
                     id: name
                     width: parent.width
                     icon: "hash"
                     placeholder: "inkblot"
-                    KeyNavigation.tab: ip.input
+                    input.activeFocusOnTab: true
                     onAccepted: root.submit()
                 }
             }
         }
 
         // ── Platform and difficulty ───────────────────────────────────────
-        Column {
-            spacing: 7
-            Meta { text: "platform" }
+        // riso keeps a box's platform and level when none is given, so
+        // for the same box a chip only gives way to another; for a new
+        // box, or none yet, a second click takes it back.
+        Labeled {
+            label: "platform"
             Row {
                 spacing: 8
                 Repeater {
                     model: root.platforms
                     Choice {
-                        required property var modelData
-                        text: modelData[1]
-                        dot: Theme.platformColor(modelData[0])
-                        chosen: root.platform === modelData[0]
-                        onClicked: root.platform = chosen ? "" : modelData[0]
+                        required property string modelData
+                        text: Theme.platformName(modelData)
+                        dot: Theme.platformColor(modelData)
+                        chosen: root.platform === modelData
+                        onClicked: root.platform = chosen && !root.sameBox ? "" : modelData
                     }
                 }
             }
         }
-        Column {
-            spacing: 7
-            Meta { text: "difficulty" }
+        Labeled {
+            label: "difficulty"
             Row {
                 spacing: 8
                 Repeater {
@@ -130,21 +144,22 @@ Sheet {
                         chosen: root.level === modelData
                         chosenFill: Theme.levelColor(modelData)
                         chosenInk: Theme.levelText(modelData)
-                        onClicked: root.level = chosen ? "" : modelData
+                        onClicked: root.level = chosen && !root.sameBox ? "" : modelData
                     }
                 }
             }
         }
 
-        Text {
+        Meta {
             visible: root.error !== ""
             width: parent.width
             text: root.error
             wrapMode: Text.Wrap
+            elide: Text.ElideNone
             color: Theme.red
-            font.family: Theme.mono
-            font.pixelSize: 12
-            font.weight: Font.Bold
+            caps: false
+            size: 12
+            tracking: 0
         }
 
         Row {
@@ -166,16 +181,17 @@ Sheet {
         }
 
         // ── With a box set ────────────────────────────────────────────────
-        Rectangle {
+        Item {
+            id: rule
             visible: Target.active
             width: parent.width
             height: 2
-            color: "transparent"
             Row {
                 spacing: 6
                 Repeater {
-                    model: Math.floor(root.width / 10)
-                    Rectangle { width: 4; height: 2; color: Qt.rgba(Theme.line.r, Theme.line.g, Theme.line.b, 0.5) }
+                    // As many 4px dashes as the rule holds, 6px apart.
+                    model: Math.floor((rule.width + 6) / 10)
+                    Rectangle { width: 4; height: 2; color: Theme.alpha(Theme.line, 0.5) }
                 }
             }
         }
@@ -185,14 +201,9 @@ Sheet {
             width: parent.width
             spacing: 10
 
-            Row {
+            LabeledRow {
                 width: parent.width
-                spacing: 10
-                Meta {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 60
-                    text: "flags"
-                }
+                label: "flags"
                 Btn {
                     small: true
                     icon: Target.ownUser > 0 ? "check" : "flag"
@@ -214,20 +225,19 @@ Sheet {
                 }
             }
 
-            Row {
+            LabeledRow {
                 width: parent.width
-                spacing: 10
-                Meta {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 60
-                    text: "tools"
-                }
+                label: "tools"
                 Btn {
                     small: true
                     icon: "server"
                     text: "Hosts"
-                    enabled: Target.name !== ""
-                    onClicked: root.act(["term", "--", "sh", "-c", "riso target hosts; printf '\\n\\033[2mEnter closes this window.\\033[0m '; read _"], true)
+                    // /etc/hosts needs an address: not for a box set as box.htb.
+                    enabled: Target.name !== "" && Target.numeric
+                    onClicked: {
+                        Riso.runHeld("riso target hosts");
+                        Ui.close();
+                    }
                 }
                 Btn {
                     small: true
@@ -251,20 +261,15 @@ Sheet {
                 }
             }
 
-            Row {
-                spacing: 10
+            LabeledRow {
+                label: "lhost"
                 Meta {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 60
-                    text: "lhost"
-                }
-                Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Net.online ? Net.lhost : "offline"
                     color: Net.online ? Theme.fg : Theme.red
-                    font.family: Theme.mono
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
+                    caps: false
+                    size: 14
+                    tracking: 0
                 }
                 Meta {
                     anchors.verticalCenter: parent.verticalCenter

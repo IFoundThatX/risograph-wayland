@@ -23,7 +23,8 @@ PanelWindow {
     }
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
-    implicitWidth: room + 380 + Theme.elevMedium + room
+    readonly property int cardWidth: 380
+    implicitWidth: room + cardWidth + Theme.elevMedium + room
     implicitHeight: Math.max(1, room + column.implicitHeight + Theme.elevMedium + room)
     color: "transparent"
     WlrLayershell.namespace: "risograph-notices"
@@ -31,15 +32,26 @@ PanelWindow {
 
     mask: Region { item: column }
 
+    // Under the bar, with the edge kept at the bottom too. Long cards on a
+    // short screen would run past it: the oldest make way until they fit.
+    readonly property real space: screen ? screen.height - Theme.barHeight - 2 * Theme.edge : 0
+
+    function fit(): void {
+        if (space > 0 && column.implicitHeight > space) Notifs.makeRoom();
+    }
+
     Column {
         id: column
         x: root.room
         y: root.room
         spacing: Theme.gutter
+        onImplicitHeightChanged: Qt.callLater(root.fit)
 
         Repeater {
             model: ScriptModel { values: Notifs.popups }
-            NoticeCard {}
+            NoticeCard {
+                width: root.cardWidth
+            }
         }
     }
 }

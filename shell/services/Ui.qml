@@ -10,8 +10,6 @@ Singleton {
 
     // launcher, target, power, looks, keys, or "" for none
     property string panel: ""
-    // Text handed to the launcher when it opens (`riso` actions, `>` runs).
-    property string launcherSeed: ""
 
     readonly property var panels: ["launcher", "target", "power", "looks", "keys"]
 

@@ -21,4 +21,13 @@ Singleton {
         if (path === home) return "~";
         return path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
     }
+
+    // A theme icon by name, or a picture by path: AppImages and installers
+    // such as Burp's write Icon=/opt/…, which no icon theme knows.
+    function iconUrl(icon: string): string {
+        if (icon === "") return "";
+        if (icon.startsWith("/")) return "file://" + icon;
+        if (icon.startsWith("file://")) return icon;
+        return Quickshell.iconPath(icon, true);
+    }
 }

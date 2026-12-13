@@ -14,7 +14,6 @@ Singleton {
     property string lhost: ""
     property string iface: ""
     property bool vpn: false
-    property var addresses: []      // [{ iface, ip }]
 
     readonly property bool online: lhost !== ""
 
@@ -30,7 +29,6 @@ Singleton {
         const vpnAddr = addrs.find(a => /^(tun|wg|tap|ppp)/.test(a.iface));
         const pick = vpnAddr || addrs.find(a => route && a.iface === route[1]) || null;
 
-        addresses = addrs;
         vpn = !!vpnAddr;
         iface = pick ? pick.iface : "";
         const next = pick ? pick.ip : "";
