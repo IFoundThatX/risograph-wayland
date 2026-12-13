@@ -1,8 +1,5 @@
 # Risograph · Dark — the site's `.dark` tokens (styles/globals.css), as hex.
 # Read by the shell and by `riso theme`; KEY=#RRGGBB, nothing else.
-NAME=Dark
-VARIANT=dark
-WALLPAPER=duel
 
 # surfaces
 BG=#191714

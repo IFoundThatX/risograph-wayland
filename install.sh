@@ -11,7 +11,8 @@
 #
 # Every file it replaces is copied first to
 # ~/.local/state/risograph/backup-<time>/, with a rollback.sh there that
-# puts things back. Running it again upgrades in place.
+# puts things back. Running it again upgrades in place, and adds to the
+# same backup.
 set -eu
 
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -43,10 +44,26 @@ die()  { printf '%sinstall.sh:%s %s\n' "$R" "$X" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 ask() {
     [ "$YES" = 1 ] && return 0
-    [ -t 0 ] || return 1
+    if [ ! -t 0 ]; then
+        warn "$1 No terminal to answer on, so no: run it in a terminal, or with --yes"
+        return 1
+    fi
     printf '  %s?%s %s [Y/n] ' "$Y" "$X" "$1"
     read -r _a || return 1
     case $_a in ''|y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
+}
+# /home/you/x → ~/x, as riso prints paths: this can end up on screen, in a
+# recording.
+tilde() {
+    case $1 in
+        "$HOME") printf '~' ;;
+        "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+# The same for the lines of another program's output.
+tilde_lines() {
+    awk -v h="$HOME" '{ while ((i = index($0, h)) > 0) $0 = substr($0, 1, i - 1) "~" substr($0, i + length(h)); print }'
 }
 
 [ "$(id -u)" != 0 ] || die "run it as your user, not root: it installs into your home and asks sudo when it must"
@@ -60,7 +77,6 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}
 RDATA=$DATA/risograph
 STAMP=$(date +%Y%m%d-%H%M%S)
-BACKUP=$STATE/risograph/backup-$STAMP
 UPGRADE=0
 [ -f "$RDATA/VERSION" ] && UPGRADE=1
 
@@ -68,11 +84,16 @@ printf '%sRisograph%s %s\n' "$B" "$X" "$(sed -n 's/^VERSION=//p' "$REPO/bin/riso
 [ "$UPGRADE" = 1 ] && info "an earlier install is there: upgrading it"
 
 # ---------------------------------------------------------------- packages
-# qt6-wayland: Qt's Wayland plugin, which the shell draws through. Debian
-# packages it apart and quickshell does not depend on it. swaybg paints the
-# wallpaper if the shell ever cannot start.
-REQUIRED="sway swaybg quickshell qt6-wayland foot grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig python3"
-OPTIONAL="wf-recorder swaylock xdg-desktop-portal-wlr tmux"
+# What Risograph cannot run without: sway, the shell, and its terminal.
+# qt6-wayland is Qt's Wayland plugin, which the shell draws through: Debian
+# packages it apart and quickshell does not depend on it.
+CORE="sway quickshell qt6-wayland foot"
+# What one part each needs. swaybg paints the wallpaper if the shell ever
+# cannot start; swaylock opens a lock that a crashed shell left behind;
+# grim, slurp and wl-clipboard take screenshots; python3 runs riso htb.
+PARTS="swaybg swaylock grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig python3"
+REQUIRED="$CORE $PARTS"
+OPTIONAL="wf-recorder xdg-desktop-portal-wlr tmux"
 
 missing_packages() {
     for p in "$@"; do
@@ -82,6 +103,11 @@ missing_packages() {
 # The version apt would install, or nothing when no source has the package.
 candidate() {
     LC_ALL=C apt-cache policy "$1" 2>/dev/null | sed -n 's/^ *Candidate: //p' | grep -v '^(none)$' | head -n 1
+}
+# An installed quickshell older than Risograph needs (its version in qv).
+quickshell_old() {
+    [ -z "$(missing_packages quickshell)" ] || return 1
+    qv=$(dpkg-query -W -f='${Version}' quickshell 2>/dev/null) && dpkg --compare-versions "$qv" lt 0.3
 }
 # Quickshell is newer than most stable releases: Debian 13 and Parrot 7
 # carry it in their backports (Parrot turns those on by itself).
@@ -108,12 +134,16 @@ if [ "$PACKAGES" = 0 ]; then
 elif ! have apt-get || ! have dpkg-query; then
     warn "no apt here: install these with your package manager: $REQUIRED ($OPTIONAL optional)"
 else
-    need=$(missing_packages $REQUIRED $OPTIONAL)
-    if [ -z "$need" ]; then
+    need=$(missing_packages $REQUIRED)
+    # An older quickshell is upgraded, as if it were missing.
+    case " $need " in *" quickshell "*) ;; *) if quickshell_old; then need="${need}quickshell "; fi ;; esac
+    want=$(missing_packages $OPTIONAL)
+    if [ -z "$need$want" ]; then
         ok "all there"
     else
-        info "to install: $need"
+        info "to install: $need$want"
         if ask "Install them with sudo apt-get?"; then
+            sudo -v || die "sudo failed: install the packages yourself, then rerun with --no-packages"
             sudo apt-get update -qq || die "apt-get update failed; fix it or rerun with --no-packages"
             case " $need " in *" quickshell "*)
                 qv=$(candidate quickshell)
@@ -126,71 +156,229 @@ else
                 fi
                 info "quickshell $qv" ;;
             esac
+            # An optional package these sources lack is left out: apt would
+            # refuse the whole list for it.
+            opt=
+            for p in $want; do
+                if [ -n "$(candidate "$p")" ]; then opt="$opt $p"
+                else info "$p is not in your apt sources: left out"; fi
+            done
             # shellcheck disable=SC2086
-            sudo apt-get install -y --no-install-recommends $need ||
-                die "apt-get failed; fix it or rerun with --no-packages"
-            ok "installed"
+            set -- $need $opt
+            if [ $# -gt 0 ]; then
+                sudo apt-get install -y --no-install-recommends "$@" ||
+                    die "apt-get failed; fix it or rerun with --no-packages"
+                ok "installed"
+            fi
         else
-            warn "skipped: the desktop will not start without $(missing_packages $REQUIRED)"
+            _m=$(missing_packages $CORE)
+            [ -z "$_m" ] || warn "skipped: Risograph will not run without $_m"
+            _m=$(missing_packages $PARTS)
+            [ -z "$_m" ] || warn "skipped: parts of it will not work without $_m"
         fi
     fi
 fi
 
-if have dpkg-query; then
-    qv=$(dpkg-query -W -f='${Version}' quickshell 2>/dev/null || true)
-    if [ -n "$qv" ] && dpkg --compare-versions "$qv" lt 0.3; then
-        warn "quickshell $qv is installed; Risograph needs 0.3 or later (backports)"
-    fi
+if have dpkg-query && quickshell_old; then
+    warn "quickshell $qv is installed; Risograph needs 0.3 or later (backports)"
 fi
 
 # ----------------------------------------------------------------- backups
-# A file of ours from an earlier install is not backed up again.
+# One backup per install, so that one rollback undoes it all: an upgrade
+# adds to the newest backup its rollback.sh has not marked "undone".
+BACKUP=
+for _d in "$STATE"/risograph/backup-*; do
+    [ -d "$_d" ] && [ ! -e "$_d/undone" ] && BACKUP=$_d
+done
+NEW_BACKUP=0
+[ -n "$BACKUP" ] || { BACKUP=$STATE/risograph/backup-$STAMP; NEW_BACKUP=1; }
 mkdir -p "$BACKUP"
-: > "$BACKUP/created"
-: > "$BACKUP/saved"
+touch "$BACKUP/created" "$BACKUP/saved" "$BACKUP/blocks"
 
-ours() { # file: written by Risograph?
+# riso also sets the GNOME interface keys that GTK apps read: a first
+# install notes them now, before anything changes, for the rollback (a
+# run that stopped half-way already has them).
+if [ "$NEW_BACKUP" = 1 ] && [ "$UPGRADE" = 0 ] && have gsettings; then
+    for k in color-scheme gtk-theme font-name cursor-theme; do
+        if v=$(gsettings get org.gnome.desktop.interface "$k" 2>/dev/null); then printf '%s %s\n' "$k" "$v"; fi
+    done > "$BACKUP/gsettings"
+fi
+
+# Earlier installs noted config.d/00-yours.conf as a file to delete: note it
+# as made instead, so the rollback keeps it once you have written in it.
+_y=$CONF/sway/config.d/00-yours.conf
+for _d in "$STATE"/risograph/backup-*; do
+    { [ -f "$_d/created" ] && [ ! -e "$_d/undone" ] && grep -qxF "$_y" "$_d/created"; } || continue
+    mkdir -p "$_d/made/$(dirname -- "${_y#"$HOME"/}")"
+    printf '%s\n' "# Your own sway settings: any *.conf here is read after Risograph's." \
+        "# For example: output Virtual-1 mode 1920x1080" > "$_d/made/${_y#"$HOME"/}"
+    y=$_y awk '$0 == ENVIRON["y"] { $0 = "ifsame:" $0 } { print }' "$_d/created" > "$_d/created.new" &&
+        mv -f "$_d/created.new" "$_d/created"
+done
+
+# The way back, written before anything changes (and again on each
+# upgrade): it reads the lists as they are when it runs, so an install
+# stopped half-way can be undone too.
+cat > "$BACKUP/rollback.sh" <<EOF
+#!/bin/sh
+# Undo Risograph: put back the files its install replaced, take out the
+# blocks it added to your shell and tmux files, and remove what it added.
+# install.sh writes it, and writes it again on each upgrade.
+set -u
+S="$STATE/risograph"
+RC="$CONF/risograph"
+H="$HOME"
+EOF
+cat >> "$BACKUP/rollback.sh" <<'EOF'
+t() { case $1 in "$H"/*) printf '~/%s' "${1#"$H"/}" ;; *) printf '%s' "$1" ;; esac; }
+
+undo() { # backup folder
+    B=$1
+    # Files Risograph replaced: the copies go back, a link as a link. Through
+    # a new file and a rename: a copy onto the path would write through
+    # Risograph's link into its own folder, which goes below.
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        grep -qxF "$f" "$B/blocks" 2>/dev/null && continue    # only its block goes, below
+        c=$B/files/${f#"$H"/}
+        [ -e "$c" ] || [ -L "$c" ] || continue
+        if cp -P -p "$c" "$f.risograph-undo" && mv -f "$f.risograph-undo" "$f"; then
+            echo "restored $(t "$f")"
+        else
+            rm -f "$f.risograph-undo"
+            echo "could not restore $(t "$f"): its copy is $(t "$c")"
+        fi
+    done < "$B/saved"
+    # Files Risograph added a block to: the block goes and your later edits
+    # stay (the copy from before the install is still in files/). In a file
+    # that is a link, the block is in the file it links to.
+    if [ -f "$B/blocks" ]; then
+        while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            sed -i --follow-symlinks '/^# >>> risograph >>>$/,/^# <<< risograph <<<$/d' "$f" &&
+                echo "cleaned $(t "$f")"
+        done < "$B/blocks"
+    fi
+    # Newest first: a file goes before the folder it was made in.
+    sed -n '1!G;h;$p' "$B/created" | while IFS= read -r f; do
+        case $f in
+            '') ;;
+            sudo:*) sudo rm -f "${f#sudo:}" && echo "removed ${f#sudo:}" ;;
+            # a folder you may have put things in: only if it is empty
+            rmdir:*) rmdir "${f#rmdir:}" 2>/dev/null && echo "removed $(t "${f#rmdir:}")" ;;
+            # a file made for you to edit: only as it was made
+            ifsame:*)
+                f=${f#ifsame:}
+                if cmp -s "$f" "$B/made/${f#"$H"/}"; then rm -f "$f" && echo "removed $(t "$f")"
+                elif [ -e "$f" ]; then echo "kept $(t "$f"): you changed it"; fi ;;
+            *)
+                # a file made to hold a block: only if nothing else went in
+                if [ -s "$f" ] && grep -qxF "$f" "$B/blocks" 2>/dev/null; then
+                    echo "kept $(t "$f"): it has lines of yours"
+                elif [ -e "$f" ] || [ -L "$f" ]; then
+                    rm -rf "$f" && echo "removed $(t "$f")"
+                fi ;;
+        esac
+    done
+    # The GTK theme, font, cursor and colour scheme from before.
+    if [ -s "$B/gsettings" ] && command -v gsettings >/dev/null 2>&1; then
+        while read -r k v; do
+            gsettings set org.gnome.desktop.interface "$k" "$v" 2>/dev/null
+        done < "$B/gsettings"
+        echo "put back the GTK theme, font and cursor"
+    fi
+    date > "$B/undone"
+}
+
+live() { # the backups not undone yet, oldest first
+    for d in "$S"/backup-*; do
+        [ -d "$d" ] && [ ! -e "$d/undone" ] && printf '%s\n' "$d"
+    done
+}
+if [ -z "$(live)" ]; then
+    echo "Risograph was already undone."
+    exit 0
+fi
+# Newest first. An install.sh before this one made a backup on each run
+# that changed something; the oldest holds the originals.
+live | sed -n '1!G;h;$p' | while IFS= read -r d; do undo "$d"; done
+fc-cache -f >/dev/null 2>&1
+echo "Risograph is out. Log out and pick your old session."
+echo "Kept: your case folders, and the box you were on ($(t "$S"))."
+left=$(ls -Ap "$RC" 2>/dev/null | tr '\n' ' ')
+if [ -n "$left" ]; then
+    echo "Kept $(t "$RC"), which still holds: $left"
+    if [ -e "$RC/htb-token" ]; then
+        echo "  htb-token is your Hack The Box API token: delete it when you are done with it."
+    fi
+fi
+EOF
+chmod 755 "$BACKUP/rollback.sh"
+# An older backup may still hold an older rollback.sh, and an older install
+# printed its path: this one undoes every backup from wherever it runs.
+for _d in "$STATE"/risograph/backup-*; do
+    if [ -d "$_d" ] && [ ! -e "$_d/undone" ] && [ "$_d" != "$BACKUP" ]; then
+        cp "$BACKUP/rollback.sh" "$_d/rollback.sh" && chmod 755 "$_d/rollback.sh"
+    fi
+done
+
+# Stopped half-way (an error, Ctrl-C): say how to finish or undo it.
+FINISHED=0
+stopped() {
+    [ "$FINISHED" = 1 ] && return 0
+    printf '%sinstall.sh stopped before the end:%s run it again to finish, or undo it with %s/rollback.sh\n' \
+        "$Y" "$X" "$(tilde "$BACKUP")" >&2
+}
+trap stopped EXIT
+trap 'exit 130' INT TERM HUP
+
+ours() { # file: written by Risograph, or a link to its files?
+    case $(readlink "$1" 2>/dev/null) in "$RDATA"/*) return 0 ;; esac
     [ -f "$1" ] && head -n 3 "$1" | grep -q "Risograph\|riso theme"
 }
-# Saved by an earlier install: that copy is the original, keep it alone.
-# A backup its rollback already used (marked "undone") no longer counts.
-saved_before() {
-    for _s in "$STATE"/risograph/backup-*/saved; do
-        [ -f "$_s" ] && [ "$_s" != "$BACKUP/saved" ] && [ ! -e "${_s%/*}/undone" ] &&
-            grep -qxF "$1" "$_s" && return 0
-    done
-    return 1
-}
-created_before() {
-    for _s in "$STATE"/risograph/backup-*/created; do
-        [ -f "$_s" ] && [ "$_s" != "$BACKUP/created" ] && [ ! -e "${_s%/*}/undone" ] &&
-            grep -qxF "$1" "$_s" && return 0
+# On a list of a backup not undone yet, from this run or an earlier one:
+# created (Risograph made it), saved (its original is kept) or blocks.
+noted() { # list path
+    for _s in "$STATE"/risograph/backup-*/"$1"; do
+        [ -f "$_s" ] && [ ! -e "${_s%/*}/undone" ] && grep -qxF "$2" "$_s" && return 0
     done
     return 1
 }
 created() { # path: did not exist before Risograph
-    created_before "$1" || printf '%s\n' "$1" >> "$BACKUP/created"
+    noted created "$1" || printf '%s\n' "$1" >> "$BACKUP/created"
 }
-save() { # file: keep a copy before it changes
-    [ -e "$1" ] || { created "$1"; return 0; }
+backup_copy() { # file path-in-backup: a link is copied as a link
+    { mkdir -p "$BACKUP/$(dirname -- "$2")" && cp -P -p "$1" "$BACKUP/$2"; } ||
+        die "could not back up $(tilde "$1")"
+}
+keep_original() { # file
+    backup_copy "$1" "files/${1#"$HOME"/}"
+    printf '%s\n' "$1" >> "$BACKUP/saved"
+}
+# A file about to be replaced. The run that first replaces it keeps the
+# original; a file of ours needs no copy. One of yours put in Risograph's
+# place since then gets a copy too, beside the original.
+save() { # file
+    [ -e "$1" ] || [ -L "$1" ] || { created "$1"; return 0; }
     ours "$1" && return 0
-    saved_before "$1" && return 0
-    created_before "$1" && return 0
-    rel=${1#"$HOME"/}
-    mkdir -p "$BACKUP/files/$(dirname -- "$rel")"
-    cp -p "$1" "$BACKUP/files/$rel"
-    printf '%s\n' "$1" >> "$BACKUP/saved"
+    if noted saved "$1" || noted created "$1"; then
+        backup_copy "$1" "files/${1#"$HOME"/}.$STAMP"
+        warn "a copy of your $(tilde "$1") is in $(tilde "$BACKUP/files")"
+    else
+        keep_original "$1"
+    fi
 }
-# Files changed in place (a block added): saved once, the first time.
-save_once() {
-    [ -e "$1" ] || { created "$1"; return 0; }
-    grep -q ">>> risograph >>>" "$1" 2>/dev/null && return 0
-    saved_before "$1" && return 0
-    created_before "$1" && return 0
-    rel=${1#"$HOME"/}
-    mkdir -p "$BACKUP/files/$(dirname -- "$rel")"
-    cp -p "$1" "$BACKUP/files/$rel"
-    printf '%s\n' "$1" >> "$BACKUP/saved"
+# A file changed in place (a block added, a key set): its original is kept
+# once, by the run that first changes it.
+save_once() { # file
+    [ -e "$1" ] || [ -L "$1" ] || { created "$1"; return 0; }
+    noted saved "$1" || noted created "$1" || keep_original "$1"
+}
+# A file made here for you to edit: the rollback removes it only while it
+# is as it was made.
+made() { # file
+    backup_copy "$1" "made/${1#"$HOME"/}"
+    created "ifsame:$1"
 }
 
 # A block between markers, added once; the rollback takes it out again.
@@ -207,13 +395,33 @@ add_block() { # file line...
         for _l in "$@"; do printf '%s\n' "$_l"; done
         printf '# <<< risograph <<<\n'
     } >> "$_f"
-    printf '%s\n' "$_f" >> "$BACKUP/blocks"
+    noted blocks "$_f" || printf '%s\n' "$_f" >> "$BACKUP/blocks"
+}
+
+# riso pushes a new theme or screen mode to the sway it runs in. From inside
+# Risograph (an upgrade) that is what we want; another sway session would
+# be reloaded with Risograph's config, so there riso runs as if outside sway.
+riso_here() {
+    _sp=$(cat "${XDG_RUNTIME_DIR:-/tmp/risograph-$(id -u)}/risograph/session.pid" 2>/dev/null) || return 1
+    [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null
+}
+run_riso() {
+    if riso_here; then "$RDATA/bin/riso" "$@"
+    else (unset SWAYSOCK I3SOCK; exec "$RDATA/bin/riso" "$@"); fi
 }
 
 # ------------------------------------------------------------------- files
 step "Files"
 copy_tree() { # src dst: replace dst with a copy of src
-    rm -rf "$2.new" && cp -R "$1" "$2.new" && rm -rf "$2" && mv "$2.new" "$2"
+    { rm -rf "$2.new" && cp -R "$1" "$2.new" && rm -rf "$2" && mv "$2.new" "$2"; } ||
+        die "could not install $(tilde "$2")"
+}
+# The installed sway files name the default folders; with XDG_DATA_HOME or
+# XDG_CONFIG_HOME set, they name the ones this install uses.
+sed_text() { printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }   # as a sed replacement
+at_home() { # file
+    sed -e "s|~/\.local/share/risograph|$(sed_text "$(tilde "$RDATA")")|g" \
+        -e "s|~/\.config/sway|$(sed_text "$(tilde "$CONF/sway")")|g" "$1"
 }
 # Folders made here go on the undo list too, emptied first, removed only if
 # nothing else of yours is in them.
@@ -230,20 +438,24 @@ copy_tree "$REPO/shell" "$RDATA/shell"
 copy_tree "$REPO/themes" "$RDATA/themes"
 copy_tree "$REPO/templates" "$RDATA/templates"
 copy_tree "$REPO/wallpapers" "$RDATA/wallpapers"
-cp "$REPO/sway/base.conf" "$REPO/sway/keys.conf" "$RDATA/sway/"
+at_home "$REPO/sway/base.conf" > "$RDATA/sway/base.conf"
+cp "$REPO/sway/keys.conf" "$RDATA/sway/"
 cp "$REPO/prompt/prompt.sh" "$RDATA/prompt.sh"
 cp "$REPO/config/tmux.conf" "$RDATA/tmux.conf"
-cp "$REPO/bin/riso" "$RDATA/bin/riso.new" && chmod 755 "$RDATA/bin/riso.new" && mv "$RDATA/bin/riso.new" "$RDATA/bin/riso"
-cp "$REPO/bin/riso-htb" "$RDATA/bin/riso-htb.new" && chmod 755 "$RDATA/bin/riso-htb.new" && mv "$RDATA/bin/riso-htb.new" "$RDATA/bin/riso-htb"
-cp "$REPO/bin/extractPorts" "$RDATA/bin/extractPorts.new" && chmod 755 "$RDATA/bin/extractPorts.new" && mv "$RDATA/bin/extractPorts.new" "$RDATA/bin/extractPorts"
+# Through a new file and a rename: a riso that is running (the session's)
+# reads its script as it goes, and keeps the old one whole.
+for b in riso riso-htb extractPorts; do
+    { cp "$REPO/bin/$b" "$RDATA/bin/$b.new" && chmod 755 "$RDATA/bin/$b.new" &&
+        mv -f "$RDATA/bin/$b.new" "$RDATA/bin/$b"; } || die "could not install $(tilde "$RDATA/bin/$b")"
+done
 sed -n 's/^VERSION=/VERSION=/p' "$REPO/bin/riso" > "$RDATA/VERSION"
-ok "$RDATA"
+ok "$(tilde "$RDATA")"
 
 # riso, and extractPorts for the nmap scans (a function of the same name in
-# the shell's rc file still wins over it).
+# the shell's rc file still wins over it). One of yours there, a file or a
+# link, is kept for the rollback.
 for b in riso extractPorts; do
-    if [ -e "$HOME/.local/bin/$b" ] && [ ! -L "$HOME/.local/bin/$b" ]; then save "$HOME/.local/bin/$b"; fi
-    [ -e "$HOME/.local/bin/$b" ] || created "$HOME/.local/bin/$b"
+    save "$HOME/.local/bin/$b"
     ln -sfn "$RDATA/bin/$b" "$HOME/.local/bin/$b"
     ok "~/.local/bin/$b"
 done
@@ -256,20 +468,22 @@ cp "$REPO"/fonts/*.ttf "$REPO"/fonts/*.txt "$FONTS/"
 fc-cache -f "$FONTS" >/dev/null 2>&1 || warn "fc-cache failed: run fc-cache -f"
 ok "fonts: Space Grotesk, Inter, JetBrains Mono, Lucide icons"
 
-# sway: our config, your additions in config.d
+# sway: our config, your additions in config.d. Through a new file and a
+# rename, which replaces a link there (to your dotfiles, say) and not the
+# file it points at.
 mkdir_noted "$CONF/sway"
 save "$CONF/sway/config"
 [ -d "$CONF/sway/risograph" ] || created "$CONF/sway/risograph"
 [ -d "$CONF/sway/config.d" ] || created "rmdir:$CONF/sway/config.d"
 mkdir -p "$CONF/sway/risograph" "$CONF/sway/config.d"
-cp "$REPO/sway/config" "$CONF/sway/config"
-[ -e "$CONF/sway/risograph/outputs.conf" ] || printf '# riso display: screen modes kept across logins\n' > "$CONF/sway/risograph/outputs.conf"
+at_home "$REPO/sway/config" > "$CONF/sway/config.new"
+mv -f "$CONF/sway/config.new" "$CONF/sway/config"
 if [ -z "$(ls -A "$CONF/sway/config.d" 2>/dev/null)" ]; then
-    created "$CONF/sway/config.d/00-yours.conf"
     printf '%s\n' "# Your own sway settings: any *.conf here is read after Risograph's." \
         "# For example: output Virtual-1 mode 1920x1080" > "$CONF/sway/config.d/00-yours.conf"
+    made "$CONF/sway/config.d/00-yours.conf"
 fi
-ok "~/.config/sway (your own settings: config.d/)"
+ok "$(tilde "$CONF/sway") (your own settings: config.d/)"
 
 # Settings: kept across upgrades
 mkdir_noted "$CONF/risograph" "$CONF/risograph/wallpapers"
@@ -277,42 +491,30 @@ if [ ! -e "$CONF/risograph/settings" ]; then
     created "$CONF/risograph/settings"
     printf '%s\n' "# Risograph settings: riso set KEY VALUE, riso settings lists them all." > "$CONF/risograph/settings"
 fi
-ok "~/.config/risograph (settings, wallpapers/ for your own)"
-
-# A wallpaper picked from a set this version replaced: the choice goes, so
-# the theme shows its own (the desk would fall back to it anyway).
-wall_names=$("$RDATA/bin/riso" wall names | cut -f1)
-for wall_key in WALLPAPER_DARK WALLPAPER_LIGHT; do
-    [ -n "$wall_names" ] || break
-    grep -q "^$wall_key=" "$CONF/risograph/settings" || continue
-    wall_name=$("$RDATA/bin/riso" get "$wall_key")
-    printf '%s\n' "$wall_names" | grep -qxF -- "$wall_name" && continue
-    { grep -v "^$wall_key=" "$CONF/risograph/settings" || true; } > "$CONF/risograph/settings.new" &&
-        mv -f "$CONF/risograph/settings.new" "$CONF/risograph/settings"
-    case $wall_key in *DARK) wall_theme=dark ;; *) wall_theme=light ;; esac
-    ok "wallpaper $wall_name is gone: the $wall_theme theme shows $("$RDATA/bin/riso" get "$wall_key")"
-done
+ok "$(tilde "$CONF/risograph") (settings, wallpapers/ for your own)"
 
 # Themed files: rendered by riso, backed up first
 mkdir_noted "$CONF/foot" "$CONF/gtk-3.0" "$CONF/gtk-4.0"
 save "$CONF/foot/foot.ini"
 save_once "$CONF/gtk-3.0/settings.ini"
 save_once "$CONF/gtk-4.0/settings.ini"
-"$RDATA/bin/riso" render || die "riso render failed"
+run_riso render || die "riso render failed"
 ok "theme: sway colours, foot, GTK ($("$RDATA/bin/riso" get THEME))"
 
 # The screen's best mode, unless one was chosen before (riso display): a
 # VM's screen would open at the hypervisor's default, 1280x800 on QEMU.
-"$RDATA/bin/riso" display init 2>&1 | while IFS= read -r l; do ok "screen $l"; done
+run_riso display init 2>&1 | while IFS= read -r l; do ok "screen $l"; done
 
 if [ "$PROMPT" = 1 ]; then
+    # Where this install put the prompt, from $HOME when it is in your home.
+    case $RDATA in "$HOME"/*) prompt='$HOME/'"${RDATA#"$HOME"/}/prompt.sh" ;; *) prompt=$RDATA/prompt.sh ;; esac
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
         case $rc in
             *zshrc) [ -e "$rc" ] || [ "${SHELL##*/}" = zsh ] || continue ;;
             *bashrc) [ -e "$rc" ] || [ "${SHELL##*/}" = bash ] || continue ;;
         esac
-        add_block "$rc" '[ -r "$HOME/.local/share/risograph/prompt.sh" ] && . "$HOME/.local/share/risograph/prompt.sh"'
-        ok "prompt: ${rc#"$HOME"/} (RHOST, LHOST, TARGET, CASE)"
+        add_block "$rc" "[ -r \"$prompt\" ] && . \"$prompt\""
+        ok "prompt: $(tilde "$rc") (RHOST, LHOST, TARGET, CASE)"
     done
 else
     info "prompt skipped (--no-prompt)"
@@ -320,18 +522,20 @@ fi
 
 if [ "$TMUX" = 1 ]; then
     if [ -e "$HOME/.tmux.conf" ]; then tconf=$HOME/.tmux.conf; else tconf=$CONF/tmux/tmux.conf; mkdir_noted "$CONF/tmux"; fi
-    add_block "$tconf" 'source-file -q ~/.local/share/risograph/tmux.conf'
-    ok "tmux: ${tconf#"$HOME"/}"
+    add_block "$tconf" "source-file -q $(tilde "$RDATA")/tmux.conf"
+    ok "tmux: $(tilde "$tconf")"
 fi
 
 # ----------------------------------------------------------------- session
 step "Login screen"
 SESSION_FILE=/usr/share/wayland-sessions/risograph.desktop
 WRAPPER=/usr/local/bin/risograph-session
-if [ "$SESSION" = 0 ]; then
-    info "skipped (--no-session): from a text console, log in and run: riso start"
-elif [ -f "$SESSION_FILE" ] && [ -x "$WRAPPER" ] && grep -q 'riso" start' "$WRAPPER"; then
+SESSION_OK=0
+if [ -f "$SESSION_FILE" ] && [ -x "$WRAPPER" ] && grep -q 'riso" start' "$WRAPPER"; then
     ok "the Risograph session is there"
+    SESSION_OK=1
+elif [ "$SESSION" = 0 ]; then
+    info "skipped (--no-session): from a text console, log in and run: riso start"
 elif ask "Add a \"Risograph\" session to the login screen (sudo)?"; then
     tmp=$(mktemp -d)
     cat > "$tmp/risograph.desktop" <<'EOF'
@@ -350,68 +554,18 @@ EOF
 if [ -x "$HOME/.local/bin/riso" ]; then exec "$HOME/.local/bin/riso" start; fi
 exec sway
 EOF
-    if sudo install -D -m 644 "$tmp/risograph.desktop" "$SESSION_FILE" &&
-        sudo install -D -m 755 "$tmp/risograph-session" "$WRAPPER"; then
+    # The wrapper first, as the entry runs it: the login screen never shows
+    # one that cannot start. Each goes on the undo list once it is in.
+    if sudo install -D -m 755 "$tmp/risograph-session" "$WRAPPER" && created "sudo:$WRAPPER" &&
+        sudo install -D -m 644 "$tmp/risograph.desktop" "$SESSION_FILE" && created "sudo:$SESSION_FILE"; then
         ok "$SESSION_FILE"
-        created "sudo:$SESSION_FILE"
-        created "sudo:$WRAPPER"
+        SESSION_OK=1
     else
-        warn "not added: start the desktop from a console with: riso start"
+        warn "not added: from a text console, log in and run: riso start"
     fi
     rm -rf "$tmp"
 else
     info "skipped: from a text console, log in and run: riso start"
-fi
-
-# ----------------------------------------------------------------- rollback
-cat > "$BACKUP/rollback.sh" <<EOF
-#!/bin/sh
-# Undo the Risograph install of $STAMP: put the saved files back, remove
-# the ones it created and the blocks it added to your shell and tmux files.
-set -u
-B="$BACKUP"
-HOME_DIR="$HOME"
-EOF
-cat >> "$BACKUP/rollback.sh" <<'EOF'
-if [ -e "$B/undone" ]; then
-    echo "This install was already undone."
-    exit 0
-fi
-# Files Risograph replaced: the copies go back.
-while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    grep -qxF "$f" "$B/blocks" 2>/dev/null && continue    # only its block goes, below
-    rel=${f#"$HOME_DIR"/}
-    [ -e "$B/files/$rel" ] && cp -p "$B/files/$rel" "$f" && echo "restored $f"
-done < "$B/saved"
-# Files Risograph added a block to: the block goes and your later edits
-# stay (the copy from before the install is still in files/).
-if [ -f "$B/blocks" ]; then
-    while IFS= read -r f; do
-        [ -f "$f" ] || continue
-        sed -i '/^# >>> risograph >>>$/,/^# <<< risograph <<<$/d' "$f" && echo "cleaned $f"
-    done < "$B/blocks"
-fi
-# Newest first: a file goes before the folder it was made in.
-sed -n '1!G;h;$p' "$B/created" | while IFS= read -r f; do
-    case $f in
-        '') ;;
-        sudo:*) sudo rm -f "${f#sudo:}" && echo "removed ${f#sudo:}" ;;
-        # a folder you may have put things in: only if it is empty
-        rmdir:*) rmdir "${f#rmdir:}" 2>/dev/null && echo "removed ${f#rmdir:}" ;;
-        *) rm -rf "$f" && echo "removed $f" ;;
-    esac
-done
-fc-cache -f >/dev/null 2>&1
-date > "$B/undone"
-echo "Risograph is out. Log out and pick your old session."
-echo "Kept: your case folders, and the box you were on (~/.local/state/risograph)."
-EOF
-chmod 755 "$BACKUP/rollback.sh"
-if [ "$UPGRADE" = 1 ] && [ ! -s "$BACKUP/saved" ] && [ ! -s "$BACKUP/created" ] && [ ! -f "$BACKUP/blocks" ]; then
-    # Nothing new to undo: drop the empty backup.
-    rm -rf "$BACKUP"
-    BACKUP=
 fi
 
 # ------------------------------------------------------------------- check
@@ -424,22 +578,26 @@ if have sway; then
         ok "sway accepts the config"
     else
         warn "sway -C complains:"
-        printf '%s\n' "$out" | grep -i "error" | sed 's/^/      /' | tail -n 8
+        printf '%s\n' "$out" | grep -i "error" | tilde_lines | sed 's/^/      /' | tail -n 8
     fi
     rm -rf "$rt"
 fi
 if have foot; then
     if foot --check-config >/dev/null 2>&1; then ok "foot accepts foot.ini"
-    else warn "foot --check-config complains (an old foot?): $(foot --check-config 2>&1 | head -n 2)"; fi
+    else warn "foot --check-config complains (an old foot?): $(foot --check-config 2>&1 | head -n 2 | tilde_lines)"; fi
 fi
-"$RDATA/bin/riso" doctor || true
+run_riso doctor || true
 
 step "Done"
-if [ -z "$BACKUP" ]; then
-    for _d in "$STATE"/risograph/backup-*; do
-        [ -d "$_d" ] && [ ! -e "$_d/undone" ] && { BACKUP=$_d; break; }
-    done
+FINISHED=1
+info "undo: $(tilde "$BACKUP")/rollback.sh"
+if [ "$SESSION_OK" = 1 ]; then
+    printf '  Log out and pick %sRisograph%s on the login screen (or run %sriso start%s on a console).\n' "$B" "$X" "$B" "$X"
+else
+    printf '  Log out, then from a text console log in and run %sriso start%s.\n' "$B" "$X"
 fi
-if [ -n "$BACKUP" ]; then info "undo: $BACKUP/rollback.sh"; fi
-printf '  Log out and pick %sRisograph%s on the login screen (or run %sriso start%s on a console).\n' "$B" "$X" "$B" "$X"
-printf '  Then: %sSUPER T%s sets the box, %sSUPER F1%s shows every key, %sriso help%s the rest.\n' "$B" "$X" "$B" "$X" "$B" "$X"
+printf '  Then: %sSUPER T%s sets the box, %sSUPER F1%s shows the key sheet, %sriso help%s the rest.\n' "$B" "$X" "$B" "$X" "$B" "$X"
+case :$PATH: in
+    *":$HOME/.local/bin:"*) ;;
+    *) info "this shell does not have ~/.local/bin on its PATH yet: here, riso is ~/.local/bin/riso" ;;
+esac

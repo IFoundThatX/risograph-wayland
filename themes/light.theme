@@ -1,8 +1,5 @@
 # Risograph · Light — the site's `:root` tokens (styles/globals.css), as hex.
 # Read by the shell and by `riso theme`; KEY=#RRGGBB, nothing else.
-NAME=Light
-VARIANT=light
-WALLPAPER=lake-suwa
 
 # surfaces
 BG=#F7F4ED
