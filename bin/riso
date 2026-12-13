@@ -28,6 +28,8 @@ RSTATE=$STATE_HOME/risograph      # the target
 RRUN=$RUNTIME/risograph           # recording, LHOST, lock flag: gone at logout
 SETTINGS=$RCONF/settings
 TARGET=$RSTATE/target
+OUTPUTS=$CONF_HOME/sway/risograph/outputs.conf   # screen modes (riso display)
+REC=$RRUN/rec                     # the recording: PID, FILE, STARTED
 SHELL_DIR=$RDATA/shell            # qs -p: a ~/.config/quickshell/shell.qml
                                   # would hide any qs -c config
 
@@ -146,19 +148,25 @@ valid_setting() { # KEY VALUE
         TERM_THEME) case $2 in dark|match) ;; *) return 1 ;; esac ;;
         RENDERER) case $2 in software|gl) ;; *) return 1 ;; esac ;;
         CURSOR) case $2 in auto|software) ;; *) return 1 ;; esac ;;
-        MASTHEAD) [ "${#2}" -le 24 ] ;;
+        # Characters, not bytes: dash counts ${#2} in bytes, so an accent
+        # would count twice.
+        MASTHEAD) [ "$(printf '%s' "$2" | wc -m)" -le 24 ] ;;
         WALLPAPER_DARK|WALLPAPER_LIGHT) wallpaper_path "$2" >/dev/null ;;
-        CASES|SHOTS|VIDEOS) [ -n "$2" ] ;;
+        # Absolute: a relative one would land wherever riso was started from
+        # (a terminal, the shell, a sway key).
+        CASES|SHOTS|VIDEOS) case $2 in /*|"~"|"~/"*) ;; *) return 1 ;; esac ;;
         *) return 1 ;;
     esac
 }
 
 set_setting() { # KEY VALUE
     valid_setting "$1" "$2" || return 1
+    # A file that cannot be read would be replaced by this one setting.
+    [ ! -e "$SETTINGS" ] || [ -r "$SETTINGS" ] || return 1
     mkdir -p "$RCONF"
     {
         if [ -r "$SETTINGS" ]; then grep -v "^$1=" "$SETTINGS" || true
-        else printf '# Risograph settings: riso set KEY VALUE (riso help settings)\n'
+        else printf '# Risograph settings: riso set KEY VALUE, riso settings lists them all.\n'
         fi
         printf '%s=%s\n' "$1" "$2"
     } | write_atomic "$SETTINGS"
@@ -167,16 +175,18 @@ set_setting() { # KEY VALUE
 # Why set_setting failed, for die. The owner by kind, not by name: this
 # can end up on screen, in a recording.
 not_saved() { # what
-    if [ -d "$RCONF" ] && [ ! -w "$RCONF" ]; then
-        case $(stat -c %u "$RCONF" 2>/dev/null) in
-            0) _ns_who=" (it belongs to root)" ;;
-            "$(id -u)") _ns_who= ;;
-            *) _ns_who=" (it belongs to another user)" ;;
-        esac
-        printf 'could not save %s: %s is not writable%s' "$1" "$(tilde "$RCONF")" "$_ns_who"
+    if [ -d "$RCONF" ] && [ ! -w "$RCONF" ]; then _ns_f=$RCONF; _ns_not=writable
+    elif [ -e "$SETTINGS" ] && [ ! -r "$SETTINGS" ]; then _ns_f=$SETTINGS; _ns_not=readable
     else
         printf 'could not save %s in %s' "$1" "$(tilde "$SETTINGS")"
+        return
     fi
+    case $(stat -c %u "$_ns_f" 2>/dev/null) in
+        0) _ns_who=" (it belongs to root)" ;;
+        "$(id -u)") _ns_who= ;;
+        *) _ns_who=" (it belongs to another user)" ;;
+    esac
+    printf 'could not save %s: %s is not %s%s' "$1" "$(tilde "$_ns_f")" "$_ns_not" "$_ns_who"
 }
 
 hint_values() {
@@ -190,7 +200,7 @@ hint_values() {
         CURSOR) echo "auto | software (next login)" ;;
         MASTHEAD) echo "up to 24 characters; a final X is stamped in red" ;;
         WALLPAPER_DARK|WALLPAPER_LIGHT) echo "a name from riso wall list" ;;
-        CASES|SHOTS|VIDEOS) echo "a directory" ;;
+        CASES|SHOTS|VIDEOS) echo "a directory: an absolute path or ~/…" ;;
         *) echo "?" ;;
     esac
 }
@@ -218,6 +228,13 @@ after_setting() {
         WALLPAPER_DARK|WALLPAPER_LIGHT) : ;;
         DND) osd_call toggle "$( [ "$2" = on ] && echo "QUIET ON" || echo "QUIET OFF")" ;;
         RENDERER|CURSOR) info "takes effect at the next login" ;;
+        # The target file names the box's folder for the prompt and the
+        # shell: it follows, and the folder is made in the new place.
+        CASES) load_target
+            if [ -n "$G_NAME" ]; then
+                save_target || die "could not save the target"
+                ensure_case
+            fi ;;
     esac
 }
 
@@ -236,9 +253,12 @@ cmd_settings() {
 
 # ------------------------------------------------------------------ shell IPC
 # Best effort: the desktop may not be running (a console, an SSH session).
+# A stuck shell may never reply, so a call gives up after 5 seconds, which
+# a shell that is only busy (a VM under load) still makes.
 ipc() {
     have qs || return 1
-    qs ipc -p "$SHELL_DIR" call riso "$@" >/dev/null 2>&1
+    if have timeout; then timeout 5 qs ipc -p "$SHELL_DIR" call riso "$@"
+    else qs ipc -p "$SHELL_DIR" call riso "$@"; fi >/dev/null 2>&1
 }
 osd_call() { ipc osd "$1" "$2" "${3:-}" || true; }
 
@@ -276,6 +296,13 @@ load_theme() { # name: sets T_<KEY>
     done
 }
 
+# The theme in use, or the dark theme's colours when its file is missing or
+# broken: what locks the screen or says what failed must not fail itself.
+current_theme() {
+    load_theme "$(setting THEME)" 2>/dev/null ||
+        { T_BG=#191714; T_CARD=#24211E; T_FG=#E8E3D8; T_RED=#F55E47; T_CYAN=#39BCD0; }
+}
+
 # Render a template: {{KEY}} is the colour (#RRGGBB), {{KEY.raw}} the same
 # without the hash, plus a few settings. Values are checked hex or numbers,
 # so none of them can break the sed program.
@@ -289,10 +316,6 @@ render_text() { # template
     _r_prog="${_r_prog}s|{{FONT_SIZE}}|$R_FONT_SIZE|g${NL}s|{{TERM_INITIAL}}|$R_TERM_INITIAL|g${NL}"
     _r_prog="${_r_prog}s|{{BORDER}}|$R_BORDER|g${NL}"
     sed "$_r_prog" "$1"
-}
-render() { # template output
-    [ -r "$1" ] || return 1
-    render_text "$1" | write_atomic "$2"
 }
 
 gtk_theme_for() { # dark|light: the best GTK theme this machine has
@@ -351,9 +374,11 @@ apply_theme() {
     else R_TERM_INITIAL=dark; fi
 
     _tpl=$RDATA/templates
-    [ -d "$_tpl" ] || die "templates missing: $(tilde "$_tpl") (reinstall?)"
-    render "$_tpl/sway-theme.conf" "$CONF_HOME/sway/risograph/theme.conf" || die "could not write the sway theme"
-    [ -r "$_tpl/foot.ini" ] || die "templates missing: $(tilde "$_tpl/foot.ini") (reinstall?)"
+    for _f in sway-theme.conf foot.ini; do
+        [ -r "$_tpl/$_f" ] || die "templates missing: $(tilde "$_tpl/$_f") (reinstall?)"
+    done
+    render_text "$_tpl/sway-theme.conf" | write_atomic "$CONF_HOME/sway/risograph/theme.conf" ||
+        die "could not write the sway theme"
     _fver=$(foot_version) || _fver=999999
     render_text "$_tpl/foot.ini" | foot_compat "$_fver" | write_atomic "$CONF_HOME/foot/foot.ini" ||
         die "could not write foot.ini"
@@ -438,11 +463,10 @@ foot_signal() { # USR1|USR2
 }
 
 # Title bars on windows that are already open: sway applies for_window rules
-# only to new ones.
+# only to new ones. R_BORDER is apply_theme's.
 sway_titles() {
-    _b=$( [ "$(setting TITLEBARS)" = on ] && echo normal || echo pixel )
-    swaymsg "[tiling] border $_b 2" >/dev/null 2>&1 || true
-    swaymsg "[floating] border $_b 2" >/dev/null 2>&1 || true
+    swaymsg "[tiling] border $R_BORDER 2" >/dev/null 2>&1 || true
+    swaymsg "[floating] border $R_BORDER 2" >/dev/null 2>&1 || true
 }
 
 cmd_theme() {
@@ -459,8 +483,6 @@ cmd_theme() {
 }
 
 # --------------------------------------------------------------- wallpapers
-wallpaper_dirs() { printf '%s\n%s\n' "$RCONF/wallpapers" "$RDATA/wallpapers"; }
-
 wallpaper_path() { # name → file
     case $1 in ''|*/*|.*) return 1 ;; esac
     for _wd in "$RCONF/wallpapers" "$RDATA/wallpapers"; do
@@ -539,7 +561,7 @@ save_target() {
     # The case folder rides along, so the prompt and the shell need not
     # know how a name becomes a folder.
     G_CASE=
-    [ -n "$G_NAME" ] && G_CASE=$(expand "$(setting CASES)")/$(slugify "$G_NAME")
+    [ -n "$G_NAME" ] && G_CASE=$(case_of "$G_NAME")
     {
         for _k in $TARGET_KEYS; do eval "printf '%s=%s\n' \"\$_k\" \"\$G_$_k\""; done
     } | write_atomic "$TARGET"
@@ -577,10 +599,17 @@ level_key() {
 }
 slugify() { lower "$1" | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
 
+case_of() { # box name → its folder
+    printf '%s/%s\n' "$(expand "$(setting CASES)")" "$(slugify "$1")"
+}
 case_dir() { # the box's folder, if a name is set
     load_target
     [ -n "$G_NAME" ] || return 1
-    printf '%s/%s\n' "$(expand "$(setting CASES)")" "$(slugify "$G_NAME")"
+    case_of "$G_NAME"
+}
+# The box's folder when it is there, for what opens in it.
+box_dir() {
+    _bd=$(case_dir) && [ -d "$_bd" ] && printf '%s\n' "$_bd"
 }
 
 # The VPN address (tun*, wg*, tap*, ppp*), else the address of the interface
@@ -650,12 +679,16 @@ EOF
 }
 
 # The folders of a box, as S4vitar's mkt makes them. shots/ comes with the
-# first screenshot (riso shot).
+# first screenshot (riso shot). The target is loaded here, not in a
+# subshell: notes.md is written from it.
 ensure_case() {
-    _cd=$(case_dir) || return 0
+    load_target
+    [ -n "$G_NAME" ] || return 0
+    _cd=$(case_of "$G_NAME")
     mkdir -p "$_cd/content" "$_cd/nmap" "$_cd/exploits" "$_cd/scripts" ||
         { warn "could not create $(tilde "$_cd")"; return 0; }
-    [ -e "$_cd/notes.md" ] || notes_template > "$_cd/notes.md"
+    # An empty one gets the skeleton too: an earlier riso could leave one.
+    [ -s "$_cd/notes.md" ] || notes_template > "$_cd/notes.md"
 }
 
 show_target() {
@@ -706,6 +739,10 @@ cmd_target() {
     if [ "$G_IP" != "$_old_ip" ] && { [ -z "$_name" ] || [ "$_name" != "$_old_name" ]; }; then
         G_NAME=; G_PLATFORM=; G_LEVEL=; G_STARTED=; G_OWN_USER=; G_OWN_ROOT=
     elif [ -n "$_name" ] && [ "$_name" != "$_old_name" ]; then
+        # Another box at the same address (Proving Grounds reuses them)
+        # brings its own platform and level; a box named only now keeps
+        # what it was set with.
+        if [ -n "$_old_name" ]; then G_PLATFORM=; G_LEVEL=; fi
         G_STARTED=; G_OWN_USER=; G_OWN_ROOT=
     fi
     [ -n "$_name" ] && G_NAME=$_name
@@ -731,7 +768,7 @@ target_own() { # user|root
     # the stamp (for a second take), `riso target own undo` starts over.
     if [ -n "$_when" ]; then
         _t=$(elapsed $((_when - ${G_STARTED:-$_when})))
-        osd_call owned "$_what" "$_t"
+        osd_call owned "$_what" "$((_when - ${G_STARTED:-$_when}))"
         say "$(lower "$_what") already owned  ${c_d}$_t${c_x}"
         return
     fi
@@ -741,8 +778,10 @@ target_own() { # user|root
     esac
     save_target || die "could not save the target"
     _t=$(elapsed $((_now - ${G_STARTED:-$_now})))
-    osd_call owned "$_what" "$_t"
-    notify normal "$_what OWNED" "${G_NAME:-$G_IP} in $_t"
+    # The stamp is the announcement; a notice beside it would only say it
+    # again (and be held while quiet is on). It gets seconds, and spells
+    # them out itself.
+    osd_call owned "$_what" "$((_now - ${G_STARTED:-$_now}))"
     say "$(lower "$_what") owned  ${c_d}$_t${c_x}"
 }
 
@@ -770,16 +809,21 @@ target_hosts() {
     load_target
     _mode=add
     case ${1:-} in remove|clear) _mode=remove; shift ;; add) shift ;; esac
-    _names=$*
     if [ "$_mode" = add ]; then
         [ -n "$G_IP" ] || die "no target set"
-        if [ -z "$_names" ]; then
+        # glibc skips a line whose first word is not an address
+        case $G_IP in
+            *:*) ;;
+            *[!0-9.]*) die "the target is set by name ($G_IP): /etc/hosts needs its address" ;;
+        esac
+        if [ $# -eq 0 ]; then
             [ -n "$G_NAME" ] || die "name the host: riso target hosts inkblot.htb"
             _n=$(lower "$G_NAME")
-            case $G_PLATFORM in htb) _names="$_n.htb" ;; thm) _names="$_n.thm" ;; *) _names=$_n ;; esac
+            case $G_PLATFORM in htb) set -- "$_n.htb" ;; thm) set -- "$_n.thm" ;; *) set -- "$_n" ;; esac
         fi
-        for _h in $_names; do valid_host "$_h" || die "not a hostname: $_h"; done
+        for _h in "$@"; do valid_host "$_h" || die "not a hostname: $_h"; done
     fi
+    _names=$*
     _new=$(mktemp) || die "mktemp failed"
     awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' /etc/hosts > "$_new"
     if [ "$_mode" = add ]; then
@@ -845,9 +889,8 @@ term_in() { # dir [command...]
 }
 
 cmd_term() {
-    _dir=$HOME
-    if [ "${1:-}" = --home ]; then shift
-    elif _cd=$(case_dir) && [ -d "$_cd" ]; then _dir=$_cd; fi
+    if [ "${1:-}" = --home ]; then shift; _dir=$HOME
+    else _dir=$(box_dir) || _dir=$HOME; fi
     [ "${1:-}" = -- ] && shift
     term_in "$_dir" "$@"
 }
@@ -867,8 +910,7 @@ cmd_open() {
         burp) spawn_first burpsuite burpsuite-pro BurpSuitePro ||
                 die "Burp Suite is not installed" ;;
         files)
-            _dir=$HOME
-            if _cd=$(case_dir) && [ -d "$_cd" ]; then _dir=$_cd; fi
+            _dir=$(box_dir) || _dir=$HOME
             for _fm in thunar nautilus nemo pcmanfm-qt pcmanfm dolphin; do
                 if have "$_fm"; then setsid -f "$_fm" "$_dir" >/dev/null 2>&1 </dev/null; return 0; fi
             done
@@ -971,13 +1013,13 @@ cmd_copy() {
 stamp_now() { date +%Y%m%d-%H%M%S; }
 
 shot_dir() {
-    if _cd=$(case_dir) && [ -d "$_cd" ]; then printf '%s/shots\n' "$_cd"
+    if _sd=$(box_dir); then printf '%s/shots\n' "$_sd"
     else expand "$(setting SHOTS)"; fi
 }
 
 # slurp in the theme's ink: a red 2px rule, the screen dimmed a little.
 slurp_style() {
-    load_theme "$(setting THEME)" 2>/dev/null || { T_RED=#E8412C; T_CYAN=#17A8C4; }
+    current_theme
     printf '%s\n' "-b 16130f55 -c ${T_RED#\#}ff -s 00000000 -B ${T_CYAN#\#}88 -w 2"
 }
 
@@ -1019,20 +1061,38 @@ cmd_shot() {
     say "$_file"
 }
 
-rec_file() { printf '%s/rec\n' "$RRUN"; }
+rec_get() { # KEY: its value in the recording's state file
+    sed -n "s/^$1=//p" "$REC" 2>/dev/null
+}
 
 rec_running() {
-    [ -r "$(rec_file)" ] || return 1
-    _rp=$(sed -n 's/^PID=//p' "$(rec_file)")
+    _rp=$(rec_get PID)
     [ -n "$_rp" ] && kill -0 "$_rp" 2>/dev/null
+}
+
+# One start or stop at a time: a key held down or pressed twice must not
+# start a second wf-recorder, which nothing would stop. The lock is a link
+# to riso's process id, so one left by a riso that was killed is taken over.
+rec_lock() {
+    mkdir -p "$RRUN" || die "cannot write $(tilde "$RRUN")"
+    if ! ln -s "$$" "$RRUN/rec.lock" 2>/dev/null; then
+        _lk=$(readlink "$RRUN/rec.lock" 2>/dev/null) || _lk=
+        if [ -n "$_lk" ] && kill -0 "$_lk" 2>/dev/null; then die "a recording is starting or stopping"; fi
+        rm -f "$RRUN/rec.lock"
+        ln -s "$$" "$RRUN/rec.lock" 2>/dev/null || die "a recording is starting or stopping"
+    fi
+    trap 'rm -f "$RRUN/rec.lock"' EXIT
+    trap 'exit 1' HUP INT TERM
 }
 
 cmd_rec() {
     case ${1:-toggle} in
-        toggle) if rec_running; then rec_stop; else shift 2>/dev/null; rec_start "$@"; fi ;;
-        start) shift; rec_start "$@" ;;
-        stop) rec_stop ;;
-        status) if rec_running; then sed -n 's/^FILE=//p' "$(rec_file)"; else say "not recording"; fi ;;
+        # dash leaves the script when shift has nothing to shift
+        toggle) rec_lock
+            if rec_running; then rec_stop; else [ $# -gt 0 ] && shift; rec_start "$@"; fi ;;
+        start) rec_lock; shift; rec_start "$@" ;;
+        stop) rec_lock; rec_stop ;;
+        status) if rec_running; then rec_get FILE; else say "not recording"; fi ;;
         *) die "usage: riso rec [start [screen|region]|stop|toggle|status]" ;;
     esac
 }
@@ -1042,9 +1102,8 @@ rec_start() {
     rec_running && die "already recording"
     _dir=$(expand "$(setting VIDEOS)"); mkdir -p "$_dir" || die "cannot write $(tilde "$_dir")"
     _file=$_dir/riso-$(stamp_now).mp4
-    set -- ${1:-screen}
     _geo=
-    case $1 in
+    case ${1:-screen} in
         region) have slurp || die "slurp is not installed"
                 # shellcheck disable=SC2046
                 _geo=$(slurp -d $(slurp_style)) || exit 0 ;;
@@ -1061,18 +1120,28 @@ rec_start() {
     _pid=$!
     sleep 0.4
     kill -0 "$_pid" 2>/dev/null || die "wf-recorder stopped at once: $(tail -n 1 "$RRUN/rec.log")"
-    printf 'PID=%s\nFILE=%s\nSTARTED=%s\n' "$_pid" "$_file" "$(date +%s)" | write_atomic "$(rec_file)"
+    printf 'PID=%s\nFILE=%s\nSTARTED=%s\n' "$_pid" "$_file" "$(date +%s)" | write_atomic "$REC"
     say "recording: $(tilde "$_file")"
 }
 
 rec_stop() {
-    rec_running || { rm -f "$(rec_file)"; die "not recording"; }
-    _pid=$(sed -n 's/^PID=//p' "$(rec_file)")
-    _file=$(sed -n 's/^FILE=//p' "$(rec_file)")
+    # wf-recorder that ended by itself (a full disk, an encoder error) left
+    # its file named here: the shell asks for this stop to clear it, and
+    # the user learns the recording is over and where it went.
+    if ! rec_running; then
+        _file=$(rec_get FILE)
+        rm -f "$REC"
+        [ -n "$_file" ] || die "not recording"
+        notify critical "Recording ended by itself" "wf-recorder stopped · $(tilde "$_file")"
+        say "ended by itself: $(tilde "$_file")"
+        return 0
+    fi
+    _pid=$(rec_get PID)
+    _file=$(rec_get FILE)
     kill -INT "$_pid" 2>/dev/null
     _i=0
     while kill -0 "$_pid" 2>/dev/null && [ $_i -lt 50 ]; do sleep 0.1; _i=$((_i + 1)); done
-    rm -f "$(rec_file)"
+    rm -f "$REC"
     notify normal "Recording saved" "$(tilde "$_file")"
     say "saved: $(tilde "$_file")"
 }
@@ -1080,7 +1149,7 @@ rec_stop() {
 # ------------------------------------------------------------- sound, light
 vol_read() { # prints "percent muted(0|1)"
     if have wpctl; then
-        wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '
+        LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '
             { v = int($2 * 100 + 0.5); m = ($0 ~ /MUTED/) ? 1 : 0; print v, m }'
     elif have pactl; then
         _pv=$(LC_ALL=C pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | awk -F/ 'NR == 1 { gsub(/[ %]/, "", $2); print $2 }')
@@ -1092,6 +1161,8 @@ vol_read() { # prints "percent muted(0|1)"
 }
 
 cmd_vol() {
+    case ${1:-} in up|down|mute|mic|'') ;; *) die "usage: riso vol [up|down|mute|mic]" ;; esac
+    have wpctl || have pactl || die "neither wpctl nor pactl is installed"
     _step=5
     if have wpctl; then
         case ${1:-} in
@@ -1099,26 +1170,25 @@ cmd_vol() {
             down) wpctl set-volume @DEFAULT_AUDIO_SINK@ "$_step%-" ;;
             mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
             mic) wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
-            '') ;;
-            *) die "usage: riso vol [up|down|mute|mic]" ;;
         esac
-    elif have pactl; then
+    else
         case ${1:-} in
             up) pactl set-sink-mute @DEFAULT_SINK@ 0
+                # Up to 100% and no further, as wpctl's -l 1.0. A step, not
+                # a level: the channels keep their balance.
                 _cv=$(vol_read | cut -d' ' -f1)
-                [ "${_cv:-0}" -lt 100 ] && pactl set-sink-volume @DEFAULT_SINK@ "+$_step%" ;;
+                if is_int_between "$_cv" 0 99; then
+                    _up=$((100 - _cv)); [ "$_up" -le "$_step" ] || _up=$_step
+                    pactl set-sink-volume @DEFAULT_SINK@ "+$_up%"
+                fi ;;
             down) pactl set-sink-volume @DEFAULT_SINK@ "-$_step%" ;;
             mute) pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
             mic) pactl set-source-mute @DEFAULT_SOURCE@ toggle ;;
-            '') ;;
-            *) die "usage: riso vol [up|down|mute|mic]" ;;
         esac
-    else
-        die "neither wpctl nor pactl is installed"
     fi >/dev/null 2>&1
     if [ "${1:-}" = mic ]; then
         if have wpctl; then
-            _mv=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
+            _mv=$(LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
         else
             _mv=$(LC_ALL=C pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null | sed 's/yes/MUTED/')
         fi
@@ -1137,19 +1207,22 @@ cmd_vol() {
     return 0
 }
 
+# The backlight in percent, or nothing. Backlights only: without -c,
+# brightnessctl takes the first device it finds, which in a VM is a
+# keyboard LED.
+bright_read() {
+    brightnessctl -m -c backlight 2>/dev/null | awk -F, '{ gsub(/%/, "", $4); print $4; exit }'
+}
+
 cmd_bright() {
+    case ${1:-} in up|down|'') ;; *) die "usage: riso bright [up|down]" ;; esac
     have brightnessctl || die "brightnessctl is not installed"
-    # Backlights only: without -c, brightnessctl takes the first device it
-    # finds, which in a VM is a keyboard LED.
-    _b=$(brightnessctl -m -c backlight 2>/dev/null | awk -F, '{ gsub(/%/, "", $4); print $4; exit }')
-    [ -n "$_b" ] || { [ -t 2 ] && warn "no backlight here (a VM screen has none)"; return 0; }
+    [ -n "$(bright_read)" ] || { [ -t 2 ] && warn "no backlight here (a VM screen has none)"; return 0; }
     case ${1:-} in
         up) brightnessctl -q -c backlight set 5%+ ;;
         down) brightnessctl -q -c backlight set 5%- ;;
-        '') ;;
-        *) die "usage: riso bright [up|down]" ;;
     esac
-    _b=$(brightnessctl -m -c backlight 2>/dev/null | awk -F, '{ gsub(/%/, "", $4); print $4; exit }')
+    _b=$(bright_read)
     osd_call brightness "BRIGHTNESS" "${_b:-0}"
 }
 
@@ -1191,24 +1264,32 @@ best_mode() { # a screens() line
         }'
 }
 
+# outputs.conf, with its header when it is new.
+outputs_init() {
+    [ -f "$OUTPUTS" ] && return 0
+    mkdir -p "${OUTPUTS%/*}" && printf '# riso display: screen modes kept across logins\n' > "$OUTPUTS"
+}
+# Forget the mode kept for a screen.
+drop_output() { # name
+    grep -v "^output $1 " "$OUTPUTS" | write_atomic "$OUTPUTS"
+}
+
 # Each screen without a mode of its own in outputs.conf gets its best one;
 # with --reset, every screen does. In the session it applies at once.
 display_best() { # [--reset]
-    _conf=$CONF_HOME/sway/risograph/outputs.conf
-    mkdir -p "${_conf%/*}" || die "cannot write $(tilde "${_conf%/*}")"
-    [ -f "$_conf" ] || printf '# riso display: screen modes kept across logins\n' > "$_conf"
+    outputs_init || die "cannot write $(tilde "$OUTPUTS")"
     _all=$(screens)
     [ -n "$_all" ] || { info "no screen found in /sys/class/drm"; return 0; }
     printf '%s\n' "$_all" | while read -r _n _v _modes; do
         if [ "${1:-}" = --reset ]; then
-            grep -v "^output $_n " "$_conf" | write_atomic "$_conf"
-        elif grep -q "^output $_n " "$_conf"; then
-            say "$_n: $(sed -n "s/^output $_n mode *\(--custom \)*//p" "$_conf" | head -n 1) (chosen before)"
+            drop_output "$_n"
+        elif grep -q "^output $_n " "$OUTPUTS"; then
+            say "$_n: $(sed -n "s/^output $_n mode *\(--custom \)*//p" "$OUTPUTS" | head -n 1) (chosen before)"
             continue
         fi
         _best=$(best_mode "$_n $_v $_modes")
         if [ -n "$_best" ]; then
-            printf 'output %s mode %s\n' "$_n" "$_best" >> "$_conf"
+            printf 'output %s mode %s\n' "$_n" "$_best" >> "$OUTPUTS"
             say "$_n: $_best"
         else
             say "$_n: ${_modes%% *}, its own"
@@ -1228,7 +1309,6 @@ cmd_display() {
     have jq || die "jq is not installed"
     _out=$(focused_output)
     [ -n "$_out" ] || die "no output"
-    _conf=$CONF_HOME/sway/risograph/outputs.conf
     case ${1:-} in
         ''|list)
             swaymsg -t get_outputs -r | jq -r --arg o "$_out" '.[] | select(.name == $o) |
@@ -1248,32 +1328,28 @@ cmd_display() {
     _flag=
     printf '%s\n' "$_known" | grep -qx "${_mode%@*}" || _flag=--custom
     swaymsg output "$_out" mode $_flag "$_mode" >/dev/null || die "the output refused $_mode"
-    {
-        [ -f "$_conf" ] && grep -v "^output $_out " "$_conf"
-        printf 'output %s mode %s %s\n' "$_out" "$_flag" "$_mode"
-    } | sed 's/  */ /g' | write_atomic "$_conf"
+    { outputs_init && drop_output "$_out" &&
+        printf 'output %s mode %s\n' "$_out" "${_flag:+$_flag }$_mode" >> "$OUTPUTS"; } ||
+        die "could not save the mode in $(tilde "$OUTPUTS")"
     say "$_out: $_mode (kept for the next login; riso display auto picks the best again)"
 }
 
 # ----------------------------------------------------------------- session
+# swaylock in the theme's background, when the shell cannot lock.
+swaylock_now() {
+    current_theme
+    swaylock -f -c "${T_BG#\#}"
+}
+
 cmd_lock() {
     ipc lock && return 0
-    if have swaylock; then
-        load_theme "$(setting THEME)" 2>/dev/null || T_BG=#191714
-        exec swaylock -f -c "${T_BG#\#}"
-    fi
-    die "the shell is not running and swaylock is not installed"
+    have swaylock || die "the shell is not running and swaylock is not installed"
+    swaylock_now
 }
 
 cmd_dnd() {
-    case ${1:-toggle} in
-        on|off) _v=$1 ;;
-        toggle) _v=$( [ "$(setting DND)" = on ] && echo off || echo on ) ;;
-        *) die "usage: riso dnd [on|off|toggle]" ;;
-    esac
-    set_setting DND "$_v" || die "$(not_saved "Quiet")"
-    after_setting DND "$_v"
-    say "quiet: $_v"
+    case ${1:-toggle} in on|off|toggle) ;; *) die "usage: riso dnd [on|off|toggle]" ;; esac
+    cmd_set DND "${1:-toggle}"
 }
 
 # What the login (display manager or console) runs: the environment, then
@@ -1284,6 +1360,17 @@ cmd_start() {
     # key bindings need riso (and pipx tools) on the PATH.
     case :$PATH: in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
     export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway XDG_SESSION_TYPE=wayland
+    # Wayland needs a runtime folder, and a login without logind has none:
+    # riso's fallback becomes it, so riso, the shell and the prompt all
+    # use the same one.
+    if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+        # In /tmp anyone could have put a link there first: only a real
+        # folder of ours will do (the sticky bit then keeps it ours).
+        mkdir -p -m 700 "$RUNTIME" 2>/dev/null
+        { [ -d "$RUNTIME" ] && [ ! -L "$RUNTIME" ] && [ -O "$RUNTIME" ] && chmod 700 "$RUNTIME"; } ||
+            die "no XDG_RUNTIME_DIR, and $RUNTIME is not ours to use"
+        export XDG_RUNTIME_DIR="$RUNTIME"
+    fi
     data_dirs
     # riso session can tell this login apart from the plain "Sway" entry.
     export RISO_START=1
@@ -1334,10 +1421,17 @@ cmd_session() {
 # A line of the session's own in the shell log (stderr, see cmd_session).
 log_line() { printf '== %s  %s\n' "$(date '+%F %T')" "$*" >&2; }
 
-# What a person needs from a shell log: the lines that say what failed.
+# What a person needs from a shell log: the lines that say what failed,
+# without the shell's own folder in front of its files, and with the home
+# folder as ~ (they go on screen, maybe into a recording).
 log_errors() { # file
     [ -r "$1" ] || return 0
-    sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -v '^== ' |
+    _le_q='s/[][\.*^$#]/\\&/g'   # the folders as literal sed patterns
+    _le_shell=$(printf '%s' "$SHELL_DIR" | sed "$_le_q")
+    _le_home=$(printf '%s' "$HOME" | sed "$_le_q")
+    sed -e 's/\x1b\[[0-9;]*m//g' -e "s#file://$_le_shell/##g" \
+        -e "s#$_le_home\([^[:alnum:]._-]\)#~\1#g" -e "s#$_le_home\$#~#" "$1" |
+        grep -v '^== ' |
         grep -iE 'error|fatal|fail|could not|cannot|unable|not installed|unavailable|abort|segmentation' |
         awk '!seen[$0]++' | head -n 12 | cut -c1-200
 }
@@ -1355,10 +1449,10 @@ log_advice() { # file exit-status
         '') echo "The shell keeps failing to start (exit status $2)." ;;
         *)
             # A hard error before a warning that merely mentions a failure;
-            # without the log level and the shell's own folder in front.
+            # without the log level in front.
             _lf=$(printf '%s\n' "$_la" | grep -iE 'fatal|error|could not|cannot|not installed|unavailable' | head -n 1)
             [ -n "$_lf" ] || _lf=$(printf '%s\n' "$_la" | head -n 1)
-            _lf=$(printf '%s\n' "$_lf" | sed -e 's/^ *\(FATAL\|ERROR\|CRITICAL\|WARN\)[^:]*: //' -e "s#file://$SHELL_DIR/##g")
+            _lf=$(printf '%s\n' "$_lf" | sed 's/^ *\(FATAL\|ERROR\|CRITICAL\|WARN\)[^:]*: //')
             echo "The shell keeps failing to start: $(printf '%s' "$_lf" | cut -c1-100)" ;;
     esac
 }
@@ -1451,7 +1545,7 @@ session_supervise() {
         if [ -n "$_swaypid" ]; then kill -0 "$_swaypid" 2>/dev/null && [ -S "$SWAYSOCK" ]
         else [ -S "$_sock" ]; fi
     }
-    _fails=0; _fallback=0
+    _fails=0
     while :; do
         rm -f "$RRUN/restart"
         _t0=$(date +%s)
@@ -1472,11 +1566,11 @@ session_supervise() {
         sway_alive || break                                       # sway is gone
         if [ $(( $(date +%s) - _t0 )) -lt 30 ]; then _fails=$((_fails + 1)); else _fails=0; fi
         # sway keeps a crashed lock locked; only a lock client can open it.
+        # swaylock takes over, and the flag goes to 0 so that the next
+        # shell starts unlocked: a new lock, later, can be rescued again.
         if [ "$(cat "$RRUN/locked" 2>/dev/null)" = 1 ]; then
-            if [ "$_fails" -ge 3 ] && [ "$_fallback" = 0 ] && have swaylock; then
-                _fallback=1
-                load_theme "$(setting THEME)" 2>/dev/null || T_BG=#191714
-                swaylock -f -c "${T_BG#\#}" >/dev/null 2>&1 || true
+            if [ "$_fails" -ge 3 ] && have swaylock; then
+                swaylock_now >/dev/null 2>&1 || true
                 printf '0\n' > "$RRUN/locked"
             fi
             sleep 2
@@ -1493,12 +1587,6 @@ session_supervise() {
     return 0
 }
 
-# Does the running shell answer? (A stuck one may never reply: 5 seconds.)
-shell_answers() {
-    if have timeout; then timeout 5 qs ipc -p "$SHELL_DIR" call riso ping >/dev/null 2>&1
-    else ipc ping; fi
-}
-
 # While the shell starts: once it answers there is nothing to do. If it has
 # not answered after 30 seconds (stuck before its first frame), the message
 # bar comes up, and goes away again when it does answer.
@@ -1506,7 +1594,7 @@ shell_watch() { # qs pid
     _sw_t=0
     while sleep "$( [ "$_sw_t" -lt 30 ] && echo 3 || echo 15 )"; do
         kill -0 "$1" 2>/dev/null || return 0
-        if shell_answers; then nag_close; return 0; fi
+        if ipc ping; then nag_close; return 0; fi
         _sw_t=$((_sw_t + 3))
         [ "$_sw_t" -eq 30 ] &&
             session_fallback "The shell is running but has not drawn the desktop yet." "$(log_errors "$_log")"
@@ -1519,8 +1607,7 @@ shell_watch() { # qs pid
 session_fallback() { # message [details]
     log_line "on screen: $1"
     [ -n "${SWAYSOCK:-}" ] && have swaymsg || return 0
-    load_theme "$(setting THEME)" 2>/dev/null ||
-        { T_BG=#191714; T_CARD=#24211E; T_FG=#E8E3D8; T_RED=#F55E47; }
+    current_theme
     # sway paints every background, a plain colour too, through swaybg.
     if have swaybg; then
         _fw=$(wallpaper_path "$(shown_wallpaper "$(setting THEME)")") || _fw=
@@ -1560,14 +1647,18 @@ cmd_restart() {
     mkdir -p "$RRUN"
     _sp=$(cat "$RRUN/session.pid" 2>/dev/null || true)
     if [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null; then
+        # Read first: once the shell quits, the supervisor writes the next
+        # one's pid here.
+        _qp=$(cat "$RRUN/shell.pid" 2>/dev/null || true)
         : > "$RRUN/restart"
         qs kill -p "$SHELL_DIR" >/dev/null 2>&1 || true
         # A shell stuck too deep to hear that goes the hard way.
-        _qp=$(cat "$RRUN/shell.pid" 2>/dev/null || true)
         if [ -n "$_qp" ]; then
             _i=0
             while kill -0 "$_qp" 2>/dev/null && [ "$_i" -lt 6 ]; do sleep 0.5; _i=$((_i + 1)); done
-            kill -0 "$_qp" 2>/dev/null && kill -9 "$_qp" 2>/dev/null
+            case $(cat "/proc/$_qp/comm" 2>/dev/null) in
+                qs|quickshell) kill -9 "$_qp" 2>/dev/null ;;
+            esac
         fi
         say "shell restarted"
     else
@@ -1586,10 +1677,10 @@ cmd_doctor() {
     _no()   { printf '  %sx%s %-14s %s\n' "$c_red" "$c_x" "$1" "$2"; _bad=1; }
     _meh()  { printf '  %s-%s %-14s %s%s%s\n' "$c_d" "$c_x" "$1" "$c_d" "$2" "$c_x"; }
     say "${c_b}Risograph $VERSION${c_x}"
-    for _c in sway qs foot grim slurp wl-copy jq; do
-        if have "$_c"; then _ok "$_c" "$(command -v "$_c")"; else _no "$_c" "missing"; fi
+    for _c in sway qs foot grim slurp wl-copy jq swaylock; do
+        if have "$_c"; then _ok "$_c" "$(tilde "$(command -v "$_c")")"; else _no "$_c" "missing"; fi
     done
-    for _c in wf-recorder tmux notify-send wpctl pactl swaylock swaybg python3; do
+    for _c in wf-recorder tmux notify-send wpctl pactl swaybg python3; do
         have "$_c" && _ok "$_c" "optional" || _meh "$_c" "optional, not installed"
     done
     if have qs; then
