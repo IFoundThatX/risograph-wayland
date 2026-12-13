@@ -46,10 +46,10 @@ USER_AGENT = "risograph-htb/" + VERSION
 HOME = os.path.expanduser("~")
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "risograph")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "risograph")
-RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "risograph")
 TOKEN_FILE = os.path.join(CONF, "htb-token")
 TOKEN_PAGE = "app.hackthebox.com > Profile > Settings > App Tokens"
 LEVELS = ("easy", "medium", "hard", "insane")
+PLAN = {"vip+": "VIP+", "vip": "VIP", "free": "FREE"}
 
 
 # ── The API ────────────────────────────────────────────────────────────────
@@ -190,8 +190,7 @@ class Htb:
         if isinstance(info, dict) and info.get("id"):
             return {"id": info.get("id"), "name": info.get("name") or "",
                     "ip": info.get("ip") or "", "expires": info.get("expires_at") or "",
-                    "arena": "arena" in str(info.get("type") or "").lower(),
-                    "spawning": bool(info.get("isSpawning"))}
+                    "arena": "arena" in str(info.get("type") or "").lower()}
         try:
             data = self.get("/season/machine/active").get("data")
         except ApiError:
@@ -200,7 +199,7 @@ class Htb:
             play = data.get("play_info") or {}
             return {"id": data.get("id"), "name": data.get("name") or "",
                     "ip": data.get("ip") or "", "expires": play.get("expires_at") or "",
-                    "arena": True, "spawning": False}
+                    "arena": True}
         return None
 
     def _post(self, path, body, v5=False):
@@ -277,10 +276,6 @@ def machine(d, detailed=False, upcoming=False):
             "root_owns": _num(d.get("root_owns_count"), int),
             "user_time": str(d.get("authUserFirstUserTime") or ""),
             "root_time": str(d.get("authUserFirstRootTime") or ""),
-            "players": _num(play.get("active_player_count"), int),
-            "expires": str(play.get("expires_at") or ""),
-            "retired": bool(d.get("retired")),
-            "active": bool(d.get("active")),
         })
     return m
 
@@ -301,13 +296,16 @@ def looks_like_token(token):
     return len(token.split(".")) == 3 and len(token) > 40 and not re.search(r"\s", token)
 
 
+# An App Token holds no white space: a line break inside one (a wrapped file,
+# HTB_TOKEN=$(cat file)) is taken out, as it would make the request fail
+# with the token in the error.
 def load_token():
-    env = os.environ.get("HTB_TOKEN", "").strip()
+    env = re.sub(r"\s+", "", os.environ.get("HTB_TOKEN", ""))
     if env:
         return env, "HTB_TOKEN"
     try:
         with open(TOKEN_FILE, encoding="utf-8") as f:
-            return f.read().strip(), TOKEN_FILE
+            return re.sub(r"\s+", "", f.read()), TOKEN_FILE
     except OSError:
         return "", ""
 
@@ -388,9 +386,10 @@ def parse_time(text):
         except ValueError:
             continue
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+        t = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def left_until(text):
@@ -412,8 +411,18 @@ def day(text):
 
 
 # ── The screen ─────────────────────────────────────────────────────────────
-UTF8 = "UTF-8" in (locale.setlocale(locale.LC_ALL, "") or "").upper() or \
-    "UTF" in locale.getpreferredencoding(False).upper()
+def set_locale():
+    # A LANG this system has no locale for (an SSH session brings the
+    # host's) falls back to C.UTF-8, which glibc always has.
+    for name in ("", "C.UTF-8"):
+        try:
+            return locale.setlocale(locale.LC_ALL, name) or ""
+        except locale.Error:
+            continue
+    return ""
+
+
+UTF8 = "UTF-8" in set_locale().upper() or "UTF" in locale.getpreferredencoding(False).upper()
 G = {
     "dot": "●" if UTF8 else "*", "rule": "─" if UTF8 else "-", "vrule": "│" if UTF8 else "|",
     "mark": "▌" if UTF8 else ">", "play": "▶" if UTF8 else ">", "star": "★" if UTF8 else "*",
@@ -438,11 +447,14 @@ class Ui:
         self.run = None              # the machine running for you
         self.starting = None         # the id of the one coming up
         self.status = ("", "info", 0.0)
-        self.modal = None            # {"kind", "prompt", "text", "hidden", "then"}
+        self.modal = None            # {"kind", "prompt", "lead", "text", "hidden", "then"}
+        self.later = None            # a question that waits for the prompt being typed in
         self.busy = {}               # what is loading: name -> label
         self.jobs, self.results = queue.Queue(), queue.Queue()
         self.dirty = True
+        self.drawn = 0.0
         self.want_profile = (None, 0.0)
+        self.profile_wait = {}       # machine id -> when to ask for its details again
         self.last_run_check = 0.0
         self.tick = 0
         threading.Thread(target=self._worker, daemon=True).start()
@@ -450,7 +462,7 @@ class Ui:
     # ── Work off the UI thread ────────────────────────────────────────────
     def _worker(self):
         while True:
-            name, label, fn, args = self.jobs.get()
+            name, fn, args = self.jobs.get()
             try:
                 self.results.put((name, fn(*args), None))
             except ApiError as err:
@@ -458,14 +470,22 @@ class Ui:
             except Exception as err:  # a bug must not freeze the screen
                 self.results.put((name, None, ApiError("%s: %s" % (type(err).__name__, err))))
 
+    # Queue a job; False when one of that name is running already.
     def job(self, name, label, fn, *args):
         if name in self.busy:
-            return
+            return False
         self.busy[name] = label
-        self.jobs.put((name, label, fn, args))
+        self.jobs.put((name, fn, args))
         self.dirty = True
+        return True
+
+    def refresh_run(self):
+        self.job("running", "", self.api.running)
 
     def say(self, text, kind="info"):
+        # The token never reaches the screen, even inside an error.
+        if self.token:
+            text = text.replace(self.token, G["mask"] * 8)
         self.status = (text, kind, time.time())
         self.dirty = True
 
@@ -521,7 +541,7 @@ class Ui:
 
     def after_login(self):
         self.load(self.kind)
-        self.job("running", "", self.api.running)
+        self.refresh_run()
 
     def load(self, kind, force=False):
         if self.lists.get(kind) is not None and not force:
@@ -529,9 +549,21 @@ class Ui:
         self.job("list:" + kind, "loading " + kind, self.api.machines, kind)
 
     def ask_token(self, why=""):
-        lead = (why + "  ") if why else ""
-        self.modal = {"kind": "token", "prompt": lead + "App Token (" + TOKEN_PAGE + "):",
-                      "text": "", "hidden": True}
+        # A token half typed in stays: only the reason above it changes.
+        if self.modal and self.modal["kind"] == "token":
+            self.modal["lead"] = why
+            self.dirty = True
+            return
+        self.show({"kind": "token", "prompt": "App Token (" + TOKEN_PAGE + "):", "lead": why,
+                   "text": "", "hidden": True})
+
+    # Open a prompt. One being typed in is not wiped by a question that comes
+    # from a result: that question waits for it to close.
+    def show(self, md):
+        if self.modal and self.modal["kind"] in ("filter", "flag", "token"):
+            self.later = md
+        else:
+            self.modal = md
         self.dirty = True
 
     # ── Results ───────────────────────────────────────────────────────────
@@ -549,7 +581,14 @@ class Ui:
             if name in ("start", "swap"):
                 self.starting = None
             if err:
+                # Not again at once: a failing request repeated on every pass
+                # of the loop runs into the rate limit.
+                if name.startswith("profile:"):
+                    self.profile_wait[int(name[8:])] = time.time() + 60
                 if isinstance(err, AuthError):
+                    # Signed out: the polling stops until a token signs in.
+                    if self.api:
+                        self.api.user = None
                     if self.source == "HTB_TOKEN":
                         self.say(str(err) + ": set a new HTB_TOKEN", "error")
                     else:
@@ -561,13 +600,16 @@ class Ui:
 
     def on_result(self, name, value):
         if name == "whoami":
-            plan = {"vip+": "VIP+", "vip": "VIP"}.get(value["plan"], "free")
-            self.say("Signed in as %s (%s)" % (value["name"], plan), "ok")
+            self.say("Signed in as %s (%s)" % (value["name"], PLAN.get(value["plan"], "FREE")), "ok")
             self.after_login()
         elif name.startswith("list:"):
             self.lists[name[5:]] = value
         elif name.startswith("profile:"):
-            self.profiles[value["id"]] = value
+            mid = int(name[8:])
+            if value["id"] == mid:
+                self.profiles[mid] = value
+            else:       # an answer without the machine in it
+                self.profile_wait[mid] = time.time() + 60
         elif name == "running":
             self.run = value
         elif name == "start":
@@ -575,15 +617,13 @@ class Ui:
             self.starting = None
             if not ok:
                 if re.search(r"must stop|already have|another", msg, re.I) and self.run and self.run["id"] != m["id"]:
-                    def swap():
-                        self.starting = m["id"]
-                        self.job("swap", "switching", self.do_swap, m)
-                    self.confirm("%s is running. Stop it and start %s?" % (self.run["name"], m["name"]), swap)
+                    self.confirm("%s is running. Stop it and start %s?" % (self.run["name"], m["name"]),
+                                 lambda: self.begin(m, swap=True))
                     return
                 self.say(msg, "error")
                 return
             self.profiles.pop(m["id"], None)
-            self.job("running", "", self.api.running)
+            self.refresh_run()
             if ip:
                 self.adopt(m, ip)
             else:
@@ -592,7 +632,7 @@ class Ui:
             m, ok, msg = value
             self.say(msg, "ok" if ok else "error")
             self.profiles.pop(m["id"], None)
-            self.job("running", "", self.api.running)
+            self.refresh_run()
         elif name == "swap":
             self.on_result("start", value)
         elif name == "flag":
@@ -654,10 +694,34 @@ class Ui:
                 which = "user"
         return m, ok, msg, which
 
+    # Start m, or stop the running one and start m with swap. One machine
+    # comes up at a time: a second start would not be sent, and a swap
+    # would stop the first while it is still coming up.
+    def begin(self, m, swap=False):
+        if self.still_starting():
+            return
+        if swap:
+            queued = self.job("swap", "switching", self.do_swap, m)
+        else:
+            queued = self.job("start", "starting " + m["name"], self.do_start, m)
+        if queued:
+            self.starting = m["id"]
+
+    def still_starting(self):
+        if "start" in self.busy or "swap" in self.busy:
+            self.say("A machine is still starting: wait for it", "warn")
+            return True
+        return False
+
+    def need_running(self, m):
+        if self.is_running(m):
+            return True
+        self.say("%s is not running" % m["name"], "info")
+        return False
+
     # ── Keys ──────────────────────────────────────────────────────────────
-    def confirm(self, question, then):
-        self.modal = {"kind": "confirm", "prompt": question + " (y/n)", "then": then}
-        self.dirty = True
+    def confirm(self, question, then, lead=""):
+        self.show({"kind": "confirm", "prompt": question, "lead": lead, "then": then})
 
     def key(self, ch):
         """ch: a character (str) or a function key (int, curses.KEY_*)."""
@@ -698,8 +762,9 @@ class Ui:
                 self.boot()
             else:
                 self.profiles.clear()
+                self.profile_wait.clear()
                 self.load(self.kind, force=True)
-                self.job("running", "", self.api.running)
+                self.refresh_run()
         elif ch == "?":
             self.modal = {"kind": "help"}
         elif not self.api or not m:
@@ -709,35 +774,24 @@ class Ui:
                 self.say("%s is not released yet" % m["name"], "warn")
             elif self.is_running(m):
                 self.say("%s is already running%s" % (m["name"], " at " + self.run["ip"] if self.run["ip"] else ""), "info")
-            else:
-                warn = "" if vpn_up() else "  The VPN looks down (no tun0/wg0)."
-                def go():
-                    self.starting = m["id"]
-                    self.job("start", "starting " + m["name"], self.do_start, m)
-                def swap():
-                    self.starting = m["id"]
-                    self.job("swap", "switching", self.do_swap, m)
+            elif not self.still_starting():
+                warn = "" if vpn_up() else "The VPN looks down (no tun0/wg0)."
                 # One machine at a time: say so in the one question.
                 if self.run and self.run["id"] != m["id"]:
-                    self.confirm("%s is running. Stop it and start %s?%s" % (self.run["name"], m["name"], warn), swap)
+                    self.confirm("%s is running. Stop it and start %s?" % (self.run["name"], m["name"]),
+                                 lambda: self.begin(m, swap=True), warn)
                 else:
-                    self.confirm("Start %s?%s" % (m["name"], warn), go)
+                    self.confirm("Start %s?" % m["name"], lambda: self.begin(m), warn)
         elif ch == "x":
-            if not self.is_running(m):
-                self.say("%s is not running" % m["name"], "info")
-            else:
+            if self.need_running(m):
                 self.confirm("Stop %s?" % m["name"],
                              lambda: self.job("stop", "stopping", lambda: (m,) + self.api.stop(m)))
         elif ch == "r":
-            if not self.is_running(m):
-                self.say("%s is not running" % m["name"], "info")
-            else:
+            if self.need_running(m):
                 self.confirm("Reset %s? Everything on it goes back to the start." % m["name"],
                              lambda: self.job("reset", "resetting", lambda: (m,) + self.api.reset(m)))
         elif ch == "e":
-            if not self.is_running(m):
-                self.say("%s is not running" % m["name"], "info")
-            else:
+            if self.need_running(m):
                 self.job("extend", "extending", lambda: (m,) + self.api.extend(m))
         elif ch == "f":
             if m["upcoming"]:
@@ -912,11 +966,18 @@ class Ui:
         split = max(46, min(w - 34, int(w * 0.56)))
         body_top, body_bottom = 4, h - 3
         self.list_rows = body_bottom - body_top
-        self.draw_list(body_top, 0, split - 1, self.list_rows)
-        for y in range(body_top, body_bottom):
-            self.put(y, split, G["vrule"], self.a("dim"))
-        self.draw_detail(body_top, split + 2, w - split - 3, self.list_rows)
-        self.put(h - 2, 0, G["rule"] * w, self.a("dim"))
+        # The details beside the list while they get room enough; a narrow
+        # window shows the list alone.
+        if w - split - 3 >= 28:
+            self.draw_list(body_top, 0, split - 1, self.list_rows)
+            for y in range(body_top, body_bottom):
+                self.put(y, split, G["vrule"], self.a("dim"))
+            self.draw_detail(body_top, split + 2, w - split - 3, self.list_rows)
+        else:
+            self.draw_list(body_top, 0, w - 1, self.list_rows)
+        # A question's reason, when it has one, takes the rule's place.
+        if not (self.modal and self.modal.get("lead")):
+            self.put(h - 2, 0, G["rule"] * w, self.a("dim"))
         self.draw_foot(h - 1, w)
         if self.modal and self.modal["kind"] == "help":
             self.draw_help(h, w)
@@ -927,27 +988,37 @@ class Ui:
         x = self.put(0, 1, G["dot"], self.a("red"))
         x = self.put(0, x + 1, G["dot"], self.a("yellow"))
         x = self.put(0, x + 1, G["dot"], self.a("cyan"))
+        x0 = x + 3
+        sep = "  %s  " % G["mid"]
         user = (self.api.user or {}) if self.api else {}
-        title = "HACK THE BOX"
+        title = ["HACK THE BOX"]
         if user.get("name"):
-            title += "  %s  %s" % (G["mid"], user["name"].upper())
-            title += "  %s  %s" % (G["mid"], {"vip+": "VIP+", "vip": "VIP"}.get(user.get("plan"), "FREE"))
-        self.put(0, x + 3, title, self.a("dim", curses.A_BOLD))
-        # On the right: the machine running for you, or the VPN warning.
-        right = ""
-        attr = self.a("cyan", curses.A_BOLD)
+            title += [user["name"].upper(), PLAN.get(user.get("plan"), "FREE")]
+        titles = [sep.join(title[:n]) for n in range(len(title), 0, -1)]
+        # On the right: the machine running for you, and the VPN warning.
+        rights = [""]
         if self.run:
-            bits = [G["play"] + " " + self.run["name"]]
-            if self.run["ip"]:
-                bits.append(self.run["ip"])
-            if self.run["expires"]:
-                bits.append(left_until(self.run["expires"]))
-            right = ("  %s  " % G["mid"]).join(b for b in bits if b)
-        if not vpn_up():
-            right = ("VPN DOWN   " + right) if right else "VPN DOWN: connect before starting a box"
-            attr = self.a("yellow", curses.A_BOLD)
+            bits = [b for b in (G["play"] + " " + self.run["name"], self.run["ip"],
+                                left_until(self.run["expires"])) if b]
+            rights = [sep.join(bits[:n]) for n in range(len(bits), 0, -1)]
+        down = not vpn_up()
+        if down:
+            rights = [("VPN DOWN   " + r) if r else "VPN DOWN: connect before starting a box"
+                      for r in rights] + ["VPN DOWN"]
+        # When both do not fit: the plan goes, then the name, then the time
+        # left and the address; VPN DOWN stays the longest. With no machine
+        # running, the hint after VPN DOWN goes first.
+        if self.run:
+            options = [(t, rights[0]) for t in titles] + [(titles[-1], r) for r in rights[1:]]
+        else:
+            options = [(titles[0], r) for r in rights] + [(t, rights[-1]) for t in titles[1:]]
+        for title, right in options:
+            if x0 + len(title) + 3 + len(right) + 2 <= w:
+                break
+        rx = w - len(right) - 2
+        self.put(0, x0, title, self.a("dim", curses.A_BOLD), (rx - 3 - x0) if right else None)
         if right:
-            self.put(0, max(x + 3, w - len(right) - 2), right, attr)
+            self.put(0, max(x0, rx), right, self.a("yellow" if down else "cyan", curses.A_BOLD))
         self.put(1, 0, G["rule"] * w, self.a("dim"))
 
     def draw_tabs(self, y, w):
@@ -982,11 +1053,19 @@ class Ui:
                      ("Paste it below. It is kept in", self.a("dim")),
                      ("~/.config/risograph/htb-token, readable", self.a("dim")),
                      ("by you only, and never shown on screen.", self.a("dim"))]
-            for i, (text, attr) in enumerate(lines):
+            # Only what fits the body: the rows under it are the prompt's.
+            for i, (text, attr) in enumerate(lines[:max(0, rows - 1)]):
                 self.put(top + 1 + i, left + 3, text, attr, width - 4)
             return
         if self.lists.get(kind) is None:
-            self.put(top + 1, left + 3, "Loading %s machines %s" % (kind, G["ell"]), self.a("dim"))
+            if "whoami" in self.busy or "list:" + kind in self.busy:
+                self.put(top + 1, left + 3, "Loading %s machines %s" % (kind, G["ell"]), self.a("dim"), width - 4)
+            elif not self.api.user:
+                self.put(top + 1, left + 3, "Not signed in to Hack The Box: R tries again",
+                         self.a("yellow"), width - 4)
+            else:
+                self.put(top + 1, left + 3, "The %s machines did not load: R tries again" % kind,
+                         self.a("yellow"), width - 4)
             return
         if not items:
             text = "Nothing matches the filter" if self.filter else "No machines here"
@@ -999,7 +1078,14 @@ class Ui:
         elif sel >= t + rows:
             t = sel - rows + 1
         self.top[kind] = t
-        name_w = max(12, width - 39)
+        # The columns: ▌ ▶ and the name, the OS, the level, then the rating,
+        # user and root (or the release date). Too narrow a pane for a name
+        # of 12 drops the rating, then the OS: the details show both.
+        for os_col, stars_col in ((True, True), (True, False), (False, False)):
+            cols = 14 + (9 if os_col else 0) + (16 if stars_col else 10)
+            if width - cols >= 12:
+                break
+        name_w = max(12, width - cols)
         for row in range(rows):
             i = t + row
             if i >= len(items):
@@ -1015,18 +1101,20 @@ class Ui:
             self.put(y, x, G["play"] if running else " ", self.row("cyan", chosen, curses.A_BOLD))
             self.put(y, x + 2, m["name"], self.row("", chosen, curses.A_BOLD), name_w)
             x = left + 4 + name_w + 1
-            self.put(y, x, m["os"][:8], self.row("dim", chosen), 8)
-            x += 9
+            if os_col:
+                self.put(y, x, m["os"][:8], self.row("dim", chosen), 8)
+                x += 9
             self.stamp(y, x, m["level"])
             x += 9
             if m["upcoming"]:
                 self.put(y, x, day(m["release"]), self.row("dim", chosen))
                 continue
-            # A space after the star: its glyph comes from a fallback font and
-            # runs over its cell.
-            stars = ("%s %.1f" % (G["star"], m["stars"])) if m["stars"] is not None else ""
-            self.put(y, x, stars, self.row("yellow", chosen), 6)
-            x += 7
+            if stars_col:
+                # A space after the star: its glyph comes from a fallback font and
+                # runs over its cell.
+                stars = ("%s %.1f" % (G["star"], m["stars"])) if m["stars"] is not None else ""
+                self.put(y, x, stars, self.row("yellow", chosen), 6)
+                x += 7
             self.put(y, x, "USER" if m["user"] else "user",
                      self.row("cyan", chosen, curses.A_BOLD) if m["user"] else self.row("dim", chosen))
             self.put(y, x + 5, "ROOT" if m["root"] else "root",
@@ -1036,11 +1124,17 @@ class Ui:
         m = self.detail(self.current())
         if not m:
             return
+        bottom = top + rows
+
+        # Nothing past the body: on a short window the details stop there.
+        def put(y, x, text, attr=0, cells=None):
+            return self.put(y, x, text, attr, cells) if y < bottom else x
+
         y = top
-        self.put(y, left, m["name"].upper(), curses.A_BOLD)
+        put(y, left, m["name"].upper(), curses.A_BOLD)
         x = self.stamp(y, left + len(m["name"]) + 2, m["level"])
         if self.is_running(m):
-            self.put(y, x + 1, " RUNNING ", self.a("easy", curses.A_BOLD))
+            put(y, x + 1, " RUNNING ", self.a("easy", curses.A_BOLD))
         y += 1
         facts = [m["os"]] if m["os"] else []
         if m.get("points") is not None and not m["upcoming"]:
@@ -1049,32 +1143,32 @@ class Ui:
             facts.append("%s %.1f" % (G["star"], m["stars"]))
         if m["free"]:
             facts.append("free")
-        self.put(y, left, ("  %s  " % G["mid"]).join(facts), self.a("dim"), width)
+        put(y, left, ("  %s  " % G["mid"]).join(facts), self.a("dim"), width)
         y += 1
         rel = day(m["release"])
         if rel:
             line = ("releases " if m["upcoming"] else "released ") + rel
             if m.get("makers"):
                 line += "  %s  by %s" % (G["mid"], ", ".join(m["makers"]))
-            self.put(y, left, line, self.a("dim"), width)
+            put(y, left, line, self.a("dim"), width)
             y += 1
         if m.get("user_owns") is not None:
-            self.put(y, left, "owned by %s users, %s roots" % (f"{m['user_owns']:,}", f"{m['root_owns'] or 0:,}"), self.a("dim"), width)
+            put(y, left, "owned by %s users, %s roots" % (f"{m['user_owns']:,}", f"{m['root_owns'] or 0:,}"), self.a("dim"), width)
             y += 1
         y += 1
         if not m["upcoming"]:
-            self.put(y, left, "YOU", self.a("dim", curses.A_BOLD))
+            put(y, left, "YOU", self.a("dim", curses.A_BOLD))
             y += 1
             for which, color in (("user", "cyan"), ("root", "red")):
-                x = self.put(y, left, which.ljust(6), self.a("dim"))
+                x = put(y, left, which.ljust(6), self.a("dim"))
                 if m[which]:
                     when = m.get(which + "_time")
-                    self.put(y, x, G["check"] + " owned" + (" in " + when.lower() if when else ""), self.a(color, curses.A_BOLD), width - 6)
+                    put(y, x, G["check"] + " owned" + (" in " + when.lower() if when else ""), self.a(color, curses.A_BOLD), width - 6)
                 else:
-                    self.put(y, x, G["dash"], self.a("dim"))
+                    put(y, x, G["dash"], self.a("dim"))
                 y += 1
             y += 1
-            self.put(y, left, "INSTANCE", self.a("dim", curses.A_BOLD))
+            put(y, left, "INSTANCE", self.a("dim", curses.A_BOLD))
             y += 1
             if self.is_running(m):
                 bits = [self.run["ip"] or ("starting " + G["ell"])]
@@ -1082,31 +1176,69 @@ class Ui:
                     bits.append(left_until(self.run["expires"]))
                 if self.run["arena"]:
                     bits.append("release arena")
-                self.put(y, left, G["play"] + " " + ("  %s  " % G["mid"]).join(bits), self.a("cyan", curses.A_BOLD), width)
+                put(y, left, G["play"] + " " + ("  %s  " % G["mid"]).join(bits), self.a("cyan", curses.A_BOLD), width)
             elif self.starting == m["id"]:
-                self.put(y, left, G["play"] + " starting " + G["ell"], self.a("cyan", curses.A_BOLD))
+                put(y, left, G["play"] + " starting " + G["ell"], self.a("cyan", curses.A_BOLD))
             else:
-                self.put(y, left, "not running", self.a("dim"))
+                put(y, left, "not running", self.a("dim"))
             y += 2
-        keys = ([("s", "start"), ("x", "stop"), ("r", "reset"), ("e", "extend")],
-                [("f", "flag"), ("t", "target"), ("H", "/etc/hosts"), ("?", "help")])
-        if not m["upcoming"] and y + 2 < top + rows:
-            for line in keys:
-                x = left
-                for k, label in line:
-                    x = self.put(y, x, " %s " % k, self.a("stamp", curses.A_BOLD))
-                    x = self.put(y, x + 1, label, self.a("dim"))
-                    x += 3
-                y += 1
+        # The keys, in columns, when all of them fit below.
+        rows, cells = self.chip_grid([("s", "start"), ("x", "stop"), ("r", "reset"), ("e", "extend"),
+                                      ("f", "flag"), ("t", "target"), ("H", "/etc/hosts"), ("?", "help")],
+                                     width, 3)
+        if not m["upcoming"] and y + len(rows) <= bottom:
+            for i, row in enumerate(rows):
+                self.draw_chips(y + i, left, row, 3, cells)
+
+    @staticmethod
+    def chip_width(k, label):
+        return len(k) + 3 + len(label)
+
+    def chips_width(self, row, gap):
+        return sum(self.chip_width(k, label) for k, label in row) + gap * (len(row) - 1)
+
+    # Key chips in four columns, or two, or one, as many as fit in width;
+    # each column as wide as its widest chip, so that a chip goes whole to
+    # its cell, never cut short.
+    def chip_grid(self, pairs, width, gap):
+        for cols in (4, 2, 1):
+            rows = [pairs[i:i + cols] for i in range(0, len(pairs), cols)]
+            cells = [max(self.chip_width(*r[c]) for r in rows if c < len(r)) for c in range(cols)]
+            if sum(cells) + gap * (cols - 1) <= width:
+                break
+        return rows, cells
+
+    # A row of key chips: each in its cell when cells are given, else one
+    # after the other.
+    def draw_chips(self, y, x, row, gap, cells=None):
+        for i, (k, label) in enumerate(row):
+            end = self.put(y, x, " %s " % k, self.a("stamp", curses.A_BOLD))
+            end = self.put(y, end + 1, label, self.a("dim"))
+            x = (x + cells[i] if cells else end) + gap
+
+    # The colour and mark of a message: ok, warn, error or info.
+    def tone(self, kind):
+        attr = {"ok": self.a("cyan", curses.A_BOLD), "warn": self.a("yellow", curses.A_BOLD),
+                "error": self.a("red", curses.A_BOLD)}.get(kind, self.a("dim"))
+        return attr, {"ok": G["check"] + " ", "error": G["cross"] + " ", "warn": "! "}.get(kind, "")
 
     def draw_foot(self, y, w):
         md = self.modal
+        if md and md.get("lead"):
+            # The reason for the question, on the row above it: why a token
+            # is asked for again, or that the VPN looks down.
+            attr, mark = self.tone("warn" if md["kind"] == "confirm" else "error")
+            self.put(y - 1, 1, mark + md["lead"], attr, w - 2)
         if md and md["kind"] in ("filter", "flag", "token"):
-            x = self.put(y, 1, md["prompt"] + " ", self.a("yellow", curses.A_BOLD))
+            keep = 20          # cells kept for what is typed
+            prompt = md["prompt"]
+            if len(prompt) + 2 + keep > w - 2:
+                prompt = re.sub(r" \(.*\)", "", prompt)   # Filter:, App Token:
+            x = self.put(y, 1, prompt, self.a("yellow", curses.A_BOLD), w - 3 - keep) + 1
             shown = G["mask"] * len(md["text"]) if md["hidden"] else md["text"]
-            room = w - x - 3
+            room = w - 2 - x   # the cursor's cell and the screen's last one stay free
             if len(shown) > room:
-                shown = G["ell"] + shown[-(room - 1):]
+                shown = G["ell"] + shown[len(shown) - room + len(G["ell"]):]
             x = self.put(y, x, shown, curses.A_BOLD)
             try:
                 curses.curs_set(1)
@@ -1119,21 +1251,22 @@ class Ui:
         except curses.error:
             pass
         if md and md["kind"] == "confirm":
-            self.put(y, 1, md["prompt"], self.a("yellow", curses.A_BOLD))
+            # The question cut short, if need be, but never its (y/n).
+            x = self.put(y, 1, md["prompt"], self.a("yellow", curses.A_BOLD), w - 9)
+            self.put(y, x + 1, "(y/n)", self.a("yellow", curses.A_BOLD))
             return
         text, kind, at = self.status
         if text and time.time() - at < 12:
-            attr = {"ok": self.a("cyan", curses.A_BOLD), "warn": self.a("yellow", curses.A_BOLD),
-                    "error": self.a("red", curses.A_BOLD)}.get(kind, self.a("dim"))
-            mark = {"ok": G["check"] + " ", "error": G["cross"] + " ", "warn": "! "}.get(kind, "")
+            attr, mark = self.tone(kind)
             self.put(y, 1, mark + text, attr)
             return
-        x = 1
-        for k, label in (("↑↓" if UTF8 else "jk", "move"), ("tab", "list"), ("/", "filter"),
-                         ("s", "start"), ("f", "flag"), ("R", "refresh"), ("?", "keys"), ("q", "quit")):
-            x = self.put(y, x, " %s " % k, self.a("stamp", curses.A_BOLD))
-            x = self.put(y, x + 1, label, self.a("dim"))
-            x += 2
+        # As many as fit, whole: the ones before ? go first, from the end,
+        # and ? stays, as it lists them all.
+        keys = [("↑↓" if UTF8 else "jk", "move"), ("tab", "list"), ("/", "filter"), ("s", "start"),
+                ("f", "flag"), ("R", "refresh"), ("q", "quit"), ("?", "keys")]
+        while len(keys) > 2 and self.chips_width(keys, 2) > w - 2:
+            del keys[-2]
+        self.draw_chips(y, 1, keys, 2)
 
     def draw_help(self, h, w):
         lines = [
@@ -1149,14 +1282,18 @@ class Ui:
             ("q  esc", "quit"),
         ]
         bw = min(w - 4, 70)
-        bh = len(lines) + 4
-        y0, x0 = max(1, (h - bh) // 2), max(1, (w - bw) // 2)
+        bh, gap = len(lines) + 4, 2     # the title, a blank row, the keys, two blank rows
+        if bh > h - 2:
+            # A short window: no blank rows, and over the header and the
+            # footer if need be, so that every key is there.
+            bh, gap = min(len(lines) + 2, h), 1
+        y0, x0 = max(0, (h - bh) // 2), max(1, (w - bw) // 2)
         for i in range(bh):
             self.put(y0 + i, x0, " " * bw, self.row("", True))
         self.put(y0, x0 + 2, " KEYS ", self.a("tab", curses.A_BOLD))
-        for i, (k, what) in enumerate(lines):
-            self.put(y0 + 2 + i, x0 + 2, k, self.row("yellow", True, curses.A_BOLD), 12)
-            self.put(y0 + 2 + i, x0 + 15, what, self.row("", True), bw - 17)
+        for i, (k, what) in enumerate(lines[:bh - gap - 1]):
+            self.put(y0 + gap + i, x0 + 2, k, self.row("yellow", True, curses.A_BOLD), 12)
+            self.put(y0 + gap + i, x0 + 15, what, self.row("", True), bw - 17)
 
     # ── The loop ──────────────────────────────────────────────────────────
     def loop(self):
@@ -1168,10 +1305,15 @@ class Ui:
         self.boot()
         while True:
             self.drain()
+            if not self.modal and self.later:
+                self.modal, self.later = self.later, None
+                self.dirty = True
             now = time.time()
-            # The details of the machine under the cursor, once it rests there.
+            # The details of the machine under the cursor, once it rests there
+            # (and not again for a while after they failed to come).
             m = self.current()
-            if self.api and self.api.user and m and not m["upcoming"] and m["id"] not in self.profiles:
+            if self.api and self.api.user and m and not m["upcoming"] and m["id"] not in self.profiles \
+                    and now >= self.profile_wait.get(m["id"], 0):
                 want, since = self.want_profile
                 if want != m["id"]:
                     self.want_profile = (m["id"], now)
@@ -1180,11 +1322,14 @@ class Ui:
             # What is running, now and then (it expires; another device may stop it).
             if self.api and self.api.user and now - self.last_run_check > 45:
                 self.last_run_check = now
-                self.job("running", "", self.api.running)
-            if self.dirty or self.busy:
+                self.refresh_run()
+            # Once a second at least: the status line goes after a while, and
+            # the VPN and the time left change on their own.
+            if self.dirty or self.busy or now - self.drawn >= 1:
                 self.tick += 1
                 self.draw()
                 self.dirty = False
+                self.drawn = now
             try:
                 ch = self.scr.get_wch()
             except curses.error:
