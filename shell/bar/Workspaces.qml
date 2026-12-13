@@ -39,12 +39,25 @@ Row {
             onClicked: modelData.activate()
 
             Text {
+                id: label
                 anchors.verticalCenter: parent.verticalCenter
                 text: tab.modelData.name
                 color: tab.urgent ? Theme.redInk : (tab.current ? Theme.fg : Theme.mutedFg)
                 font.family: Theme.display
                 font.pixelSize: 15
                 font.weight: Font.Bold
+                // Centred by its ink, not by the font's box: a lone figure
+                // in a square tab shows it when the two differ (a 1 leans
+                // right), whatever the font's metrics or the Qt version.
+                transform: Translate {
+                    x: Math.round(label.implicitWidth / 2 - (ink.tightBoundingRect.x + ink.tightBoundingRect.width / 2))
+                    y: Math.round(label.implicitHeight / 2 - (label.baselineOffset + ink.tightBoundingRect.y + ink.tightBoundingRect.height / 2))
+                }
+                TextMetrics {
+                    id: ink
+                    font: label.font
+                    text: label.text
+                }
             }
         }
     }
