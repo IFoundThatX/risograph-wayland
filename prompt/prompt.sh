@@ -66,12 +66,57 @@ _riso_level_colour() {
     esac
 }
 
-# Tab completion for riso.
-_riso_words="target case notes shot rec theme wall set get settings term open copy lock dnd vol bright display restart doctor help version"
+# Tab completion for riso, shared by both shells: given the words typed
+# after `riso` before the cursor, print what can come next, one per line (a
+# wallpaper's name may hold a space).
+_riso_subwords() {
+    case $#:${1:-} in
+        0:*) printf '%s\n' target case notes htb shot rec theme wall set get settings \
+                 term open copy lock dnd vol bright display restart doctor help version ;;
+        1:target|1:t) printf '%s\n' own hosts timer env clear ;;
+        *:target|*:t)
+            # riso target IP [NAME] [PLATFORM] [LEVEL], or a subcommand's word.
+            case $#:$2 in
+                2:own|2:pwn|2:owned) printf '%s\n' user root undo ;;
+                2:hosts) printf '%s\n' remove ;;
+                2:timer) printf '%s\n' reset ;;
+                *:own|*:pwn|*:owned|*:hosts|*:timer|*:env|*:clear|*:reset|*:help) ;;
+                *) printf '%s\n' htb thm pg ctf easy medium hard insane ;;
+            esac ;;
+        1:htb|1:hackthebox) printf '%s\n' --window --forget ;;
+        1:shot) printf '%s\n' region window screen all ;;
+        1:rec) printf '%s\n' start stop toggle status ;;
+        2:rec) case $2 in start|toggle) printf '%s\n' screen region ;; esac ;;
+        1:theme) printf '%s\n' dark light toggle list ;;
+        1:wall|1:wallpaper) printf '%s\n' list next prev; riso wall names 2>/dev/null | cut -f1 ;;
+        1:set|1:get) riso settings 2>/dev/null | awk '{ print $1 }' ;;
+        2:set)
+            # riso takes a key in any case.
+            case $(printf '%s' "$2" | tr a-z A-Z) in
+                THEME) printf '%s\n' dark light ;;
+                TERM_THEME) printf '%s\n' dark match ;;
+                RENDERER) printf '%s\n' software gl ;;
+                CURSOR) printf '%s\n' auto software ;;
+                WALLPAPER_*) riso wall names 2>/dev/null | cut -f1 ;;
+                TITLEBARS|SHADOWS|MOTION|DESK_CARD|DND|IDLE_LOCK|REC_AUDIO) printf '%s\n' on off toggle ;;
+            esac ;;
+        1:term) printf '%s\n' --home ;;
+        1:open) printf '%s\n' browser burp files ;;
+        1:copy) printf '%s\n' lhost rhost ;;
+        1:dnd) printf '%s\n' on off toggle ;;
+        1:vol|1:volume) printf '%s\n' up down mute mic ;;
+        1:bright|1:brightness) printf '%s\n' up down ;;
+        1:display) printf '%s\n' list auto ;;
+        1:help) printf '%s\n' target ;;
+    esac
+}
 
 if [ -n "${ZSH_VERSION:-}" ]; then
     _riso_title() { print -rn -- $'\e]2;'"${1//[[:cntrl:]]/ }"$'\a'; }
 
+    # bash weighs what "..." would replace in bytes, not characters (an
+    # accent counts twice): the same here, so both cut at the same depth.
+    _riso_bytes() { setopt localoptions nomultibyte; _riso_n=${#1}; }
     _riso_precmd() {
         local st=$?
         _riso_load
@@ -82,12 +127,23 @@ if [ -n "${ZSH_VERSION:-}" ]; then
             _riso_level_colour
             p="$p%K{$_riso_c}%F{16}%B ${_riso_name:-$_riso_ip} %b%f%k "
         fi
-        p="$p%B%(4~|…/%3~|%~)%b"
+        # The folder as bash's \w shows it with PROMPT_DIRTRIM=3: deeper than
+        # three parts after ~/ (or /), the last three, when what goes is
+        # longer than the "..." that replaces it. The text itself comes from
+        # %~ and %3~, so a folder's name is never read as prompt escapes.
+        local here=${(%):-%~} rest cut
+        rest=${here#'~/'}
+        cut=${rest%/*/*/*}
+        _riso_bytes "$cut"
+        if [ "$cut" != "$rest" ] && (( _riso_n > 3 )); then
+            case $here in '~/'*) p="$p%B~/.../%3~%b" ;; *) p="$p%B.../%3~%b" ;; esac
+        else
+            p="$p%B%~%b"
+        fi
         (( st != 0 )) && p="$p %F{1}✗$st%f"
         if (( EUID == 0 )); then p="$p %B%F{1}#%f%b "; else p="$p %B%F{3}\$%f%b "; fi
         PROMPT=$p
         RPROMPT=
-        local here=${(%):-%~}
         _riso_title "${_riso_name:+$_riso_name · }$here"
     }
     _riso_preexec() {
@@ -101,30 +157,15 @@ if [ -n "${ZSH_VERSION:-}" ]; then
     NEWLINE_BEFORE_PROMPT=no
 
     _riso_complete() {
-        if (( CURRENT == 2 )); then
-            compadd -- ${=_riso_words}
-        else
-            case $words[2] in
-                target|t) compadd -- own hosts timer env clear easy medium hard insane htb thm pg ctf user root undo ;;
-                shot) compadd -- region window screen all ;;
-                rec) compadd -- start stop toggle status screen region ;;
-                theme) compadd -- dark light toggle list ;;
-                wall) compadd -- list next prev ${(f)"$(riso wall names 2>/dev/null | cut -f1)"} ;;
-                set|get) compadd -- ${(f)"$(riso settings 2>/dev/null | awk '{print $1}')"} on off toggle ;;
-                open) compadd -- browser burp files ;;
-                copy) compadd -- lhost rhost ;;
-                vol) compadd -- up down mute mic ;;
-                dnd) compadd -- on off toggle ;;
-                display) compadd -- list auto ;;
-            esac
-        fi
+        compadd -- ${(f)"$(_riso_subwords "${(@)words[2,CURRENT-1]}")"}
     }
     (( $+functions[compdef] )) && compdef _riso_complete riso
 else
     _riso_title() { printf '\033]2;%s\007' "${1//[[:cntrl:]]/ }"; }
 
     # First hook: the command's exit status, before other hooks change $?.
-    _riso_status() { _riso_st=$?; }
+    # It also notes the number the next history entry will take, for PS0.
+    _riso_status() { _riso_st=$?; _riso_hc=${HISTCMD:-}; }
     # Last hook: the prompt and the title, after any hook that sets a title.
     _riso_prompt() {
         local status_=${_riso_st:-0}
@@ -146,6 +187,20 @@ else
         fi
         return $status_
     }
+    # While a command runs, the title is that command, as zsh's preexec
+    # makes it: bash 4.4+ expands PS0 (this, in a subshell) after it reads a
+    # line and before it runs it. The line comes back from the history, so a
+    # line that did not go in (a leading space under ignorespace, a repeat
+    # under ignoredups) keeps the title it has: the last entry could be
+    # another command, even one from an earlier session, on a recording.
+    _riso_cmd_title() {
+        [ "${RISO_PROMPT:-on}" = off ] && return 0
+        [ "${HISTCMD:-}" != "${_riso_hc:-}" ] || return 0
+        local c
+        c=$(HISTTIMEFORMAT= builtin history 1)
+        c=${c#*[0-9][ *] }
+        [ -n "$c" ] && _riso_title "${_riso_name:+$_riso_name · }$c"
+    }
     # Kali's blank line between prompts ("PROMPT_COMMAND=echo") rewrites
     # PROMPT_COMMAND on its first run and would drop these hooks; the hook
     # prints that line itself, so it goes. Bash 5.1+ may keep an array.
@@ -157,15 +212,34 @@ else
         PROMPT_COMMAND=(_riso_status "${_riso_pc[@]}" _riso_prompt)
         unset _riso_pc _riso_c
     else
+        # Joined by newlines: one that ends in ; or & (history -a; ) would
+        # make "; ;" a syntax error on every prompt.
         case ${PROMPT_COMMAND:-} in
             *_riso_prompt*) ;;
             ''|echo|"PROMPT_COMMAND=echo") PROMPT_COMMAND="_riso_status;_riso_prompt" ;;
-            *) PROMPT_COMMAND="_riso_status;$PROMPT_COMMAND;_riso_prompt" ;;
+            *) PROMPT_COMMAND=$'_riso_status\n'"$PROMPT_COMMAND"$'\n_riso_prompt' ;;
         esac
     fi
 
-    # \w keeps the last three folders of a deep path (unless you chose).
-    [ "${RISO_PROMPT:-on}" != off ] && : "${PROMPT_DIRTRIM:=3}"
+    if [ "${RISO_PROMPT:-on}" != off ]; then
+        # \w keeps the last three folders of a deep path (unless you chose).
+        : "${PROMPT_DIRTRIM:=3}"
+        # PS0's $(...) needs promptvars, or it would print as it stands.
+        if shopt -q promptvars; then
+            case ${PS0:-} in *_riso_cmd_title*) ;; *) PS0='$(_riso_cmd_title)'${PS0:-} ;; esac
+        fi
+    fi
 
-    complete -W "$_riso_words" riso 2>/dev/null
+    # Matched here, not by compgen -W, which would run a $(...) in a
+    # wallpaper's name. %q escapes a space as the command line needs it.
+    _riso_complete() {
+        local cur=${COMP_WORDS[COMP_CWORD]} w
+        COMPREPLY=()
+        while IFS= read -r w; do
+            [ -n "$w" ] || continue
+            printf -v w %q "$w"
+            [[ $w == "$cur"* ]] && COMPREPLY+=("$w")
+        done <<< "$(_riso_subwords "${COMP_WORDS[@]:1:COMP_CWORD-1}")"
+    }
+    complete -F _riso_complete riso 2>/dev/null
 fi
