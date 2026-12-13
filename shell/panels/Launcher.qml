@@ -92,19 +92,21 @@ Sheet {
     }
     function score(q: string, item: var): real {
         const name = item.name.toLowerCase();
-        const short = Math.min(name.length, 40);
+        // Not "short": Qt 6.8 still reserves that word, and the whole file
+        // failed to load.
+        const len = Math.min(name.length, 40);
         const hit = list => list.some(w => w.startsWith(q));
         let s = -1;
         if (name === q) s = 1000;
-        else if (name.startsWith(q)) s = 900 - short;
-        else if (hit(words(name))) s = 750 - short;
-        else if (hit(words(item.sub))) s = 600 - short;
-        else if (hit(words(item.keys))) s = 500 - short;
-        else if (q.length > 2 && name.includes(q)) s = 400 - short;
+        else if (name.startsWith(q)) s = 900 - len;
+        else if (hit(words(name))) s = 750 - len;
+        else if (hit(words(item.sub))) s = 600 - len;
+        else if (hit(words(item.keys))) s = 500 - len;
+        else if (q.length > 2 && name.includes(q)) s = 400 - len;
         else if (q.length > 2) {
             let i = 0;
             for (const ch of name) if (ch === q[i]) i++;
-            if (i === q.length) s = 100 - short;
+            if (i === q.length) s = 100 - len;
         }
         if (s < 0) return s;
         return s + Math.min(counts[item.id] || 0, 30) * 12;

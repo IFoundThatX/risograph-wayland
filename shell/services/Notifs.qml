@@ -98,7 +98,8 @@ Singleton {
             if (Settings.dnd && n.urgency !== NotificationUrgency.Critical) {
                 // A transient one is not to be kept: it goes unseen. Its
                 // closed signal never comes then, so it is not noted.
-                if (n.transient) {
+                // In brackets: "transient" is a word Qt 6.8 still reserves.
+                if (n["transient"]) {
                     n.expire();
                     return;
                 }
