@@ -10,16 +10,21 @@
 RISO_SH names the shell that runs riso (dash on Debian and Parrot); sh is the
 default. Standard library only."""
 import hashlib, os, random, re, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 
 RISO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "riso")
 SH = os.environ.get("RISO_SH", "sh")
 A = "0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f"
 B = "9a8b7c6d5e4f30211223344556677889"
+C = "HTB{4n0th3r_b0x}"
 faults = []
 
 
 class Box:
     """A home of its own with a target, inkblot, and its folder."""
+
+    def __init__(self, owned=""):
+        self.owned = owned
 
     def __enter__(self):
         self.home = tempfile.mkdtemp(prefix="riso-flags.")
@@ -27,7 +32,7 @@ class Box:
         os.makedirs(self.dir)
         os.makedirs(os.path.join(self.home, "state", "risograph"))
         with open(os.path.join(self.home, "state", "risograph", "target"), "w") as f:
-            f.write("IP=10.10.11.42\nNAME=inkblot\nPLATFORM=htb\nLEVEL=hard\nSTARTED=1000\n")
+            f.write("IP=10.10.11.42\nNAME=inkblot\nPLATFORM=htb\nLEVEL=hard\nSTARTED=1000\n" + self.owned)
         return self
 
     def __exit__(self, *_):
@@ -92,6 +97,8 @@ PLANTED = [
     ("both in one deep folder", {"a/b/c/d/e/f/g/user.txt": A, "a/b/c/d/e/f/g/root.txt": B},
      A + "  a/b/c/d/e/f/g/user.txt", B + "  a/b/c/d/e/f/g/root.txt", 0),
     ("empty", {"user.txt": "", "root.txt": " \n\t\n"}, "empty  user.txt", "empty  root.txt", 1),
+    ("a folder out of a Windows zip, no UTF-8", {b"contrase\xf1as/user.txt": A, "root.txt": B},
+     A + "  contrase\ufffdas/user.txt", B + "  root.txt", 0),
     ("a hidden folder is not looked in", {".git/user.txt": A, "root.txt": B}, "not yet", B + "  root.txt", 0),
 ]
 
@@ -103,7 +110,7 @@ def exact():
                 box.put(path, data)
             rc, out, err = box.riso("flags")
             got = rows(out)
-            check((got.get("USER"), got.get("ROOT"), rc) == (user, root, status), "planted: " + name, (rc, out.decode(), err))
+            check((got.get("USER"), got.get("ROOT"), rc) == (user, root, status), "planted: " + name, (rc, out, err))
             check(b"FLAGS" in out and b"~/ctf/inkblot" in out, "the folder is named: " + name, out)
 
     with Box() as box:
@@ -118,6 +125,17 @@ def exact():
             where = os.path.normpath(where)
             rc, out, err = box.riso("flags", "user", *args, cwd=where)
             check((rc, out, err) == (0, flag.encode() + b"\n", b""), "whose flag, from %s with %s" % (where[len(box.home):] or "/", args), (rc, out, err))
+        # A box comes before a folder of its name, and the target's before a
+        # list of names, or before what lies in the home folder.
+        box.put("other/user.txt", C)
+        box.put("../../lab/user.txt", C)
+        box.put("../../names/user.txt", "admin\nguest\n")
+        box.put("../../user.txt", C)
+        for where, args, flag in ((box.dir, ("other",), B), (box.dir, ("./other",), C), (box.home, (), A),
+                                  (box.home + "/lab", (), C), (box.home + "/names", (), A)):
+            rc, out, err = box.riso("flags", "user", *args, cwd=where)
+            check((rc, out, err) == (0, flag.encode() + b"\n", b""), "which comes first, from %s with %s" % (where[len(box.home):] or "/", args), (rc, out, err))
+        shutil.rmtree(box.dir + "/other")
         rc, out, err = box.riso("flags", "nothere")
         check(rc == 1 and not out and b"no box or folder nothere" in err, "an unknown box is an error", (rc, out, err))
         if os.getuid() != 0:
@@ -133,10 +151,21 @@ def exact():
         rc, out, err = box.riso("flags", "user")
         check((rc, out) == (0, B.encode() + b"\n"), "a linked folder is looked in", (rc, out, err))
 
+    # The times are the target's, and stay off every other box.
+    with Box("OWN_USER=1720\nOWN_ROOT=6400\n") as box:
+        box.put("user.txt", A)
+        box.put("../other/user.txt", B)
+        box.put("../other/root.txt", B)
+        for args, want in (((), {"BOX": "inkblot  HARD  Hack The Box", "USER": A + "  user.txt · owned in 12m", "ROOT": "not saved  owned in 1h 30m"}),
+                           (("other",), {"BOX": "other", "USER": B + "  user.txt", "ROOT": B + "  root.txt"})):
+            rc, out, err = box.riso("flags", *args)
+            check((rc, rows(out)) == (0, want), "whose times, with %s" % (args,), (rc, out, err))
+
     # Flags of every kind, in files of every kind, anywhere in the box.
     r = random.Random(7)
     inner = "abcXYZ0189_-!?.,:;@#$%&*()[]<>/\\'\"|~^=+ `ñé€"
-    names = ["content", "Loot", "my loot", "it's", "a;b", "$HOME", "*", "-n", "d\\n", "ñ"]
+    names = ["content", "Loot", "my loot", "it's", "a;b", "$HOME", "*", "-n", "d\\n", "ñ", "\udcf1o"]
+    made = []
     for i in range(int(os.environ.get("BOXES", "60"))):
         flags, files = {}, {}
         for what in ("user", "root"):
@@ -154,16 +183,22 @@ def exact():
             path = "/".join([r.choice(names) for _ in range(r.randint(0, 6))] + [r.choice((what, what.upper(), what.title())) + r.choice((".txt", ".TXT"))])
             flags[what] = flag
             files[path] = data
+        made.append((i, flags, files))
+
+    def one(job):
+        i, flags, files = job
         with Box() as box:
             for path, data in files.items():
                 box.put(path, data)
             for what, flag in flags.items():
                 rc, out, err = box.riso("flags", what)
                 check((rc, out, err) == (0, flag.encode() + b"\n", b""), "box %d, %s flag" % (i, what), (flag, files, rc, out, err))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(one, made))
 
 
 # ------------------------------------------------------------------- clean
-UNSEEN = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufffd]")
+UNSEEN = "\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff"
 
 
 def snapshot(top):
@@ -181,25 +216,48 @@ def snapshot(top):
 
 
 def clean():
-    r = random.Random(11)
     parts = [b"\033[31m", b"\033[2J", b"\033]0;title\007", b"\033]8;;http://x\033\\", b"\033[", b"\033", b"\302\233", b"\302\2332J", b"\r",
              b"\b", b"\007", b"\t", b"\0", b"\177", b"\342\200\256", b"\342\200\213", b"\342\201\246", b"\357\273\277", b"\377", b"\303",
              b"\n", b" ", b"a", b"HTB{", b"}", b"0f3b", "ñ€".encode(), b"\302\205", b"\x1b(0", b"\x1bP1$r", b"\x9b31m"]
-    for i in range(int(os.environ.get("BOXES", "60"))):
+
+    def some(r, least, most):
+        return b"".join(r.choice(parts) for _ in range(r.randint(least, most)))
+
+    def called(r, least, text=False):
+        """A name for a folder: whatever a name may hold, or only text."""
+        name = re.sub(b"[\0/\n]", b"", some(r, least, 5))
+        name = name.decode("utf-8", "ignore").encode() if text else name
+        return name if name or not least else b"\033[1m"
+
+    def one(i):
+        r = random.Random(i)
         with Box() as box:
+            # The target's box, and one whose own name is odd, with two files
+            # that differ and one that may not be read.
+            odd = os.path.join(os.fsencode(box.home), b"ctf", called(r, 1))
+            here = [(box.dir, args) for args in ((), ("user",), ("root",))]
+            here += [(odd, ()), (odd, ("user",)), (box.home, (os.path.basename(odd),)), (box.home, (called(r, 1) + b"?",))]
             for what in ("user", "root"):
-                folder = b"".join(r.choice(parts) for _ in range(r.randint(0, 5))).replace(b"\0", b"").replace(b"/", b"").replace(b"\n", b"")
-                folder = b"" if folder.startswith(b".") else folder
-                data = b"".join(r.choice(parts) for _ in range(r.randint(0, 40)))
-                box.put(os.path.join(folder, what.encode() + b".txt"), data)
+                box.put(os.path.join(called(r, 0, True), what.encode() + b".txt"), some(r, 0, 40))
+                box.put(os.path.join(odd, called(r, 0), what.encode() + b".txt"), r.choice((b"", A.encode(), some(r, 0, 9))))
+            box.put(os.path.join(odd, called(r, 1), b"USER.txt"), B)
+            shut = os.path.join(odd, called(r, 1), b"Root.txt")
+            box.put(shut, B)
             before = snapshot(box.home)
-            for args in ((), ("user",), ("root",)):
-                rc, out, err = box.riso("flags", *args)
+            os.chmod(shut, 0)
+            for where, args in here:
+                rc, out, err = box.riso("flags", *args, cwd=where)
                 text = (out + err).decode("utf-8", "replace")
-                bad = UNSEEN.findall(text)
+                # A byte that is no text is drawn as \ufffd. A flag has none; the
+                # name of a folder keeps its own, as ls shows it.
+                bad = re.findall("[%s%s]" % (UNSEEN, "\ufffd" if where == box.dir else ""), text)
                 check(not bad, "box %d %s: control characters printed" % (i, args), (bad, text))
                 check(rc in (0, 1), "box %d %s: exit status" % (i, args), rc)
+            check(os.stat(shut).st_mode & 0o777 == 0, "box %d: a mode changed" % i)
+            os.chmod(shut, 0o644)
             check(snapshot(box.home) == before, "box %d: something in the box changed" % i)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(one, range(int(os.environ.get("BOXES", "60")))))
 
 
 # -------------------------------------------------------------------- ends
@@ -213,10 +271,10 @@ def ends():
         "noise": random.Random(3).randbytes(3000000),
     }
     with Box() as box:
-        def timed(name, status=None):
+        def timed(name, status=None, cwd=None):
             t = time.monotonic()
             try:
-                rc, out, err = box.riso("flags", seconds=5)
+                rc, out, err = box.riso("flags", seconds=5, cwd=cwd)
             except subprocess.TimeoutExpired:
                 check(False, "did not end within 5 seconds: " + name)
                 return
@@ -231,6 +289,9 @@ def ends():
         os.mkfifo(os.path.join(box.dir, "user.txt"))
         box.put("root.txt", B)
         timed("a pipe called user.txt", 0)
+        os.mkdir(os.path.join(box.home, "lab"))
+        os.mkfifo(os.path.join(box.home, "lab", "user.txt"))
+        timed("a pipe called user.txt, in a folder that is no box", 0, cwd=os.path.join(box.home, "lab"))
         os.symlink(".", os.path.join(box.dir, "me"))
         os.symlink("..", os.path.join(box.dir, "up"))
         timed("folders linked in a ring", 0)
