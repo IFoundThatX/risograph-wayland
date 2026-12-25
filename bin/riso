@@ -84,6 +84,9 @@ tilde() {
     esac
 }
 
+# 'a word' as a shell reads it back, whatever is in it.
+quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 # Write a file through a temporary sibling and a rename, so a watcher never
 # reads half of it. The content comes on stdin.
 # Its errors are the caller's to tell: mkdir and mktemp would print the home
@@ -859,7 +862,7 @@ target_timer() {
 target_env() {
     load_target
     [ -n "$G_IP" ] && printf 'export RHOST=%s\n' "$G_IP"
-    [ -n "$G_NAME" ] && printf 'export TARGET=%s\n' "$G_NAME"
+    [ -n "$G_NAME" ] && printf 'export TARGET=%s\nexport CASE=%s\n' "$G_NAME" "$(quoted "$(case_of "$G_NAME")")"
     _l=$(lhost) && printf 'export LHOST=%s\n' "${_l#* }"
     return 0
 }
