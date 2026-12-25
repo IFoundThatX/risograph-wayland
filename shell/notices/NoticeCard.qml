@@ -6,7 +6,8 @@ import qs.ui
 // A notification as the site's alert box: a coloured title strip with the
 // halftone screen (cyan, red when critical, muted when low), the summary in
 // the display face, the body, the actions as small buttons. It pops in,
-// waits while the pointer is on it, and leaves on time.
+// waits while the pointer is on it, and leaves on time: the dashes along its
+// foot are the time it has left.
 Raised {
     id: root
 
@@ -41,10 +42,22 @@ Raised {
         NumberAnimation { target: root; property: "rotation"; from: Theme.motion ? -1 : 0; to: 0; duration: Theme.pop; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.popCurve }
     }
 
+    // Its time, in as many steps as there are dashes. The pointer on it, or
+    // the app writing the notice anew, gives it all of it again.
+    readonly property int life: Notifs.lifetime(n)
+    readonly property int steps: Math.max(1, Math.floor((width - 2 * inset + 6) / 10))
+    property int gone: 0
     Timer {
-        interval: Notifs.lifetime(root.n)
-        running: interval > 0 && !hover.hovered
-        onTriggered: root.n.expire()
+        interval: Math.max(1, Math.round(root.life / root.steps))
+        running: root.life > 0 && !hover.hovered
+        repeat: true
+        onRunningChanged: root.gone = 0
+        onTriggered: if (++root.gone >= root.steps) root.n.expire()
+    }
+    Connections {
+        target: root.n
+        function onSummaryChanged() { root.gone = 0; }
+        function onBodyChanged() { root.gone = 0; }
     }
 
     HoverHandler { id: hover }
@@ -204,6 +217,24 @@ Raised {
                     text: modelData.text
                     onClicked: modelData.invoke()
                 }
+            }
+        }
+    }
+
+    // Along the foot, in the pad under the message: the panels' dashed rule.
+    // A critical notice stays until it is dismissed, and has none.
+    Row {
+        visible: root.life > 0 && Theme.motion
+        x: root.inset
+        y: root.height - Theme.border - (Theme.pad + height) / 2
+        spacing: 6
+        Repeater {
+            model: root.steps
+            Rectangle {
+                required property int index
+                width: 4
+                height: 2
+                color: index < root.steps - root.gone ? (root.low ? Theme.mutedFg : root.strip) : Theme.alpha(Theme.line, 0.35)
             }
         }
     }
