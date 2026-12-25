@@ -810,14 +810,18 @@ class Ui:
             else:
                 self.modal = {"kind": "flag", "prompt": "Flag for %s (hidden, Enter submits):" % m["name"],
                               "text": "", "hidden": True, "machine": m}
-        elif ch == "t":
+        elif ch in ("t", "H"):
             ip = (self.run or {}).get("ip") if self.is_running(m) else ""
-            if not ip:
+            # riso writes the desktop's target to /etc/hosts: that has to be
+            # this machine, at the address it has now.
+            now = desk_target()
+            mine = box_name(m["name"]) == box_name(now.get("NAME", "")) and ip in ("", now.get("IP"))
+            if not ip and not (ch == "H" and mine):
                 self.say("%s has no address: start it first (s)" % m["name"], "warn")
-            else:
+            elif ch == "t":
                 self.adopt(m, ip)
-        elif ch == "H":
-            self.suspend_for(["target", "hosts"])
+            elif mine or self.adopt(m, ip):
+                self.suspend_for(["target", "hosts"])
         return True
 
     def modal_key(self, ch):
