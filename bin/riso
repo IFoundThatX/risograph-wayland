@@ -560,6 +560,10 @@ load_target() {
     while IFS='=' read -r _k _v || [ -n "$_k" ]; do
         case " $TARGET_KEYS " in *" $_k "*) eval "G_$_k=\$_v" ;; esac
     done < "$TARGET"
+    # The times are sums further on: a file edited by hand must not stop riso.
+    for _k in STARTED OWN_USER OWN_ROOT; do
+        eval "case \$G_$_k in *[!0-9]*) G_$_k= ;; esac"
+    done
 }
 
 save_target() { # or say why not, and stop
@@ -672,8 +676,9 @@ lhost() {
     [ -n "$_lh" ] && printf '%s\n' "$_lh"
 }
 
-elapsed() { # seconds → 1h 07m / 12m
+elapsed() { # seconds → 1h 07m / 12m; never less than none (a clock set back)
     _e=$1
+    [ "$_e" -ge 0 ] || _e=0
     if [ "$_e" -ge 3600 ]; then printf '%dh %02dm' $((_e / 3600)) $((_e % 3600 / 60))
     else printf '%dm' $((_e / 60)); fi
 }
@@ -839,8 +844,15 @@ target_timer() {
     load_target
     [ -n "$G_IP" ] || die "no target set"
     case ${1:-} in
-        reset|restart) G_STARTED=$(date +%s); save_target; say "clock restarted" ;;
-        *) [ -n "$G_STARTED" ] && say "$(elapsed $(( $(date +%s) - G_STARTED )))" ;;
+        '') [ -n "$G_STARTED" ] || die "the clock is not running (riso target timer reset)"
+            say "$(elapsed $(( $(date +%s) - G_STARTED )))" ;;
+        # The flags were timed on the old clock: they start over with it.
+        reset|restart)
+            _own=$G_OWN_USER$G_OWN_ROOT
+            G_STARTED=$(date +%s); G_OWN_USER=; G_OWN_ROOT=
+            save_target
+            say "clock restarted${_own:+, flags cleared}" ;;
+        *) die "usage: riso target timer [reset]" ;;
     esac
 }
 
