@@ -39,6 +39,12 @@ Sheet {
         const at = nm !== "" ? Target.slug(nm) : (sameBox ? Target.slug(Target.name) : "");
         return at === "" ? "" : Paths.tilde(Settings.get("CASES").replace(/\/+$/, "") + "/" + at);
     }
+    // How long a flag took. "Under a minute", twice, and Undo do not fit in
+    // the row of the flags.
+    function took(at: real): string {
+        const seconds = at - Target.started;
+        return seconds < 60 ? "<1 min" : Target.spoken(seconds);
+    }
     readonly property var platforms: ["htb", "thm", "pg", "ctf"]
     readonly property var levels: ["easy", "medium", "hard", "insane"]
 
@@ -223,13 +229,13 @@ Sheet {
                 Btn {
                     small: true
                     icon: Target.ownUser > 0 ? "check" : "flag"
-                    text: Target.ownUser > 0 && Target.started > 0 ? "User in " + Target.spoken(Target.ownUser - Target.started) : "User owned"
+                    text: Target.ownUser > 0 && Target.started > 0 ? "User in " + root.took(Target.ownUser) : "User owned"
                     onClicked: root.act(["target", "own", "user"], true)
                 }
                 Btn {
                     small: true
                     icon: Target.ownRoot > 0 ? "check" : "crown"
-                    text: Target.ownRoot > 0 && Target.started > 0 ? "Root in " + Target.spoken(Target.ownRoot - Target.started) : "Root owned"
+                    text: Target.ownRoot > 0 && Target.started > 0 ? "Root in " + root.took(Target.ownRoot) : "Root owned"
                     onClicked: root.act(["target", "own", "root"], true)
                 }
                 Btn {
