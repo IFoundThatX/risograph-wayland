@@ -874,10 +874,8 @@ target_hosts() {
     if [ "$_mode" = add ]; then
         [ -n "$G_IP" ] || die "no target set"
         # glibc skips a line whose first word is not an address
-        case $G_IP in
-            *:*) ;;
-            *[!0-9.]*) die "the target is set by name ($G_IP): /etc/hosts needs its address" ;;
-        esac
+        is_address "$G_IP" ||
+            die "the target is set by name ($G_IP): /etc/hosts needs its address"
         if [ $# -eq 0 ]; then
             [ -n "$G_NAME" ] || die "name the host: riso target hosts inkblot.htb"
             _n=$(lower "$G_NAME")
@@ -887,7 +885,15 @@ target_hosts() {
     fi
     _names=$*
     _new=$(mktemp) || die "mktemp failed"
-    awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' /etc/hosts > "$_new"
+    # Only what stands between both marks goes. With the end mark missing,
+    # the lines after the first one may be anybody's: they stay.
+    awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '
+        function keep(   i) { for (i = 1; i <= n; i++) print held[i]; n = 0 }
+        $0 == b { keep(); open = 1; next }
+        $0 == e { n = 0; open = 0; next }
+        open { held[++n] = $0; next }
+        { print }
+        END { keep() }' /etc/hosts > "$_new"
     if [ "$_mode" = add ]; then
         printf '%s\n%s\t%s\n%s\n' "$HOSTS_BEGIN" "$G_IP" "$_names" "$HOSTS_END" >> "$_new"
     fi
