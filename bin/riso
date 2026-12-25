@@ -844,12 +844,10 @@ cmd_target() {
     fi
     if [ "$G_IP" != "$_old_ip" ] && { [ -z "$_name" ] || [ "$_name" != "$_old_name" ]; }; then
         G_NAME=; G_PLATFORM=; G_LEVEL=; G_STARTED=; G_OWN_USER=; G_OWN_ROOT=
-    elif [ -n "$_name" ] && [ "$_name" != "$_old_name" ]; then
-        # Another box at the same address (Proving Grounds reuses them)
-        # brings its own platform and level; a box named only now keeps
-        # what it was set with.
-        if [ -n "$_old_name" ]; then G_PLATFORM=; G_LEVEL=; fi
-        G_STARTED=; G_OWN_USER=; G_OWN_ROOT=
+    elif [ -n "$_name" ] && [ -n "$_old_name" ] && [ "$_name" != "$_old_name" ]; then
+        # Another box at the same address: Proving Grounds reuses them. One
+        # that is only named now is still the same box.
+        G_PLATFORM=; G_LEVEL=; G_STARTED=; G_OWN_USER=; G_OWN_ROOT=
     fi
     [ -n "$_name" ] && G_NAME=$_name
     [ -n "$_pl" ] && G_PLATFORM=$_pl
