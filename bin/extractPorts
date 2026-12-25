@@ -111,8 +111,9 @@ scan=$(cat -- "$file" | OUT=$out awk '
         fam = index(host, ":") ? "v6" : "v4"
         if (!(host in seen)) {
             seen[host] = 1; order[++n] = host
-            if (!(fam in hosts)) fams[++nf] = fam
-            hosts[fam] = (fam in hosts ? hosts[fam] " " : "") host
+            # not in one line: mawk makes hosts[fam] before it asks for it
+            if (fam in hosts) hosts[fam] = hosts[fam] " " host
+            else { fams[++nf] = fam; hosts[fam] = host }
         }
         if (state == "open") nopen[host, proto]++
         else nfilt[host, proto]++
