@@ -231,6 +231,7 @@ cmd_set() {
             *) die "$_key is not an on/off setting" ;; esac
     fi
     valid_setting "$_key" "$_val" || die "$_key: expected $(hint_values "$_key")"
+    [ "$_key" != THEME ] || need_theme "$_val"
     set_setting "$_key" "$_val" || die "$(not_saved "$_key")"
     say "$_key=$_val"
     after_setting "$_key" "$_val"
@@ -304,11 +305,11 @@ load_theme() { # name: sets T_<KEY>
         case $_k in ''|\#*|*[!A-Z_]*) continue ;; esac
         case " $THEME_KEYS " in *" $_k "*) ;; *) continue ;; esac
         case $_v in \#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) ;;
-            *) warn "$_lt_file: $_k is not #RRGGBB"; return 1 ;; esac
+            *) warn "$(tilde "$_lt_file"): $_k is not #RRGGBB"; return 1 ;; esac
         eval "T_$_k=\$_v"
     done < "$_lt_file"
     for _k in $THEME_KEYS; do
-        eval "[ -n \"\$T_$_k\" ]" || { warn "$_lt_file: $_k is missing"; return 1; }
+        eval "[ -n \"\$T_$_k\" ]" || { warn "$(tilde "$_lt_file"): $_k is missing"; return 1; }
     done
 }
 
@@ -316,7 +317,7 @@ load_theme() { # name: sets T_<KEY>
 # broken: what locks the screen or says what failed must not fail itself.
 current_theme() {
     load_theme "$(setting THEME)" 2>/dev/null ||
-        { T_BG=#191714; T_CARD=#24211E; T_FG=#E8E3D8; T_RED=#F55E47; T_CYAN=#39BCD0; }
+        { T_BG='#191714'; T_CARD='#24211E'; T_FG='#E8E3D8'; T_RED='#F55E47'; T_CYAN='#39BCD0'; }
 }
 
 # Render a template: {{KEY}} is the colour (#RRGGBB), {{KEY.raw}} the same
@@ -379,11 +380,13 @@ apply_gtk() { # dark|light
     fi
 }
 
+need_theme() { load_theme "$1" || die "theme $1 is missing or broken (reinstall?)"; }
+
 # Render every themed config and push it to what is running. "quiet" skips
 # the OSD (a setting changed, not the theme).
 apply_theme() {
     _name=$(setting THEME)
-    load_theme "$_name" || die "theme $_name is missing or broken (reinstall?)"
+    need_theme "$_name"
     R_FONT_SIZE=$(setting FONT_SIZE)
     R_BORDER=$( [ "$(setting TITLEBARS)" = on ] && echo normal || echo pixel )
     if [ "$(setting TERM_THEME)" = match ] && [ "$_name" = light ]; then R_TERM_INITIAL=light
@@ -493,6 +496,9 @@ cmd_theme() {
         list) say dark; say light; return ;;
         *) die "usage: riso theme [dark|light|toggle|list]" ;;
     esac
+    # Checked first: a broken one would be saved, and then only the shell
+    # would change, to its own copy of it.
+    need_theme "$_t"
     set_setting THEME "$_t" || die "$(not_saved "the theme")"
     apply_theme
     say "theme: $_t"
