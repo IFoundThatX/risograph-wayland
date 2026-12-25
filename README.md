@@ -10,30 +10,38 @@ Everything on screen is about the box you are on. Set it once and the bar,
 the desk, the terminals, the prompt, tmux and the screenshot folder all know
 its address, its name and how long you have been at it.
 
+![Two terminals side by side: riso target and riso flags on the left, extractPorts on the right](docs/terminals.png)
+
 ## What is on screen
+
+![The desk in the light theme: the box's name as a big stamp, its case file and the clock](docs/desk.jpg)
 
 - **The bar.** The persona's red X stamp (a click opens the launcher),
   workspaces, the box in the middle (name, RHOST, difficulty stamp, time on
   the box, USER and ROOT stamps as they fall; a click opens the target
   panel), your LHOST (the VPN address first: `tun`, `wg`; a click copies
   it), REC and Quiet when they are on (a click stops the recording or lets
-  the notifications through), the date, the clock and the power button.
+  the notifications through), the date, the clock and the power button. Under
+  the pointer, LHOST, REC and Quiet show what a click does.
 - **The desk.** On an empty workspace, the case card: the box's name, its
-  folder, LHOST and the clock, or the persona and the first keys when no box
-  is set. Tiled windows cast the site's 6px hard shadow, cyan under the
-  focused one, with one 16px gutter between them and around them.
+  folder, LHOST, the clock and how long each flag took, or the persona and
+  the first keys when no box is set. Tiled windows cast the site's 6px hard
+  shadow, cyan under the focused one, with one 16px gutter between them and
+  around them.
 - **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), the key sheet
   (`SUPER F1`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
-  them work from the keyboard; `Esc` closes.
-- **Notices.** Notifications with their actions, a quiet mode that holds them
-  while you record (critical ones still show, the bar counts the rest, and
-  the newest come in when it ends), an on-screen display for volume,
-  microphone, theme and copies, and a USER / ROOT OWNED stamp slammed across
-  the screen when a flag falls.
+  them work from the keyboard; `Esc` closes. The launcher marks the letters
+  that matched, and finds *Configuración* when you type `configuracion`.
+- **Notices.** Notifications with their actions and a dashed line that runs
+  out with their time (not under the pointer), a quiet mode that holds
+  them while you record (critical ones still show, the bar counts the rest,
+  and the newest come in when it ends), an on-screen display for volume,
+  microphone, theme and copies, and a stamp slammed across the screen when a
+  flag falls: USER OWNED in cyan, ROOT OWNED in red.
 - **The lock.** A CLASSIFIED card over the wallpaper with the persona on it
-  (never your account name) and the box in its footer, password by PAM.
-  When PAM says why it refuses (an account locked after too many tries),
-  the card says it too.
+  (never your account name) and the box in its footer, password by PAM. It
+  says when Caps Lock is on, and when PAM says why it refuses (an account
+  locked after too many tries), the card says it too.
 - **Terminals.** foot in the site's palette. The prompt is one line, the box
   as a stamp in its difficulty's colour, the folder and `$`
   (` inkblot  ~/ctf/inkblot $`), and exports `RHOST`, `LHOST`, `TARGET` and
@@ -105,7 +113,8 @@ keeps your settings.
    scan (`-oG` or `-oN`, or one piped into it), copies them and prints the
    targeted scan to run next.
 3. **Hosts** in the target panel (or `riso target hosts`) adds `inkblot.htb`
-   to `/etc/hosts` inside a marked block, with sudo. Run it again on the next
+   to `/etc/hosts` inside a marked block, with sudo: it lists what it adds
+   and takes out before it asks for the password. Run it again on the next
    box and the block is replaced, not added to; `riso target hosts remove`
    takes it out. It needs the box set by its address, not by a name such as
    `inkblot.htb`.
@@ -132,7 +141,10 @@ keeps your settings.
 
    It shows the box whose folder you are in, else the target's; name another
    box, or any folder, to see that one's. The flag alone comes from
-   `riso flags user` or `riso flags root`.
+   `riso flags user` or `riso flags root`. The **Flags** button of the target
+   panel and "Show the flags" in the launcher open the same list. For a
+   shorter command, put `alias flags='riso flags'` in your `~/.bashrc` or
+   `~/.zshrc`.
 
 ## Keys
 
@@ -297,6 +309,17 @@ They live in `~/.config/risograph/settings`.
   locked; the shell comes back and takes the lock again, or `swaylock` does
   if the shell keeps failing. `SUPER Esc` locks with `swaylock` too when the
   shell does not answer.
+
+## Checks
+
+What must not break has a check, run from the repository. Each makes its own
+boxes, scans or hosts files in a temporary folder and touches nothing else:
+
+```sh
+python3 verify/flags.py     # riso flags prints what the files hold
+python3 verify/target.py    # the box, its clock and /etc/hosts
+python3 verify/ports.py     # extractPorts lists each open port once
+```
 
 ## Credits
 
