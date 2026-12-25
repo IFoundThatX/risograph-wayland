@@ -117,6 +117,43 @@ Sheet {
         return s + Math.min(counts[item.id] || 0, 30) * 12;
     }
 
+    // The letters score() found, in red: the start of the text or of a word
+    // in it, and in a name also its middle or its letters in order. "" when
+    // the text is not what matched. As StyledText, the rest of it escaped.
+    function marked(text: string, whole: bool): string {
+        const q = fold(query.trim());
+        if (q === "" || runMode) return "";
+        // The folded letters, and where each one stands in the text.
+        let folded = "";
+        const at = [];
+        for (let i = 0; i < text.length; i++) {
+            const f = fold(text[i]);
+            for (let j = 0; j < f.length; j++) at.push(i);
+            folded += f;
+        }
+        let from = folded.indexOf(q);
+        while (from > 0 && /[a-z0-9+#]/.test(folded[from - 1])) from = folded.indexOf(q, from + 1);
+        if (from < 0 && whole && q.length > 2) from = folded.indexOf(q);
+        const hits = {};
+        if (from >= 0) {
+            for (let i = 0; i < q.length; i++) hits[at[from + i]] = true;
+        } else {
+            if (!whole || q.length < 3) return "";
+            let i = 0;
+            for (let k = 0; k < folded.length && i < q.length; k++)
+                if (folded[k] === q[i]) { hits[at[k]] = true; i++; }
+            if (i < q.length) return "";
+        }
+        let out = "", open = false;
+        for (let i = 0; i < text.length; i++) {
+            const hit = hits[i] === true;
+            if (hit !== open) out += hit ? "<font color='" + Theme.red + "'>" : "</font>";
+            open = hit;
+            out += { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[text[i]] || text[i];
+        }
+        return open ? out + "</font>" : out;
+    }
+
     readonly property var results: {
         if (runMode) {
             return runText === "" ? [] : [{ id: "run", name: runText, sub: "Run in a terminal in " + (Target.caseDir ? Paths.tilde(Target.caseDir) : "~"), icon: "terminal" }];
@@ -291,8 +328,11 @@ Sheet {
                         spacing: 1
 
                         Text {
+                            id: title
                             width: parent.width
-                            text: row.modelData.name
+                            readonly property string hit: root.marked(row.modelData.name, true)
+                            text: hit || row.modelData.name
+                            textFormat: hit ? Text.StyledText : Text.PlainText
                             elide: Text.ElideRight
                             color: Theme.fg
                             font.family: row.modelData.id === "run" ? Theme.mono : Theme.sans
@@ -302,7 +342,10 @@ Sheet {
                         Text {
                             width: parent.width
                             visible: text !== ""
-                            text: row.modelData.sub
+                            // Marked only when the name is not what matched.
+                            readonly property string hit: title.hit ? "" : root.marked(row.modelData.sub, false)
+                            text: hit || row.modelData.sub
+                            textFormat: hit ? Text.StyledText : Text.PlainText
                             elide: Text.ElideRight
                             color: Theme.mutedFg
                             font.family: Theme.sans
