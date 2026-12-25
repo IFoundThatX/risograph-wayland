@@ -74,8 +74,10 @@ Sheet {
                     interactive: true
                     focusRing: chosen
                     fill: pal.BG
-                    edge: chosen ? Theme.cyan : pal.LINE
-                    shadow: chosen ? Theme.cyan : pal.LINE
+                    // Framed in the live theme's line: its own would vanish
+                    // on the other theme's card.
+                    edge: chosen ? Theme.cyan : Theme.line
+                    shadow: edge
                     onClicked: Riso.run(["theme", modelData.name])
 
                     StateFile {
