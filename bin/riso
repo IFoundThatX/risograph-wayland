@@ -967,6 +967,7 @@ cmd_htb() {
 
 # ------------------------------------------------------------------ terminal
 term_in() { # dir [command...]
+    have foot || die "foot is not installed (sudo apt install foot)"
     _dir=$1; shift
     if [ $# -gt 0 ]; then
         setsid -f foot --working-directory="$_dir" -- "$@" >/dev/null 2>&1 </dev/null
