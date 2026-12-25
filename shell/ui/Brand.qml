@@ -14,6 +14,7 @@ Item {
     property bool mark: false          // the tile alone, without the name
     property real tilt: -3
     property int gap: plate ? Theme.gutter : Math.round(size * 0.5)
+    property real room: Infinity       // the width there is (the desk)
 
     readonly property string name: Settings.masthead
     readonly property bool stamped: name.length > 1 && name.charAt(name.length - 1) === "X"
@@ -51,6 +52,7 @@ Item {
             text: root.lead
             size: root.size
             tracking: -root.size * 0.026
+            room: root.room - root.gap - fullHeight
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter

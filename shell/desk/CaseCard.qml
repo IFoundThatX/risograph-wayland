@@ -9,6 +9,10 @@ import qs.ui
 Item {
     id: root
 
+    // The width there is for the card, in its own pixels: a box known only by
+    // an IPv6 address has a name wider than a small screen.
+    property real room: Infinity
+
     implicitWidth: Target.active ? box.implicitWidth : intro.implicitWidth
     implicitHeight: Target.active ? box.implicitHeight : intro.implicitHeight
 
@@ -59,6 +63,7 @@ Item {
             text: Target.name ? Target.name.charAt(0).toUpperCase() + Target.name.slice(1) : Target.ip
             size: 92
             tracking: -2.5
+            room: root.room
             padX: 28
             padY: 22
         }
@@ -206,6 +211,7 @@ Item {
             id: masthead
             plate: true
             size: 76
+            room: root.room
         }
 
         // .caption-box: a card with a thick yellow rule on the left, as wide

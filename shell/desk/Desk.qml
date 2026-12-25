@@ -50,6 +50,7 @@ PanelWindow {
         CaseCard {
             id: card
             anchors.centerIn: parent
+            room: (stage.width - 2 * Theme.edge) / scale
             scale: Math.max(0.72, Math.min(1.4, Math.min(stage.width / 1600, stage.height / (900 - root.barHeight))))
             visible: opacity > 0
             opacity: 0
