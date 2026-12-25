@@ -257,6 +257,10 @@ undo() { # backup folder
             [ -f "$f" ] || continue
             sed -i --follow-symlinks '/^# >>> risograph >>>$/,/^# <<< risograph <<<$/d' "$f" &&
                 echo "cleaned $(t "$f")"
+            # A file whose last line had no newline got one before the block:
+            # with nothing else changed, it goes too.
+            c=$B/files/${f#"$H"/}
+            if [ -f "$c" ] && { cat "$c"; echo; } | cmp -s - "$f"; then cat "$c" > "$f"; fi
         done < "$B/blocks"
     fi
     # Newest first: a file goes before the folder it was made in.
@@ -389,7 +393,7 @@ add_block() { # file line...
     mkdir -p "$(dirname -- "$_f")"
     {
         # A last line without its newline gets one, so the block starts a
-        # line of its own (and taking the block out leaves the file as it was).
+        # line of its own.
         if [ -s "$_f" ] && [ -n "$(tail -c 1 "$_f")" ]; then printf '\n'; fi
         printf '# >>> risograph >>>\n'
         for _l in "$@"; do printf '%s\n' "$_l"; done
