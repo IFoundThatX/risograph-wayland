@@ -664,6 +664,7 @@ is_ipv6() {
     esac
     _v6=$1; _v6n=0
     case $_v6 in *.*) is_ipv4 "${_v6##*:}" || return 1; _v6=${_v6%:*}:0:0 ;; esac
+    case $_v6 in *.*) return 1 ;; esac
     case $_v6 in *::*) _v6gap=1 ;; *) _v6gap=0 ;; esac
     _v6=$_v6:
     while [ -n "$_v6" ]; do
