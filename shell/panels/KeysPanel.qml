@@ -11,8 +11,8 @@ Sheet {
 
     label: "keys"
     // Wide enough that the longest lines stay beside their keys, and the
-    // three columns come out in whole pixels.
-    width: 1206
+    // three columns come out in whole pixels; it still fits 1280.
+    width: 1242
     // The path keeps its case: in the title's capitals it names a folder
     // that does not exist.
     barItems: Meta {
