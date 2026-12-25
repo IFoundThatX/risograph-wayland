@@ -920,7 +920,12 @@ class Ui:
 
     # ── Drawing ───────────────────────────────────────────────────────────
     def colors(self):
-        self.c = {}
+        # A stamp is its ink in reverse video, as riso draws them: the letters
+        # are the terminal's own ground, which reads on each of its inks.
+        stamps = {"easy": "cyan", "medium": "yellow", "hard": "red", "insane": "violet",
+                  "tab": "yellow", "stamp": "white"}
+        self.c = dict.fromkeys(stamps, curses.A_REVERSE)
+        self.flip = True        # the chosen row in reverse video: no colours
         if not curses.has_colors():
             return
         curses.start_color()
@@ -929,29 +934,33 @@ class Ui:
             bg = -1
         except curses.error:
             bg = curses.COLOR_BLACK
-        black = 16 if curses.COLORS >= 256 else curses.COLOR_BLACK
         dim = 8 if curses.COLORS >= 16 else curses.COLOR_WHITE
         pairs = {
-            "easy": (black, curses.COLOR_CYAN), "medium": (black, curses.COLOR_YELLOW),
-            "hard": (black, curses.COLOR_RED), "insane": (black, curses.COLOR_MAGENTA),
-            "stamp": (black, curses.COLOR_WHITE), "red": (curses.COLOR_RED, bg),
-            "yellow": (curses.COLOR_YELLOW, bg), "cyan": (curses.COLOR_CYAN, bg),
-            "green": (curses.COLOR_GREEN, bg), "violet": (curses.COLOR_MAGENTA, bg),
-            "dim": (dim, bg), "tab": (black, curses.COLOR_YELLOW),
+            "red": (curses.COLOR_RED, bg), "yellow": (curses.COLOR_YELLOW, bg),
+            "cyan": (curses.COLOR_CYAN, bg), "green": (curses.COLOR_GREEN, bg),
+            "violet": (curses.COLOR_MAGENTA, bg), "white": (curses.COLOR_WHITE, bg),
+            "dim": (dim, bg),
         }
-        # The selected row: the palette's darkest grey under it, each colour
-        # again on that ground. A light terminal gets reverse video instead.
-        self.light = light_terminal()
-        sel_bg = bg if self.light else curses.COLOR_BLACK
-        for name in ("red", "yellow", "cyan", "dim"):
-            pairs["sel_" + name] = (pairs[name][0], sel_bg)
-        pairs["sel"] = (-1 if bg == -1 else curses.COLOR_WHITE, sel_bg)
+        # The selected row and the key sheet: one ground under all of it, each
+        # colour again on that ground, and the dim words a step stronger. The
+        # ground is the palette's darkest grey; a light palette has no slot so
+        # pale and takes the cube's, or reverse video where there is no cube.
+        light = light_terminal()
+        self.flip = light and curses.COLORS < 256
+        ground = 254 if light else curses.COLOR_BLACK
+        if not self.flip:
+            for name in ("red", "yellow", "cyan"):
+                pairs["sel_" + name] = (pairs[name][0], ground)
+            pairs["sel_dim"] = (curses.COLOR_WHITE, ground)
+            pairs["sel"] = (-1 if bg == -1 else curses.COLOR_WHITE, ground)
         for i, (name, (fg, b)) in enumerate(pairs.items(), start=1):
             try:
                 curses.init_pair(i, fg, b)
                 self.c[name] = curses.color_pair(i)
             except curses.error:
                 self.c[name] = 0
+        for name, ink in stamps.items():
+            self.c[name] = self.c[ink] | curses.A_REVERSE
 
     def a(self, name, extra=0):
         return self.c.get(name, 0) | extra
@@ -960,8 +969,15 @@ class Ui:
         """A colour on a list row: on the selection ground when chosen."""
         if not chosen:
             return self.a(name, extra) if name else extra
-        attr = self.a("sel_" + name if name else "sel", extra)
-        return attr | curses.A_REVERSE if self.light else attr
+        if self.flip:
+            return extra | curses.A_REVERSE
+        return self.a("sel_" + name if name else "sel", extra)
+
+    def cursor(self, shown):
+        try:
+            curses.curs_set(shown)
+        except curses.error:
+            pass                    # a terminal that cannot hide it
 
     def put(self, y, x, text, attr=0, width=None):
         h, w = self.scr.getmaxyx()
@@ -1274,16 +1290,13 @@ class Ui:
             if len(shown) > room:
                 shown = G["ell"] + shown[len(shown) - room + len(G["ell"]):]
             x = self.put(y, x, shown, curses.A_BOLD)
+            self.cursor(1)
             try:
-                curses.curs_set(1)
                 self.scr.move(y, min(x, w - 2))
             except curses.error:
                 pass
             return
-        try:
-            curses.curs_set(0)
-        except curses.error:
-            pass
+        self.cursor(0)
         if md and md["kind"] == "confirm":
             # The question cut short, if need be, but never its (y/n).
             x = self.put(y, 1, md["prompt"], self.a("yellow", curses.A_BOLD), w - 9)
@@ -1331,7 +1344,7 @@ class Ui:
 
     # ── The loop ──────────────────────────────────────────────────────────
     def loop(self):
-        curses.curs_set(0)
+        self.cursor(0)
         self.scr.keypad(True)
         self.scr.timeout(120)
         self.colors()
