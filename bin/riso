@@ -1527,9 +1527,14 @@ rec_stop() {
     fi
     _pid=$(rec_get PID)
     _file=$(rec_get FILE)
+    # A slow machine still has frames to write: the video plays only once
+    # wf-recorder has ended.
     kill -INT "$_pid" 2>/dev/null
     _i=0
-    while kill -0 "$_pid" 2>/dev/null && [ $_i -lt 50 ]; do sleep 0.1; _i=$((_i + 1)); done
+    while kill -0 "$_pid" 2>/dev/null; do
+        [ "$_i" -lt 300 ] || die "wf-recorder is still writing $(tilde "$_file"): stop it again in a moment"
+        sleep 0.1; _i=$((_i + 1))
+    done
     rm -f "$REC"
     notify normal "Recording saved" "$(tilde "$_file")"
     say "saved: $(tilde "$_file")"
