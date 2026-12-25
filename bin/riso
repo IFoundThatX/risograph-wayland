@@ -86,9 +86,11 @@ tilde() {
 
 # Write a file through a temporary sibling and a rename, so a watcher never
 # reads half of it. The content comes on stdin.
+# Its errors are the caller's to tell: mkdir and mktemp would print the home
+# folder, and the account's name with it, into a recording.
 write_atomic() {
-    mkdir -p "$(dirname -- "$1")" || return 1
-    _wa_tmp=$(mktemp "$(dirname -- "$1")/.riso.XXXXXX") || return 1
+    mkdir -p "$(dirname -- "$1")" 2>/dev/null || return 1
+    _wa_tmp=$(mktemp "$(dirname -- "$1")/.riso.XXXXXX" 2>/dev/null) || return 1
     if cat > "$_wa_tmp" && mv -f "$_wa_tmp" "$1"; then return 0; fi
     rm -f "$_wa_tmp"
     return 1
@@ -163,7 +165,6 @@ set_setting() { # KEY VALUE
     valid_setting "$1" "$2" || return 1
     # A file that cannot be read would be replaced by this one setting.
     [ ! -e "$SETTINGS" ] || [ -r "$SETTINGS" ] || return 1
-    mkdir -p "$RCONF"
     {
         if [ -r "$SETTINGS" ]; then grep -v "^$1=" "$SETTINGS" || true
         else printf '# Risograph settings: riso set KEY VALUE, riso settings lists them all.\n'
@@ -172,21 +173,25 @@ set_setting() { # KEY VALUE
     } | write_atomic "$SETTINGS"
 }
 
-# Why set_setting failed, for die. The owner by kind, not by name: this
-# can end up on screen, in a recording.
-not_saved() { # what
-    if [ -d "$RCONF" ] && [ ! -w "$RCONF" ]; then _ns_f=$RCONF; _ns_not=writable
-    elif [ -e "$SETTINGS" ] && [ ! -r "$SETTINGS" ]; then _ns_f=$SETTINGS; _ns_not=readable
-    else
-        printf 'could not save %s in %s' "$1" "$(tilde "$SETTINGS")"
-        return
-    fi
-    case $(stat -c %u "$_ns_f" 2>/dev/null) in
-        0) _ns_who=" (it belongs to root)" ;;
-        "$(id -u)") _ns_who= ;;
-        *) _ns_who=" (it belongs to another user)" ;;
+# What stands in the way of writing a file, or nothing when it is not a
+# matter of rights. The owner by kind, not by name: this can end up on
+# screen, in a recording.
+why_not() { # file
+    if [ -d "${1%/*}" ] && [ ! -w "${1%/*}" ]; then _wn_f=${1%/*}; _wn_not=writable
+    elif [ -e "$1" ] && [ ! -r "$1" ]; then _wn_f=$1; _wn_not=readable
+    else return 0; fi
+    case $(stat -c %u "$_wn_f" 2>/dev/null) in
+        0) _wn_who=" (it belongs to root)" ;;
+        "$(id -u)") _wn_who= ;;
+        *) _wn_who=" (it belongs to another user)" ;;
     esac
-    printf 'could not save %s: %s is not %s%s' "$1" "$(tilde "$_ns_f")" "$_ns_not" "$_ns_who"
+    printf '%s is not %s%s' "$(tilde "$_wn_f")" "$_wn_not" "$_wn_who"
+}
+# For die, when a file could not be saved.
+not_saved() { # what [file, the settings by default]
+    _ns=$(why_not "${2:-$SETTINGS}")
+    if [ -n "$_ns" ]; then printf 'could not save %s: %s' "$1" "$_ns"
+    else printf 'could not save %s in %s' "$1" "$(tilde "${2:-$SETTINGS}")"; fi
 }
 
 hint_values() {
@@ -232,7 +237,7 @@ after_setting() {
         # shell: it follows, and the folder is made in the new place.
         CASES) load_target
             if [ -n "$G_NAME" ]; then
-                save_target || die "could not save the target"
+                save_target
                 ensure_case
             fi ;;
     esac
@@ -557,14 +562,14 @@ load_target() {
     done < "$TARGET"
 }
 
-save_target() {
+save_target() { # or say why not, and stop
     # The case folder rides along, so the prompt and the shell need not
     # know how a name becomes a folder.
     G_CASE=
     [ -n "$G_NAME" ] && G_CASE=$(case_of "$G_NAME")
     {
         for _k in $TARGET_KEYS; do eval "printf '%s=%s\n' \"\$_k\" \"\$G_$_k\""; done
-    } | write_atomic "$TARGET"
+    } | write_atomic "$TARGET" || die "$(not_saved "the target" "$TARGET")"
 }
 
 valid_host() { # IPv4, IPv6 or a hostname
@@ -681,14 +686,13 @@ EOF
 # The folders of a box, as S4vitar's mkt makes them. shots/ comes with the
 # first screenshot (riso shot). The target is loaded here, not in a
 # subshell: notes.md is written from it.
-ensure_case() {
+ensure_case() { # or say so, and stop
     load_target
-    [ -n "$G_NAME" ] || return 0
-    _cd=$(case_of "$G_NAME")
-    mkdir -p "$_cd/content" "$_cd/nmap" "$_cd/exploits" "$_cd/scripts" ||
-        { warn "could not create $(tilde "$_cd")"; return 0; }
-    # An empty one gets the skeleton too: an earlier riso could leave one.
-    [ -s "$_cd/notes.md" ] || notes_template > "$_cd/notes.md"
+    [ -n "$G_NAME" ] && _cd=$(case_of "$G_NAME") || return 0
+    # An empty notes.md gets the skeleton too: an earlier riso could leave one.
+    { mkdir -p "$_cd/content" "$_cd/nmap" "$_cd/exploits" "$_cd/scripts" &&
+        { [ -s "$_cd/notes.md" ] || notes_template > "$_cd/notes.md"; }; } 2>/dev/null ||
+        die "could not make the box's folder, $(tilde "$_cd")"
 }
 
 show_target() {
@@ -714,7 +718,7 @@ cmd_target() {
     case ${1:-} in
         '') show_target; return ;;
         clear|reset)
-            rm -f "$TARGET"
+            rm -f "$TARGET" 2>/dev/null || die "could not clear the target: $(why_not "$TARGET")"
             osd_call target "TARGET CLEARED"
             say "target cleared"; return ;;
         own|pwn|owned) shift; target_own "$@"; return ;;
@@ -749,9 +753,9 @@ cmd_target() {
     [ -n "$_pl" ] && G_PLATFORM=$_pl
     [ -n "$_lv" ] && G_LEVEL=$_lv
     [ -n "$G_STARTED" ] || G_STARTED=$(date +%s)
-    save_target || die "could not save the target"
-    ensure_case
+    save_target
     show_target
+    ensure_case
 }
 
 target_own() { # user|root
@@ -776,7 +780,7 @@ target_own() { # user|root
         USER) G_OWN_USER=$_now ;;
         ROOT) G_OWN_ROOT=$_now; [ -n "$G_OWN_USER" ] || G_OWN_USER=$_now ;;
     esac
-    save_target || die "could not save the target"
+    save_target
     _t=$(elapsed $((_now - ${G_STARTED:-$_now})))
     # The stamp is the announcement; a notice beside it would only say it
     # again (and be held while quiet is on). It gets seconds, and spells
