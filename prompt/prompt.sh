@@ -191,7 +191,8 @@ else
             if [ "${EUID:-1}" = 0 ]; then p="$p $b\[\e[31m\]#$x "
             else p="$p $b\[\e[33m\]\\\$$x "; fi
             PS1=$p
-            local here=${PWD/#$HOME/\~}
+            local here=$PWD
+            case $PWD in "$HOME") here='~' ;; "$HOME"/*) here="~${PWD#"$HOME"}" ;; esac
             _riso_title "${_riso_name:+$_riso_name · }$here"
         fi
         return $status_
