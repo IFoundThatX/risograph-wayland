@@ -47,7 +47,8 @@ PanelWindow {
             }
             Workspaces {
                 anchors.verticalCenter: parent.verticalCenter
-                output: root.modelData.name
+                // None for a moment when the screen is unplugged.
+                output: root.modelData ? root.modelData.name : ""
             }
             Stamp {
                 anchors.verticalCenter: parent.verticalCenter

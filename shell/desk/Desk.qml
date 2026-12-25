@@ -10,7 +10,8 @@ PanelWindow {
 
     required property var modelData
 
-    readonly property var layout: Sway.layoutOf(modelData.name)
+    // None for a moment when the screen is unplugged.
+    readonly property var layout: Sway.layoutOf(modelData ? modelData.name : "")
     readonly property int barHeight: Theme.barHeight
 
     screen: modelData
