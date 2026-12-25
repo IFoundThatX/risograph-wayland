@@ -25,6 +25,7 @@ Item {
         Row {
             spacing: Theme.gutter
             rotation: -Theme.tilt
+            transform: Baseline {}
             Stamp {
                 visible: Target.level !== ""
                 text: Target.level
@@ -76,6 +77,7 @@ Item {
                 id: tty
                 width: 520
                 rotation: Theme.tilt
+                transform: Baseline {}
                 fill: Theme.ink
                 label: "case file · " + Target.title
 

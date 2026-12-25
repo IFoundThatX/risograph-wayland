@@ -81,6 +81,7 @@ PanelWindow {
             width: plate.width
             height: plate.height
             rotation: -8
+            transform: Baseline {}
 
             Raised {
                 id: plate

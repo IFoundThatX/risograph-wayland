@@ -27,6 +27,8 @@ Item {
 
     readonly property real shift: pressed ? elev : (lifted ? -elev / 2 : 0)
 
+    transform: Baseline { on: root.rotation !== 0 }
+
     Rectangle {
         x: root.elev
         y: root.elev
