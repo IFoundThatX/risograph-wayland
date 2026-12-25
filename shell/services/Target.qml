@@ -25,8 +25,11 @@ Singleton {
     readonly property string platformName: Theme.platformName(platform)
 
     // Time on the box, to the minute (the bar and the desk card), and the
-    // moments the flags fell.
-    readonly property real elapsed: active && started > 0 ? Math.max(0, Time.epoch - started) : 0
+    // moments the flags fell. Its minutes are its own, counted from the
+    // start: the wall clock's turn up to a minute later, and the card would
+    // give 2m on a box whose flag fell in 3m.
+    property real now: 0
+    readonly property real elapsed: active && started > 0 ? Math.max(0, now - started) : 0
     readonly property string clock: duration(elapsed)
     readonly property string userTime: ownUser > 0 && started > 0 ? duration(ownUser - started) : ""
     readonly property string rootTime: ownRoot > 0 && started > 0 ? duration(ownRoot - started) : ""
@@ -64,6 +67,28 @@ Singleton {
         started = parseInt(v.STARTED) || 0;
         ownUser = parseInt(v.OWN_USER) || 0;
         ownRoot = parseInt(v.OWN_ROOT) || 0;
+    }
+
+    // Now, and again when the box's next minute is full (a little past it: a
+    // timer may fire early). The wall clock's minute looks too, for a clock
+    // that was set or a machine that slept.
+    function look(): void {
+        const ms = Date.now();
+        now = Math.floor(ms / 1000);
+        minute.interval = 60020 - Math.max(0, ms - started * 1000) % 60000;
+        minute.restart();
+    }
+    onStartedChanged: look()
+
+    Timer {
+        id: minute
+        onTriggered: if (root.started > 0) root.look()
+    }
+    Connections {
+        target: Time
+        function onNowChanged() {
+            if (root.started > 0) root.look();
+        }
     }
 
     StateFile {
