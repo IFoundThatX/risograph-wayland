@@ -886,8 +886,8 @@ class Ui:
                 return True
             try:
                 save_token(text)
-            except OSError as err:
-                self.say("Could not save the token: %s" % err, "error")
+            except OSError as err:      # its text names the home folder
+                self.say("Could not save the token in ~/.config/risograph: %s" % err.strerror, "error")
             self.token, self.source = text, TOKEN_FILE
             self.api = Htb(text)
             self.lists = {k: None for k in self.lists}
@@ -1392,6 +1392,9 @@ def main(argv):
             print("riso htb: the saved token is gone")
         except FileNotFoundError:
             print("riso htb: no saved token")
+        except OSError as err:
+            print("riso htb: could not remove the saved token: %s" % err.strerror, file=sys.stderr)
+            return 1
         return 0
     if argv:
         print("riso htb: unknown option %s (riso htb --help)" % argv[0], file=sys.stderr)
