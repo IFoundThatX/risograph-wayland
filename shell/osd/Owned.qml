@@ -5,14 +5,20 @@ import qs.services
 import qs.ui
 
 // A flag falls: a rubber stamp slams onto the middle of the screen, tilted
-// like the site's CLASSIFIED stamp, over a red halftone burst, with the box
-// and the time it took. Made for the video; gone after three seconds.
+// like the site's CLASSIFIED stamp, over a halftone burst in the flag's
+// colour, with the box and the time it took. Made for the video; gone after
+// three seconds.
 PanelWindow {
     id: root
 
     property string what: ""       // USER or ROOT
     property string took: ""       // seconds on the box, as riso hands them
     property bool shown: false
+
+    // USER in cyan, ROOT in red, as on the bar; on paper in inks dark
+    // enough to read.
+    readonly property color ink: what === "ROOT" ? "#C9301C" : "#0F7F95"
+    readonly property color burst: what === "ROOT" ? Theme.red : Theme.cyan
 
     function show(w: string, t: string): void {
         what = w;
@@ -57,13 +63,13 @@ PanelWindow {
         opacity: root.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.motion ? 260 : 0 } }
 
-        // The burst: red halftone behind the stamp, past it on every side
+        // The burst: halftone behind the stamp, past it on every side
         // however long the name on it.
         Halftone {
             anchors.centerIn: parent
             width: plate.width + 120
             height: plate.height + 140
-            dot: Theme.alpha(Theme.red, 0.8)
+            dot: Theme.alpha(root.burst, 0.8)
             spacing: 12
             dotRadius: 2.2
             rotation: -8
@@ -99,12 +105,12 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             name: root.what === "ROOT" ? "crown" : "flag"
                             size: 58
-                            color: "#C9301C"
+                            color: root.ink
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.what + " OWNED"
-                            color: "#C9301C"
+                            color: root.ink
                             font.family: Theme.display
                             font.pixelSize: 84
                             font.weight: Font.Bold
