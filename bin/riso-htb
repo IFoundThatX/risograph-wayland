@@ -97,6 +97,8 @@ class Htb:
     # to the request itself (network, login, rate limit, a route Hack The
     # Box removed) raise ApiError.
     def call(self, method, path, body=None, v5=False):
+        if not sendable(self.token):
+            raise AuthError("The token holds a letter that no App Token has")
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request((API5 if v5 else API) + path, data=data, method=method)
         req.add_header("Authorization", "Bearer " + self.token)
@@ -292,8 +294,13 @@ def token_expiry(token):
         return None
 
 
+def sendable(token):
+    """It goes into a header, which holds plain letters and no others."""
+    return re.fullmatch("[!-~]+", token) is not None
+
+
 def looks_like_token(token):
-    return len(token.split(".")) == 3 and len(token) > 40 and not re.search(r"\s", token)
+    return len(token.split(".")) == 3 and len(token) > 40 and sendable(token)
 
 
 # An App Token holds no white space: a line break inside one (a wrapped file,
@@ -304,7 +311,7 @@ def load_token():
     if env:
         return env, "HTB_TOKEN"
     try:
-        with open(TOKEN_FILE, encoding="utf-8") as f:
+        with open(TOKEN_FILE, encoding="utf-8", errors="replace") as f:
             return re.sub(r"\s+", "", f.read()), TOKEN_FILE
     except OSError:
         return "", ""
@@ -348,7 +355,7 @@ def riso(*args):
 def read_kv(path):
     out = {}
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 k, sep, v = line.rstrip("\n").partition("=")
                 if sep:
