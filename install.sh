@@ -227,6 +227,7 @@ cat > "$BACKUP/rollback.sh" <<EOF
 set -u
 S="$STATE/risograph"
 RC="$CONF/risograph"
+RISO="$RDATA/bin/riso"
 H="$HOME"
 EOF
 cat >> "$BACKUP/rollback.sh" <<'EOF'
@@ -321,6 +322,12 @@ live() { # the backups not undone yet, oldest first
 if [ -z "$(live)" ]; then
     echo "Risograph was already undone."
     exit 0
+fi
+# The box riso target hosts put there goes while riso is still here to take
+# it out, and only it.
+if [ -x "$RISO" ] && grep -qxF '# >>> risograph target >>>' /etc/hosts 2>/dev/null; then
+    echo "taking the box out of /etc/hosts"
+    "$RISO" target hosts remove >/dev/null    # it says so when it cannot
 fi
 # Newest first. An install.sh before this one made a backup on each run
 # that changed something; the oldest holds the originals.

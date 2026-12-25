@@ -94,12 +94,12 @@ Every file it replaces is copied first, and the installer prints the way
 back: `~/.local/state/risograph/backup-<time>/rollback.sh` puts the copies
 back, takes the marked lines out (edits you made since stay), removes what
 it added (but `config.d/00-yours.conf`, or an rc or tmux file it had to
-make, stays once you have written in it) and puts back the GTK theme, font
-and cursor from before. It undoes an install that stopped
-half-way too. Your case folders stay, and so does what you put in
-`~/.config/risograph` (your wallpapers and themes, the Hack The Box token).
-Running `./install.sh` again upgrades in place, adds to the same backup and
-keeps your settings.
+make, stays once you have written in it), takes the box out of `/etc/hosts`
+and puts back the GTK theme, font and cursor from before. It undoes an
+install that stopped half-way too. Your case folders stay, and so does what
+you put in `~/.config/risograph` (your wallpapers and themes, the Hack The
+Box token). Running `./install.sh` again upgrades in place, adds to the same
+backup and keeps your settings.
 
 ## A box, start to finish
 
