@@ -9,11 +9,14 @@ BarChip {
 
     // The width the bar can spare between its two ends (Bar.qml sets it).
     // When that is short the chip gives way instead of covering them: the
-    // time on the box goes first, then the difficulty, then the name
-    // elides and goes, then the flags (the target panel shows them all).
-    // The crosshair and the address stay to the last, and when even they
-    // do not fit, the whole chip goes.
+    // difficulty goes first, then the time on the box, then an IPv6 address
+    // elides to an IPv4's width, then the name elides and goes, then the
+    // address does (the target panel shows them all). The crosshair and the
+    // flags taken stay to the last, and when even they do not fit, the whole
+    // chip goes.
     property real room: Infinity
+    // With all of its parts: the bar's ends give way for that much.
+    readonly property real whole: 2 * padX + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
 
     readonly property real space: room - 2 * padX
     readonly property real base: crosshair.width + row.spacing + address.implicitWidth
@@ -23,14 +26,15 @@ BarChip {
     // be given room that the shown chip does not have.
     readonly property real flagsWidth: (Target.ownUser > 0 ? row.spacing + user.width : 0)
         + (Target.ownRoot > 0 ? row.spacing + rooted.width : 0)
-    readonly property real nameWidth: Target.name !== "" ? Math.min(whole.advanceWidth, 180) + row.spacing : 0
+    readonly property real nameWidth: Target.name !== "" ? Math.min(uncut.advanceWidth, 180) + row.spacing : 0
     readonly property real levelWidth: Target.level !== "" ? row.spacing + level.width : 0
     readonly property real timeWidth: Target.started > 0 ? row.spacing + timer.implicitWidth : 0
-    readonly property bool flagsFit: base + flagsWidth <= space
-    readonly property bool levelFits: levelWidth > 0 && base + flagsWidth + nameWidth + levelWidth <= space
-    readonly property bool timeFits: timeWidth > 0 && base + flagsWidth + nameWidth + levelWidth + timeWidth <= space
-    readonly property real nameRoom: Math.min(180, space - base - flagsWidth - row.spacing
-        - (levelFits ? levelWidth : 0) - (timeFits ? timeWidth : 0))
+    readonly property bool timeFits: timeWidth > 0 && base + flagsWidth + nameWidth + timeWidth <= space
+    readonly property bool levelFits: levelWidth > 0 && base + flagsWidth + nameWidth + timeWidth + levelWidth <= space
+    // What the name and the address share, and the name's part of it.
+    readonly property real textRoom: space - crosshair.width - row.spacing - flagsWidth
+        - (levelFits ? levelWidth : 0) - (timeFits ? timeWidth : 0)
+    readonly property real nameRoom: Math.min(180, textRoom - row.spacing - Math.min(address.implicitWidth, 128))
 
     visible: implicitWidth <= Math.ceil(room)
     onClicked: Ui.toggle("target")
@@ -40,7 +44,7 @@ BarChip {
     // name is measured apart: the room left for it must not depend on how
     // it was cut to fit that room.
     TextMetrics {
-        id: whole
+        id: uncut
         text: Target.name
         font: boxName.font
     }
@@ -68,7 +72,7 @@ BarChip {
         Text {
             id: boxName
             anchors.verticalCenter: parent.verticalCenter
-            visible: Target.name !== "" && root.nameRoom >= Math.min(whole.advanceWidth, 32)
+            visible: Target.name !== "" && root.nameRoom >= Math.min(uncut.advanceWidth, 32)
             text: fitted.elidedText
             // Never wider than the room it was fitted to: the rendered text can
             // come out a fraction of a pixel wider, and the chip would hide.
@@ -81,7 +85,10 @@ BarChip {
         // On the name's baseline: the two fonts' line boxes differ.
         Meta {
             id: address
+            readonly property real room: root.textRoom - (boxName.visible ? boxName.width + row.spacing : 0)
             anchors.baseline: boxName.baseline
+            visible: room >= Math.min(implicitWidth, 48)
+            width: Math.min(implicitWidth, Math.max(0, room))
             text: Target.ip
             color: Theme.red
             caps: false
@@ -121,7 +128,7 @@ BarChip {
         Stamp {
             id: user
             anchors.verticalCenter: parent.verticalCenter
-            visible: Target.ownUser > 0 && root.flagsFit
+            visible: Target.ownUser > 0
             text: "user"
             icon: "check"
             size: 10.5
@@ -131,7 +138,7 @@ BarChip {
         Stamp {
             id: rooted
             anchors.verticalCenter: parent.verticalCenter
-            visible: Target.ownRoot > 0 && root.flagsFit
+            visible: Target.ownRoot > 0
             text: "root"
             icon: "crown"
             size: 10.5
@@ -141,6 +148,7 @@ BarChip {
     }
 
     Row {
+        id: none
         visible: !Target.active
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8

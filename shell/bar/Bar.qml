@@ -37,20 +37,32 @@ PanelWindow {
         anchors.leftMargin: Theme.edge
         anchors.rightMargin: Theme.edge
 
+        // On a narrow screen, with a recording, Quiet and many workspaces, the
+        // ends give way before the box in the middle does: first the day,
+        // then the name of LHOST's interface, then the air around the
+        // workspaces' numbers. All three from widths that do not change when
+        // they go, or they would come and go in turns.
+        readonly property real lack: logo.width + spaces.whole + (mode.visible ? mode.width + Theme.gutter : 0)
+            + chip.whole + lhost.whole + status.whole + 4 * Theme.gutter - width
+
         Row {
             id: left
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gutter
 
             Logo {
+                id: logo
                 anchors.verticalCenter: parent.verticalCenter
             }
             Workspaces {
+                id: spaces
                 anchors.verticalCenter: parent.verticalCenter
+                tight: content.lack > status.dayRoom + lhost.nameRoom
                 // None for a moment when the screen is unplugged.
                 output: root.modelData ? root.modelData.name : ""
             }
             Stamp {
+                id: mode
                 anchors.verticalCenter: parent.verticalCenter
                 visible: Sway.mode !== "default"
                 text: Sway.mode
@@ -67,10 +79,14 @@ PanelWindow {
             spacing: Theme.gutter
 
             Lhost {
+                id: lhost
                 anchors.verticalCenter: parent.verticalCenter
+                named: content.lack <= status.dayRoom
             }
             Status {
+                id: status
                 anchors.verticalCenter: parent.verticalCenter
+                dated: content.lack <= 0
             }
         }
 

@@ -8,6 +8,13 @@ Row {
 
     spacing: Theme.gutter
 
+    // Whether the day is there, how much it takes, and how wide all this is
+    // with it: Bar.qml decides.
+    property bool dated: true
+    readonly property real dayRoom: day.implicitWidth + time.spacing
+    readonly property real whole: (Rec.recording ? rec.width + spacing : 0) + (Settings.dnd ? quiet.width + spacing : 0)
+        + dayRoom + clock.implicitWidth + spacing + power.width
+
     // REC: red, with a hard-blinking dot and the running time. A click
     // stops it: a stop, not a toggle, which would start a new recording on
     // a click that lands just after the file is saved. Under the pointer the
@@ -69,11 +76,14 @@ Row {
     }
 
     Row {
+        id: time
         anchors.verticalCenter: parent.verticalCenter
         spacing: 9
 
         // On the clock's baseline: the two fonts' line boxes differ.
         Meta {
+            id: day
+            visible: root.dated
             anchors.baseline: clock.baseline
             text: Time.day
         }
@@ -90,6 +100,7 @@ Row {
     }
 
     BarChip {
+        id: power
         anchors.verticalCenter: parent.verticalCenter
         implicitWidth: implicitHeight
         onClicked: Ui.toggle("power")

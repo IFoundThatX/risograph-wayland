@@ -10,6 +10,14 @@ Row {
     id: root
 
     required property string output
+    // Less air around the numbers, and how wide all is without that: Bar.qml
+    // decides.
+    property bool tight: false
+    readonly property real whole: {
+        let sum = 0;
+        for (let i = 0; i < tabs.count; i++) sum += tabs.itemAt(i) ? tabs.itemAt(i).full + spacing : 0;
+        return sum - spacing;
+    }
 
     spacing: 4
 
@@ -20,6 +28,7 @@ Row {
     }
 
     Repeater {
+        id: tabs
         model: root.spaces
 
         BarChip {
@@ -29,8 +38,10 @@ Row {
             readonly property bool current: modelData.active
             readonly property bool urgent: modelData.urgent && !current
 
+            readonly property real full: Math.max(implicitHeight, Math.ceil(label.implicitWidth) + 22)
+
             anchors.verticalCenter: parent.verticalCenter
-            padX: 11
+            implicitWidth: root.tight ? Math.ceil(label.implicitWidth) + 12 : full
             lifted: false
             pressed: false
             elev: current ? Theme.elevSmall : 0
