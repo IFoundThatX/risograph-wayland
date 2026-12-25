@@ -180,6 +180,9 @@ def exact():
         shutil.rmtree(box.dir + "/other")
         rc, out, err = box.riso("flags", "nothere")
         check(rc == 1 and not out and b"no box or folder nothere" in err, "an unknown box is an error", (rc, out, err))
+        for args in (("user", "root"), ("root", "user"), ("inkblot", "user", "root")):
+            rc, out, err = box.riso("flags", *args)
+            check(rc == 1 and not out and b"one flag at a time" in err, "one flag or both: riso flags " + " ".join(args), (rc, out, err))
         if os.getuid() != 0:
             os.chmod(os.path.join(box.dir, "user.txt"), 0)
             rc, out, err = box.riso("flags")
@@ -280,7 +283,9 @@ def snapshot(top):
             path = os.path.join(folder, name)
             st = os.lstat(path)
             body = b""
-            if name in files:
+            if os.path.islink(path):
+                body = os.readlink(path)
+            elif name in files:
                 with open(path, "rb") as f:
                     body = f.read()
             seen[path] = (st.st_mode, st.st_size, st.st_mtime_ns, hashlib.sha256(body).hexdigest())
@@ -315,8 +320,17 @@ def clean():
             box.put(os.path.join(odd, called(r, 1), b"USER.txt"), B)
             shut = os.path.join(odd, called(r, 1), b"Root.txt")
             box.put(shut, B)
+            # And one with a link into a folder that is closed: its row says
+            # where it leads.
+            closed = os.path.join(os.fsencode(box.home), b"closed", called(r, 1))
+            links = os.path.join(os.fsencode(box.home), b"ctf", b"links")
+            os.makedirs(closed)
+            os.makedirs(links)
+            os.symlink(os.path.join(closed, called(r, 1)), os.path.join(links, b"root.txt"))
+            here += [(links, ()), (links, ("root",))]
             before = snapshot(box.home)
             os.chmod(shut, 0)
+            os.chmod(closed, 0)
             for where, args in here:
                 rc, out, err = box.riso("flags", *args, cwd=where)
                 text = (out + err).decode("utf-8", "replace")
@@ -327,6 +341,7 @@ def clean():
                 check(rc in (0, 1), "box %d %s: exit status" % (i, args), rc)
             check(os.stat(shut).st_mode & 0o777 == 0, "box %d: a mode changed" % i)
             os.chmod(shut, 0o644)
+            os.chmod(closed, 0o755)
             check(snapshot(box.home) == before, "box %d: something in the box changed" % i)
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(one, range(int(os.environ.get("BOXES", "60")))))

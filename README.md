@@ -22,7 +22,8 @@ its address, its name and how long you have been at it.
   panel), your LHOST (the VPN address first: `tun`, `wg`; a click copies
   it), REC and Quiet when they are on (a click stops the recording or lets
   the notifications through), the date, the clock and the power button. Under
-  the pointer, LHOST, REC and Quiet show what a click does.
+  the pointer, LHOST, REC and Quiet show what a click does. On a small
+  screen the date and LHOST's interface make room for the box.
 - **The desk.** On an empty workspace, the case card: the box's name, its
   folder, LHOST, the clock and how long each flag took, or the persona and
   the first keys when no box is set. Tiled windows cast the site's 6px hard
