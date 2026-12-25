@@ -1889,11 +1889,11 @@ log_errors() { # file
     _le_q='s/[][\.*^$#]/\\&/g'   # the folders as literal sed patterns
     _le_shell=$(printf '%s' "$SHELL_DIR" | sed "$_le_q")
     _le_home=$(printf '%s' "$HOME" | sed "$_le_q")
-    sed -e 's/\x1b\[[0-9;]*m//g' -e "s#file://$_le_shell/##g" \
+    LC_ALL=C sed -e 's/\x1b\[[0-9;]*m//g' -e "s#file://$_le_shell/##g" \
         -e "s#$_le_home\([^[:alnum:]._-]\)#~\1#g" -e "s#$_le_home\$#~#" "$1" |
-        grep -v '^== ' |
-        grep -iE 'error|fatal|fail|could not|cannot|unable|not installed|unavailable|abort|segmentation' |
-        awk '!seen[$0]++' | head -n 12 | cut -c1-200
+        LC_ALL=C grep -av '^== ' |
+        LC_ALL=C grep -aiE 'error|fatal|fail|could not|cannot|unable|not installed|unavailable|abort|segmentation' |
+        awk '!seen[$0]++' | head -n 12 | while IFS= read -r _ll; do short "$_ll" 200; done
 }
 
 # The message bar's line for a shell that keeps failing: what to do about a
@@ -1910,10 +1910,10 @@ log_advice() { # file exit-status
         *)
             # A hard error before a warning that merely mentions a failure;
             # without the log level in front.
-            _lf=$(printf '%s\n' "$_la" | grep -iE 'fatal|error|could not|cannot|not installed|unavailable' | head -n 1)
+            _lf=$(printf '%s\n' "$_la" | LC_ALL=C grep -aiE 'fatal|error|could not|cannot|not installed|unavailable' | head -n 1)
             [ -n "$_lf" ] || _lf=$(printf '%s\n' "$_la" | head -n 1)
             _lf=$(printf '%s\n' "$_lf" | sed 's/^ *\(FATAL\|ERROR\|CRITICAL\|WARN\)[^:]*: //')
-            echo "The shell keeps failing to start: $(printf '%s' "$_lf" | cut -c1-100)" ;;
+            echo "The shell keeps failing to start: $(short "$_lf" 100)" ;;
     esac
 }
 # A QML module and the Debian package that has it: QtQuick.Layouts is in
