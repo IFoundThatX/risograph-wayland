@@ -123,7 +123,7 @@ keeps your settings.
    ```text
     FLAGS   ~/ctf/inkblot
 
-      BOX     inkblot  Hack The Box
+      BOX     inkblot  HARD  Hack The Box
       USER    0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f  content/user.txt · owned in 33m
       ROOT    9a8b7c6d5e4f30211223344556677889  content/root.txt · owned in 1h 07m
 

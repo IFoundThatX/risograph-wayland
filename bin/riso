@@ -1178,11 +1178,12 @@ cmd_flags() { # [user|root] [box or folder]
 
     # The target's box has a platform, and the times of its flags.
     load_target
-    _box=; _mine=
-    if [ -n "$G_NAME" ] && [ "$(case_of "$G_NAME")" -ef "$F_DIR" ]; then _box=$G_NAME; _mine=1
+    _box=; _mine=; _lv=
+    if [ -n "$G_NAME" ] && [ "$(case_of "$G_NAME")" -ef "$F_DIR" ]; then
+        _box=$G_NAME; _mine=1; _lv=$(level_stamp "$G_LEVEL")
     else case $F_DIR in "$(folder CASES)"/*) _box=$(plain "${F_DIR##*/}") ;; esac; fi
     title FLAGS "$_in"
-    [ -z "$_box" ] || row BOX "$_box" "${_mine:+$(platform_label "$G_PLATFORM")}" "$c_b"
+    [ -z "$_box" ] || row BOX "$c_b$_box$c_x${_lv:+  $_lv}" "${_mine:+$(platform_label "$G_PLATFORM")}"
     _shown=0; _flags=0; _next=
     for _f in user root; do
         case $_f in
