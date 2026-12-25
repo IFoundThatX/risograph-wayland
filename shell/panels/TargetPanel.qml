@@ -21,7 +21,7 @@ Sheet {
     readonly property bool sameBox: {
         if (!Target.active) return false;
         const addr = ip.text.trim().split(/\s+/)[0], nm = name.text.trim();
-        return (nm !== "" && nm === Target.name)
+        return (nm !== "" && Target.slug(nm) === Target.slug(Target.name))
             || (addr === Target.ip && (nm === "" || Target.name === ""));
     }
     readonly property var platforms: ["htb", "thm", "pg", "ctf"]

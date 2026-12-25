@@ -31,6 +31,12 @@ Singleton {
     readonly property string userTime: ownUser > 0 && started > 0 ? duration(ownUser - started) : ""
     readonly property string rootTime: ownRoot > 0 && started > 0 ? duration(ownRoot - started) : ""
 
+    // A name as its case folder is called, which is what riso tells boxes
+    // apart by: Inkblot is inkblot.
+    function slug(name: string): string {
+        return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    }
+
     function duration(seconds: real): string {
         const m = Math.floor(Math.max(0, seconds) / 60);
         if (m < 60) return m + "m";
