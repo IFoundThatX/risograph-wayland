@@ -11,6 +11,16 @@ Sheet {
 
     label: "target · " + (Target.active ? Target.title : "no box yet")
     width: 612
+    // The folder of the box in the fields, as riso will name it: it follows
+    // the name while you type. In its own case, as on the key sheet.
+    barItems: Meta {
+        visible: text !== ""
+        text: root.folder
+        caps: false
+        size: 11
+        tracking: 0.08
+        color: Theme.termText
+    }
 
     property string platform: Target.platform
     property string level: Target.level
@@ -23,6 +33,11 @@ Sheet {
         const addr = ip.text.trim().split(/\s+/)[0], nm = name.text.trim();
         return (nm !== "" && Target.slug(nm) === Target.slug(Target.name))
             || (addr === Target.ip && (nm === "" || Target.name === ""));
+    }
+    readonly property string folder: {
+        const nm = name.text.trim();
+        const at = nm !== "" ? Target.slug(nm) : (sameBox ? Target.slug(Target.name) : "");
+        return at === "" ? "" : Paths.tilde(Settings.get("CASES").replace(/\/+$/, "") + "/" + at);
     }
     readonly property var platforms: ["htb", "thm", "pg", "ctf"]
     readonly property var levels: ["easy", "medium", "hard", "insane"]
