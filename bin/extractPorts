@@ -19,7 +19,7 @@ set -u
 if [ -t 1 ]; then
     c_b=$(printf '\033[1m'); c_d=$(printf '\033[2m'); c_x=$(printf '\033[0m')
     c_red=$(printf '\033[31m'); c_cyan=$(printf '\033[36m'); c_yel=$(printf '\033[33m')
-    c_stamp=$(printf '\033[1;30;43m')
+    c_stamp=$(printf '\033[1;33;7m')
 else
     c_b=; c_d=; c_x=; c_red=; c_cyan=; c_yel=; c_stamp=
 fi

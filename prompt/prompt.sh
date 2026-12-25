@@ -59,6 +59,7 @@ _riso_load() {
 # yellow, HARD red and INSANE violet from the terminal's palette; paper grey
 # for a box with no difficulty. Its ink is true black (256-colour 16): the
 # palette's "black" is a grey.
+# In reverse video, as riso's stamps: the name in the terminal's own ground.
 _riso_level_colour() {
     case $_riso_level in
         easy) _riso_c=6 ;; medium) _riso_c=3 ;; hard) _riso_c=1 ;; insane) _riso_c=5 ;;
@@ -135,7 +136,7 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         [ -n "${SSH_TTY:-}" ] && p='%F{8}%n@%m%f '
         if [ -n "$_riso_ip" ]; then
             _riso_level_colour
-            p="$p%K{$_riso_c}%F{16}%B ${_riso_name:-$_riso_ip} %b%f%k "
+            p="$p%B%F{$_riso_c}%{"$'\e[7m'"%} ${_riso_name:-$_riso_ip} %{"$'\e[27m'"%}%f%b "
         fi
         # The folder as bash's \w shows it with PROMPT_DIRTRIM=3: deeper than
         # three parts after ~/ (or /), the last three, when what goes is
@@ -185,7 +186,7 @@ else
             [ -n "${SSH_TTY:-}" ] && p="\[\e[90m\]\u@\h$x "
             if [ -n "$_riso_ip" ]; then
                 _riso_level_colour
-                p="$p$b\[\e[38;5;16;4${_riso_c}m\] ${_riso_name:-$_riso_ip} $x "
+                p="$p$b\[\e[3${_riso_c};7m\] ${_riso_name:-$_riso_ip} $x "
             fi
             p="$p$b\w$x"
             [ "$status_" != 0 ] && p="$p \[\e[31m\]✗$status_$x"
