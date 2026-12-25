@@ -334,6 +334,11 @@ python3 verify/ports.py      # extractPorts lists each open port once
 python3 verify/rollback.py   # the rollback leaves your own lines alone
 ```
 
+They run on Debian 13, the base of Parrot 7, in containers with the versions
+it has: drawn in software, on virtual screens. They say nothing about what
+only a real VM has: 3D (`RENDERER gl`), sound, a second screen plugged in,
+and the login from its own login screen. Look at those once after an update.
+
 ## Credits
 
 - Design: the field-comic design system of the writeups site (writeups-jekyll).
