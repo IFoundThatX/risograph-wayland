@@ -159,6 +159,9 @@ setting() {
         while IFS= read -r _s_line || [ -n "$_s_line" ]; do
             case $_s_line in "$1="*) _s_val=${_s_line#*=}; _s_found=1 ;; esac
         done < "$SETTINGS"
+        # Spaces around it, from an editor, are not part of the value.
+        _s_val=${_s_val#"${_s_val%%[![:space:]]*}"}
+        _s_val=${_s_val%"${_s_val##*[![:space:]]}"}
     fi
     if [ "$_s_found" = 0 ] || [ -z "$_s_val" ]; then
         _s_val=$(default_of "$1") || _s_val=

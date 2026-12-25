@@ -50,9 +50,10 @@ Singleton {
         for (const line of text.split("\n")) {
             const eq = line.indexOf("=");
             if (eq < 1 || line.startsWith("#")) continue;
-            const key = line.slice(0, eq).trim();
-            const val = line.slice(eq + 1).trim();
-            if (key in defaults && val !== "") v[key] = val;
+            // As riso reads it: KEY= with no space before, the last one
+            // wins, and an empty one is the default.
+            const key = line.slice(0, eq);
+            if (key in defaults) v[key] = line.slice(eq + 1).trim() || defaults[key];
         }
         values = v;
     }
