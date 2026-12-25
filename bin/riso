@@ -572,15 +572,57 @@ save_target() { # or say why not, and stop
     } | write_atomic "$TARGET" || die "$(not_saved "the target" "$TARGET")"
 }
 
-valid_host() { # IPv4, IPv6 or a hostname
-    [ "${#1}" -le 253 ] || return 1
-    case $1 in ''|-*|*[!A-Za-z0-9.:_-]*) return 1 ;; esac
-    return 0
+# Four numbers up to 255, written plainly: 010 is an octal 8 to ping.
+is_ipv4() {
+    case $1 in *[!0-9.]*|.*|*.|*..*) return 1 ;; esac
+    _v4=$1.; _v4n=0
+    while [ -n "$_v4" ]; do
+        _v4p=${_v4%%.*}; _v4=${_v4#*.}; _v4n=$((_v4n + 1))
+        case $_v4p in ?|[1-9]?|1??|2[0-4]?|25[0-5]) ;; *) return 1 ;; esac
+    done
+    [ "$_v4n" -eq 4 ]
 }
+# Eight groups of up to four hex digits, or fewer around one ::, the last two
+# written as an IPv4 address or not.
+is_ipv6() {
+    case $1 in
+        *[!0-9A-Fa-f:.]*|*:::*|*::*::*|:[!:]*|*[!:]:) return 1 ;;
+        *:*:*) ;;
+        *) return 1 ;;
+    esac
+    _v6=$1; _v6n=0
+    case $_v6 in *.*) is_ipv4 "${_v6##*:}" || return 1; _v6=${_v6%:*}:0:0 ;; esac
+    case $_v6 in *::*) _v6gap=1 ;; *) _v6gap=0 ;; esac
+    _v6=$_v6:
+    while [ -n "$_v6" ]; do
+        case ${_v6%%:*} in
+            '') ;;
+            ?|??|???|????) _v6n=$((_v6n + 1)) ;;
+            *) return 1 ;;
+        esac
+        _v6=${_v6#*:}
+    done
+    if [ "$_v6gap" = 1 ]; then [ "$_v6n" -le 7 ]; else [ "$_v6n" -eq 8 ]; fi
+}
+is_address() { is_ipv4 "$1" || is_ipv6 "$1"; }
+# Words of letters, digits, - and _ with single dots between them. Its last
+# word starts with a letter: 10.10.11.4z is an address typed wrong.
+is_hostname() {
+    [ "${#1}" -le 253 ] || return 1
+    case $1 in ''|[.-]*|*[.-]|*..*|*-.*|*.-*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+    case ${1##*.} in [A-Za-z]*) return 0 ;; *) return 1 ;; esac
+}
+# What a box is set by: its address, or a name with a dot in it. A bare word
+# is a mistyped command (riso target timr), and must not replace the box.
+valid_host() {
+    is_address "$1" && return 0
+    is_hostname "$1" || return 1
+    case $1 in *.*|localhost) return 0 ;; *) return 1 ;; esac
+}
+# A letter or a digit in it: its folder is named after those.
 valid_name() {
     [ "${#1}" -le 32 ] || return 1
-    case $1 in ''|-*|.*|*[!A-Za-z0-9._-]*) return 1 ;; esac
-    return 0
+    case $1 in ''|-*|.*|*[!A-Za-z0-9._-]*) return 1 ;; *[A-Za-z0-9]*) return 0 ;; *) return 1 ;; esac
 }
 platform_key() {
     case $(lower "$1") in
@@ -728,7 +770,7 @@ cmd_target() {
         -h|--help|help) help_target; return ;;
     esac
 
-    valid_host "$1" || die "not an address: $1"
+    valid_host "$1" || die "not an address or a command: $1 (riso target help)"
     load_target
     _old_ip=$G_IP; _old_name=$G_NAME
     G_IP=$1; shift
@@ -740,6 +782,10 @@ cmd_target() {
         else die "not a box name, platform or level: $_a"; fi
     done
     # The same box again keeps its clock and flags; a new one starts over.
+    # A name is the same when its folder is: Inkblot is inkblot.
+    if [ -n "$_name" ] && [ "$(slugify "$_name")" = "$(slugify "$_old_name")" ]; then
+        G_NAME=$_name; _old_name=$_name
+    fi
     if [ "$G_IP" != "$_old_ip" ] && { [ -z "$_name" ] || [ "$_name" != "$_old_name" ]; }; then
         G_NAME=; G_PLATFORM=; G_LEVEL=; G_STARTED=; G_OWN_USER=; G_OWN_ROOT=
     elif [ -n "$_name" ] && [ "$_name" != "$_old_name" ]; then
@@ -825,7 +871,7 @@ target_hosts() {
             _n=$(lower "$G_NAME")
             case $G_PLATFORM in htb) set -- "$_n.htb" ;; thm) set -- "$_n.thm" ;; *) set -- "$_n" ;; esac
         fi
-        for _h in "$@"; do valid_host "$_h" || die "not a hostname: $_h"; done
+        for _h in "$@"; do is_hostname "$_h" || die "not a hostname: $_h"; done
     fi
     _names=$*
     _new=$(mktemp) || die "mktemp failed"
