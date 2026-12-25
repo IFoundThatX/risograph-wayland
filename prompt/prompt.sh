@@ -57,9 +57,8 @@ _riso_load() {
 
 # The box stamp's ANSI colour, in _riso_c: the site's EASY cyan, MEDIUM
 # yellow, HARD red and INSANE violet from the terminal's palette; paper grey
-# for a box with no difficulty. Its ink is true black (256-colour 16): the
-# palette's "black" is a grey.
-# In reverse video, as riso's stamps: the name in the terminal's own ground.
+# for a box with no difficulty. It is drawn in reverse video, as riso's
+# stamps are, with the name in the terminal's own ground.
 _riso_level_colour() {
     case $_riso_level in
         easy) _riso_c=6 ;; medium) _riso_c=3 ;; hard) _riso_c=1 ;; insane) _riso_c=5 ;;
