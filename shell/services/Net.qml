@@ -22,7 +22,8 @@ Singleton {
         const addrs = [];
         for (const line of (parts[0] || "").split("\n")) {
             // 3: tun0    inet 10.10.14.7/23 scope global tun0 ...
-            const m = line.match(/^\d+:\s+(\S+)\s+inet\s+([0-9.]+)\//);
+            // or, point to point: inet 10.8.0.6 peer 10.8.0.5/32 scope ...
+            const m = line.match(/^\d+:\s+(\S+)\s+inet\s+([0-9.]+)/);
             if (m && m[1] !== "lo") addrs.push({ iface: m[1].replace(/@.*$/, ""), ip: m[2] });
         }
         const route = (parts[1] || "").match(/\bdev\s+(\S+)/);
