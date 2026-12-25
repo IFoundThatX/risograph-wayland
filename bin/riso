@@ -146,7 +146,7 @@ folder() { # KEY
 }
 
 is_int_between() {
-    case $1 in ''|*[!0-9]*) return 1 ;; esac
+    case $1 in ''|*[!0-9]*|??????????*) return 1 ;; esac
     [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
 }
 
@@ -1399,40 +1399,68 @@ display_best() { # [--reset]
     if [ -n "${SWAYSOCK:-}" ] && have swaymsg; then swaymsg reload >/dev/null 2>&1 || true; fi
 }
 
+# A mode as sway takes it, the rate with its Hz: 1920x1080, 1920x1080@60 and
+# 1920x1080@59.94Hz will do. Nothing for a size no screen has: at 1x1 there
+# would be no desktop left to set it back from.
+mode_of() {
+    _mo=$(lower "$1"); _mo_hz=
+    case $_mo in *@*)
+        _mo_hz=${_mo#*@}; _mo_hz=${_mo_hz%hz}; _mo=${_mo%%@*}
+        case $_mo_hz in *[!0-9.]*|*.|*.*.*) return 1 ;; esac
+        is_int_between "${_mo_hz%%.*}" 1 1000 || return 1 ;;
+    esac
+    is_int_between "${_mo%%x*}" 640 16384 && is_int_between "${_mo#*x}" 400 16384 || return 1
+    printf '%s%s\n' "$_mo" "${_mo_hz:+@${_mo_hz}Hz}"
+}
+# What a screen runs at: 1920x1080@60Hz, or without the rate when it has none
+# (a headless one).
+output_now() { # name
+    swaymsg -t get_outputs -r 2>/dev/null | jq -r --arg o "$1" '.[] | select(.name == $o) | .current_mode |
+        "\(.width)x\(.height)" + (if .refresh > 0 then "@\(.refresh / 1000 + 0.5 | floor)Hz" else "" end)'
+}
+
 cmd_display() {
     case ${1:-} in
         # The best mode of each screen: auto for all of them, init for those
         # without one chosen (what the installer runs).
         auto) display_best --reset; return ;;
         init) display_best; return ;;
+        ''|list|*x*) ;;
+        *) die "usage: riso display [list|auto|WIDTHxHEIGHT[@HZ]]" ;;
     esac
     have swaymsg && [ -n "${SWAYSOCK:-}" ] || die "run this inside the Risograph session"
     have jq || die "jq is not installed"
     _out=$(focused_output)
     [ -n "$_out" ] || die "no output"
+    # The sizes it lists, the largest first.
+    _known=$(swaymsg -t get_outputs -r | jq -r --arg o "$_out" '.[] | select(.name == $o) |
+        [.modes[] | [.width * .height, .width, .height]] | unique | reverse | .[] | "\(.[1])x\(.[2])"')
+    _was=$(output_now "$_out")
     case ${1:-} in
         ''|list)
-            swaymsg -t get_outputs -r | jq -r --arg o "$_out" '.[] | select(.name == $o) |
-                "\(.name)  \(.current_mode.width)x\(.current_mode.height)" +
-                    (if .current_mode.refresh > 0 then "@\(.current_mode.refresh / 1000 | floor)Hz" else "" end),
-                (.modes | map("\(.width)x\(.height)") | unique | reverse | .[] | "  " + .)'
+            say "$_out  $_was"
+            [ -z "$_known" ] || printf '%s\n' "$_known" | sed 's/^/  /'
             return ;;
     esac
-    case $1 in
-        *x*) ;;
-        *) die "usage: riso display [list|auto|WIDTHxHEIGHT[@HZ]]" ;;
-    esac
-    _mode=$1
-    case $_mode in *[!0-9x@.]*) die "not a mode: $_mode" ;; esac
-    # Virtual GPUs accept any mode; a real one only those it lists.
-    _known=$(swaymsg -t get_outputs -r | jq -r --arg o "$_out" '.[] | select(.name == $o) | .modes[] | "\(.width)x\(.height)"' | sort -u)
+    _mode=$(mode_of "$1") || die "not a screen mode: $1 (1920x1080, or 1920x1080@60)"
+    # Virtual GPUs accept any mode; a real one only those it lists. After --,
+    # or swaymsg would take sway's --custom for an option of its own.
     _flag=
     printf '%s\n' "$_known" | grep -qx "${_mode%@*}" || _flag=--custom
-    swaymsg output "$_out" mode $_flag "$_mode" >/dev/null || die "the output refused $_mode"
+    swaymsg -- output "$_out" mode $_flag "$_mode" >/dev/null 2>&1 || die "sway refused $_mode"
+    # sway says yes before it has tried: what the screen runs at now tells.
+    _i=0; _now=$(output_now "$_out")
+    while [ "${_now%@*}" != "${_mode%@*}" ]; do
+        if [ "$_i" -eq 15 ]; then
+            swaymsg reload >/dev/null 2>&1    # back to the mode in outputs.conf
+            die "the screen did not take $_mode: it stays at $_was"
+        fi
+        sleep 0.1; _i=$((_i + 1)); _now=$(output_now "$_out")
+    done
     { outputs_init && drop_output "$_out" &&
-        printf 'output %s mode %s\n' "$_out" "${_flag:+$_flag }$_mode" >> "$OUTPUTS"; } ||
+        printf 'output %s mode %s\n' "$_out" "${_flag:+$_flag }$_mode" >> "$OUTPUTS"; } 2>/dev/null ||
         die "could not save the mode in $(tilde "$OUTPUTS")"
-    say "$_out: $_mode (kept for the next login; riso display auto picks the best again)"
+    say "$_out: $_now (kept for the next login; riso display auto picks the best again)"
 }
 
 # ----------------------------------------------------------------- session
