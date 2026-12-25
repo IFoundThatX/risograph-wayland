@@ -35,6 +35,15 @@ Item {
                 dot: Theme.platformColor(Target.platform)
                 size: 15
             }
+            // The flags as on the bar; root says both.
+            Stamp {
+                visible: Target.ownUser > 0 && Target.ownRoot === 0
+                text: "user"
+                icon: "check"
+                size: 15
+                fill: Theme.cyan
+                ink: Theme.stampInk
+            }
             Stamp {
                 visible: Target.ownRoot > 0
                 text: "rooted"
@@ -68,6 +77,9 @@ Item {
                 Column {
                     id: lines
                     readonly property int keyWidth: 92
+                    function fell(when: real, after: string): string {
+                        return when > 0 ? "owned" + (after ? " in " + after : "") : "not yet";
+                    }
                     width: parent.width
                     spacing: 9
 
@@ -80,13 +92,14 @@ Item {
                         font.pixelSize: 15
                     }
                     Repeater {
+                        // USER in cyan and ROOT in red, as everywhere.
                         model: [
-                            ["rhost", Target.ip, ""],
-                            ["case", Target.caseDir ? Paths.tilde(Target.caseDir) : "—", ""],
-                            ["lhost", Net.lhost || "offline", Net.iface],
-                            ["clock", Target.clock, Target.started > 0 ? "on the box" : ""],
-                            ["user", Target.userTime ? "owned in " + Target.userTime : "—", ""],
-                            ["root", Target.rootTime ? "owned in " + Target.rootTime : "—", ""]
+                            ["rhost", Target.ip, "", Theme.paper],
+                            ["case", Target.caseDir ? Paths.tilde(Target.caseDir) : "—", "", Theme.paper],
+                            ["lhost", Net.lhost || "offline", Net.iface, Theme.paper],
+                            ["clock", Target.clock, Target.started > 0 ? "on the box" : "", Theme.paper],
+                            ["user", lines.fell(Target.ownUser, Target.userTime), "", Target.ownUser > 0 ? Theme.dotCyan : Theme.termText],
+                            ["root", lines.fell(Target.ownRoot, Target.rootTime), "", Target.ownRoot > 0 ? Theme.dotRed : Theme.termText]
                         ]
                         Row {
                             required property var modelData
@@ -102,7 +115,7 @@ Item {
                             Meta {
                                 width: Math.min(implicitWidth, lines.width - lines.keyWidth - (sub.visible ? sub.implicitWidth : 0))
                                 text: modelData[1]
-                                color: modelData[1].startsWith("owned") ? Theme.dotCyan : Theme.paper
+                                color: modelData[3]
                                 caps: false
                                 size: 15
                                 tracking: 0
