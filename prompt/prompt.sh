@@ -98,7 +98,7 @@ _riso_subwords() {
         2:rec) case $2 in start|toggle) printf '%s\n' screen region ;; esac ;;
         1:theme) printf '%s\n' dark light toggle list ;;
         1:wall|1:wallpaper) printf '%s\n' list next prev; riso wall names 2>/dev/null | cut -f1 ;;
-        1:set|1:get) riso settings 2>/dev/null | awk '{ print $1 }' ;;
+        1:set|1:get) riso settings 2>/dev/null | awk '/^   [A-Z]/ { print $1 }' ;;
         2:set)
             # riso takes a key in any case.
             case $(printf '%s' "$2" | tr a-z A-Z) in
