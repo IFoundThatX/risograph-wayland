@@ -255,8 +255,27 @@ undo() { # backup folder
     if [ -f "$B/blocks" ]; then
         while IFS= read -r f; do
             [ -f "$f" ] || continue
-            sed -i --follow-symlinks '/^# >>> risograph >>>$/,/^# <<< risograph <<<$/d' "$f" &&
+            # Only what stands between both marks: with the end one gone, the
+            # lines after the first may be yours.
+            LC_ALL=C sed -i --follow-symlinks '/^# >>> risograph >>>$/{
+                :more
+                $!{
+                    N
+                    /\n# <<< risograph <<<$/d
+                    /\n# >>> risograph >>>$/{
+                        h
+                        s/\n# >>> risograph >>>$//p
+                        g
+                        s/.*\n//
+                    }
+                    b more
+                }
+            }' "$f" || continue
+            if grep -q '^# >>> risograph >>>$' "$f"; then
+                echo "left the block in $(t "$f"): its end mark is gone"
+            else
                 echo "cleaned $(t "$f")"
+            fi
             # A file whose last line had no newline got one before the block:
             # with nothing else changed, it goes too.
             c=$B/files/${f#"$H"/}
