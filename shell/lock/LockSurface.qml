@@ -12,6 +12,21 @@ WlSessionLockSurface {
 
     required property var lock
 
+    // Caps Lock, as far as it shows: Qt does not say, but a letter that
+    // comes out large without Shift, or small with it, does. The key itself
+    // then turns it over.
+    property bool capsKnown: false
+    property bool capsOn: false
+    function noteCaps(event: var): void {
+        const c = event.text;
+        if (event.key === Qt.Key_CapsLock) {
+            if (capsKnown) capsOn = !capsOn;
+        } else if (c.length === 1 && c.toLowerCase() !== c.toUpperCase()) {
+            capsKnown = true;
+            capsOn = (c === c.toUpperCase()) !== ((event.modifiers & Qt.ShiftModifier) !== 0);
+        }
+    }
+
     color: Theme.bg
 
     Wallpaper {
@@ -42,6 +57,10 @@ WlSessionLockSurface {
         onTextChanged: root.lock.typed = text
         onAccepted: root.lock.submit()
         Keys.onEscapePressed: text = ""
+        Keys.onPressed: event => {
+            root.noteCaps(event);
+            event.accepted = false;
+        }
         Connections {
             target: root.lock
             function onTypedChanged() {
@@ -190,6 +209,19 @@ WlSessionLockSurface {
                             width: 9
                             height: 18
                         }
+                    }
+                    // Stamped across the field's edge, clear of the blocks
+                    // under it and of the keycap beside it.
+                    Stamp {
+                        visible: root.capsOn
+                        x: field.input.x + field.input.width - width
+                        anchors.verticalCenter: parent.top
+                        anchors.verticalCenterOffset: -4
+                        text: "Caps Lock"
+                        icon: "arrow-up"
+                        fill: Theme.yellow
+                        ink: Theme.stampInk
+                        rotation: Theme.tilt
                     }
                     // After the caret, not under it.
                     Text {
