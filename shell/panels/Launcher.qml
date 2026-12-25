@@ -89,10 +89,14 @@ Sheet {
     // word of what it is (Foot is a "Terminal"), a keyword, the name's
     // middle, then its letters in order ("bsui" finds Burp Suite).
     function words(text: string): var {
-        return text.toLowerCase().split(/[^a-z0-9+#]+/).filter(w => w !== "");
+        return fold(text).split(/[^a-z0-9+#]+/).filter(w => w !== "");
+    }
+    // Small letters without their accents: "imagenes" is Visor de imágenes.
+    function fold(text: string): string {
+        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     }
     function score(q: string, item: var): real {
-        const name = item.name.toLowerCase();
+        const name = fold(item.name);
         // Not "short": Qt 6.8 still reserves that word, and the whole file
         // failed to load.
         const len = Math.min(name.length, 40);
@@ -118,7 +122,7 @@ Sheet {
             return runText === "" ? [] : [{ id: "run", name: runText, sub: "Run in a terminal in " + (Target.caseDir ? Paths.tilde(Target.caseDir) : "~"), icon: "terminal" }];
         }
         const avail = actions.filter(a => !a.when || a.when());
-        const q = query.trim().toLowerCase();
+        const q = fold(query.trim());
         if (q === "") {
             // Every app, A to Z, under the six things you use most; the
             // actions after them (typing finds those first anyway).
