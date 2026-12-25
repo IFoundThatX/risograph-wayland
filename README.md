@@ -117,6 +117,22 @@ keeps your settings.
    holds notifications meanwhile.
 6. **User owned** and **Root owned** in the target panel stamp the screen and
    keep the time each flag took. Owning one again only replays the stamp.
+7. Save the flags as `user.txt` and `root.txt`, anywhere in the box's folder,
+   and `riso flags` shows both, dressed as `extractPorts` does its ports:
+
+   ```text
+    FLAGS   ~/ctf/inkblot
+
+      BOX     inkblot  Hack The Box
+      USER    0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f  content/user.txt · owned in 33m
+      ROOT    9a8b7c6d5e4f30211223344556677889  content/root.txt · owned in 1h 07m
+
+      ✓ both flags
+   ```
+
+   It shows the box whose folder you are in, else the target's; name another
+   box, or any folder, to see that one's. The flag alone comes from
+   `riso flags user` or `riso flags root`.
 
 ## Keys
 
@@ -190,6 +206,8 @@ box
   riso target clear
   riso case                       the box's folder (cd "$(riso case)")
   riso notes                      open its notes.md (a writeup skeleton)
+  riso flags [BOX|FOLDER]         the flags in its user.txt and root.txt
+  riso flags user|root            that one alone, to pipe on
   riso htb [--window|--forget]    Hack The Box: machines, start them, flags
 
 capture

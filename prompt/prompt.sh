@@ -66,12 +66,19 @@ _riso_level_colour() {
     esac
 }
 
+# The boxes there are: the folders in the CASES setting.
+_riso_boxes() {
+    local in
+    in=$(riso get CASES 2>/dev/null) || return 0
+    command ls -1Lp "${in/#\~/$HOME}/" 2>/dev/null | sed -n 's|/$||p'
+}
+
 # Tab completion for riso, shared by both shells: given the words typed
 # after `riso` before the cursor, print what can come next, one per line (a
 # wallpaper's name may hold a space).
 _riso_subwords() {
     case $#:${1:-} in
-        0:*) printf '%s\n' target case notes htb shot rec theme wall set get settings \
+        0:*) printf '%s\n' target case notes flags htb shot rec theme wall set get settings \
                  term open copy lock dnd vol bright display restart doctor help version ;;
         1:target|1:t) printf '%s\n' own hosts timer env clear ;;
         *:target|*:t)
@@ -83,6 +90,8 @@ _riso_subwords() {
                 *:own|*:pwn|*:owned|*:hosts|*:timer|*:env|*:clear|*:reset|*:help) ;;
                 *) printf '%s\n' htb thm pg ctf easy medium hard insane ;;
             esac ;;
+        1:flags) printf '%s\n' user root; _riso_boxes ;;
+        2:flags) case $2 in user|root) _riso_boxes ;; esac ;;
         1:htb|1:hackthebox) printf '%s\n' --window --forget ;;
         1:shot) printf '%s\n' region window screen all ;;
         1:rec) printf '%s\n' start stop toggle status ;;
