@@ -53,7 +53,8 @@ Sheet {
             ip.focusField();
             return;
         }
-        const given = [name.text.trim(), platform, level].filter(w => w !== "");
+        // A room called Mr Robot is Mr-Robot: a name is one word to riso.
+        const given = [name.text.trim().replace(/\s+/g, "-"), platform, level].filter(w => w !== "");
         Riso.ask(["target", words[0]].concat(given, words.slice(1)), (ok, out) => {
             if (ok) Ui.close();
             else root.error = out || "riso target failed";
