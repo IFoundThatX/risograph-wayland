@@ -151,6 +151,7 @@ scan=$(cat -- "$file" | OUT=$out awk '
         for (i = 1; i <= 3; i++) if ((set, P[i]) in list) out = out S[i]
         return out
     }
+    { sub(/\r$/, "") }          # a scan that came through Windows
     /^Host: / && /\tPorts: / {
         rest = $0
         sub(/^.*\tPorts: /, "", rest)
