@@ -10,21 +10,25 @@ Row {
 
     // REC: red, with a hard-blinking dot and the running time. A click
     // stops it: a stop, not a toggle, which would start a new recording on
-    // a click that lands just after the file is saved.
+    // a click that lands just after the file is saved. Under the pointer the
+    // dot is a stop button's square.
     BarChip {
+        id: rec
         visible: Rec.recording
         anchors.verticalCenter: parent.verticalCenter
         fill: Theme.red
         onClicked: Rec.stop()
 
         Rectangle {
+            id: dot
             anchors.verticalCenter: parent.verticalCenter
             width: 8
             height: 8
-            radius: 4
+            radius: rec.hovered ? 1 : 4
             color: Theme.redInk
             SequentialAnimation on opacity {
-                running: Rec.recording
+                running: Rec.recording && !rec.hovered
+                onStopped: dot.opacity = 1
                 loops: Animation.Infinite
                 PropertyAction { value: 1 }
                 PauseAnimation { duration: 600 }
@@ -43,17 +47,18 @@ Row {
     }
 
     // Quiet: notifications held, with the count of those that arrived. A
-    // click lets them through again.
+    // click lets them through again: the bell under the pointer.
     BarChip {
+        id: quiet
         visible: Settings.dnd
         anchors.verticalCenter: parent.verticalCenter
         onClicked: Riso.run(["dnd", "off"])
 
         Icon {
             anchors.verticalCenter: parent.verticalCenter
-            name: "bell-off"
+            name: quiet.hovered ? "bell" : "bell-off"
             size: 16
-            color: Theme.mutedFg
+            color: quiet.hovered ? Theme.fg : Theme.mutedFg
         }
         Meta {
             anchors.verticalCenter: parent.verticalCenter

@@ -3,16 +3,18 @@ import qs.services
 import qs.ui
 
 // LHOST: the address a reverse shell calls back to. Cyan shield when it is
-// a VPN; a click copies it.
+// a VPN; a click copies it, and under the pointer its icon says so.
 BarChip {
+    id: root
+
     interactive: Net.online
     onClicked: Riso.run(["copy", "lhost"])
 
     Icon {
         anchors.verticalCenter: parent.verticalCenter
-        name: !Net.online ? "unplug" : (Net.vpn ? "shield-check" : "network")
+        name: !Net.online ? "unplug" : (root.hovered ? "clipboard-copy" : (Net.vpn ? "shield-check" : "network"))
         size: 15
-        color: !Net.online ? Theme.red : (Net.vpn ? Theme.cyan : Theme.mutedFg)
+        color: !Net.online ? Theme.red : (Net.vpn ? Theme.cyan : (root.hovered ? Theme.fg : Theme.mutedFg))
     }
     Meta {
         anchors.verticalCenter: parent.verticalCenter
