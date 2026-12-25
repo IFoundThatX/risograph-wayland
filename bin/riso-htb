@@ -453,6 +453,7 @@ class Ui:
         self.profiles = {}
         self.run = None              # the machine running for you
         self.starting = None         # the id of the one coming up
+        self.stopped = threading.Event()   # it was stopped: no address will come
         self.status = ("", "info", 0.0)
         self.modal = None            # {"kind", "prompt", "lead", "text", "hidden", "then"}
         self.later = None            # a question that waits for the prompt being typed in
@@ -469,20 +470,27 @@ class Ui:
     # ── Work off the UI thread ────────────────────────────────────────────
     def _worker(self):
         while True:
-            name, fn, args = self.jobs.get()
-            try:
-                self.results.put((name, fn(*args), None))
-            except ApiError as err:
-                self.results.put((name, None, err))
-            except Exception as err:  # a bug must not freeze the screen
-                self.results.put((name, None, ApiError("%s: %s" % (type(err).__name__, err))))
+            self._work(*self.jobs.get())
 
-    # Queue a job; False when one of that name is running already.
-    def job(self, name, label, fn, *args):
+    def _work(self, name, fn, args):
+        try:
+            self.results.put((name, fn(*args), None))
+        except ApiError as err:
+            self.results.put((name, None, err))
+        except Exception as err:  # a bug must not freeze the screen
+            self.results.put((name, None, ApiError("%s: %s" % (type(err).__name__, err))))
+
+    # Queue a job; False when one of that name is running already. One that
+    # waits for minutes, as a start does, gets a thread of its own: behind
+    # it no list, detail, flag or stop would go out.
+    def job(self, name, label, fn, *args, alone=False):
         if name in self.busy:
             return False
         self.busy[name] = label
-        self.jobs.put((name, fn, args))
+        if alone:
+            threading.Thread(target=self._work, args=(name, fn, args), daemon=True).start()
+        else:
+            self.jobs.put((name, fn, args))
         self.dirty = True
         return True
 
@@ -622,6 +630,8 @@ class Ui:
         elif name == "start":
             m, ok, msg, ip = value
             self.starting = None
+            if ok and self.stopped.is_set():
+                return              # the stop has said so
             if not ok:
                 if re.search(r"must stop|already have|another", msg, re.I) and self.run and self.run["id"] != m["id"]:
                     self.confirm("%s is running. Stop it and start %s?" % (self.run["name"], m["name"]),
@@ -637,6 +647,8 @@ class Ui:
                 self.say(msg + "  (no address yet: T sets the target once it has one)", "warn")
         elif name in ("stop", "reset", "extend"):
             m, ok, msg = value
+            if ok and name == "stop" and self.starting == m["id"]:
+                self.stopped.set()
             self.say(msg, "ok" if ok else "error")
             self.profiles.pop(m["id"], None)
             self.refresh_run()
@@ -671,6 +683,7 @@ class Ui:
 
     # ── Actions (on the worker) ───────────────────────────────────────────
     def do_start(self, m):
+        self.stopped.clear()
         ok, msg = self.api.start(m)
         ip = None
         if ok:
@@ -680,7 +693,8 @@ class Ui:
                 if ip:
                     break
                 self.results.put(("progress", "%s is starting %s %ds" % (m["name"], G["ell"], int(time.time() - t0)), None))
-                time.sleep(5)
+                if self.stopped.wait(5):
+                    break
         return m, ok, msg, ip
 
     def do_swap(self, m):
@@ -710,9 +724,9 @@ class Ui:
         if self.still_starting():
             return
         if swap:
-            queued = self.job("swap", "switching", self.do_swap, m)
+            queued = self.job("swap", "switching", self.do_swap, m, alone=True)
         else:
-            queued = self.job("start", "starting " + m["name"], self.do_start, m)
+            queued = self.job("start", "starting " + m["name"], self.do_start, m, alone=True)
         if queued:
             self.starting = m["id"]
 
@@ -792,7 +806,7 @@ class Ui:
                 else:
                     self.confirm("Start %s?" % m["name"], lambda: self.begin(m), warn)
         elif ch == "x":
-            if self.need_running(m):
+            if self.starting == m["id"] or self.need_running(m):
                 self.confirm("Stop %s?" % m["name"],
                              lambda: self.job("stop", "stopping", lambda: (m,) + self.api.stop(m)))
         elif ch == "r":
