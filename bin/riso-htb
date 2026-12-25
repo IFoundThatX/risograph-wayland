@@ -328,14 +328,21 @@ def riso_bin():
 
 
 def riso(*args):
+    """Run riso: "" when it did it, else the reason in its own words."""
     exe = riso_bin()
     if not exe:
-        return False
+        return "riso was not found"
     try:
-        return subprocess.run([exe] + list(args), stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=20).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+        done = subprocess.run([exe] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True, errors="replace", timeout=20)
+    except subprocess.TimeoutExpired:
+        return "riso did not answer"
+    except OSError as err:
+        return "riso did not run: %s" % err.strerror
+    if done.returncode == 0:
+        return ""
+    said = done.stderr.strip().splitlines()
+    return re.sub(r"^riso:\s*", "", said[-1]) if said else "riso failed"
 
 
 def read_kv(path):
@@ -655,10 +662,12 @@ class Ui:
     # folder and the screenshot folder all follow it.
     def adopt(self, m, ip):
         args = ["target", ip, box_name(m["name"]), "htb"] + ([m["level"]] if m["level"] else [])
-        if riso(*args):
-            self.say("%s is up at %s: it is the target now" % (m["name"], ip), "ok")
+        why = riso(*args)
+        if why:
+            self.say("%s is up at %s, but not the target: %s" % (m["name"], ip, why), "warn")
         else:
-            self.say("%s is up at %s (riso was not found to set the target)" % (m["name"], ip), "warn")
+            self.say("%s is up at %s: it is the target now" % (m["name"], ip), "ok")
+        return not why
 
     # ── Actions (on the worker) ───────────────────────────────────────────
     def do_start(self, m):
