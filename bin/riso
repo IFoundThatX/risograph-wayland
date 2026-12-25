@@ -1626,6 +1626,11 @@ focused_output() {
     swaymsg -t get_outputs -r 2>/dev/null | jq -r '.[] | select(.focused) | .name' 2>/dev/null | head -n 1
 }
 
+# slurp ended without a choice. Escape is one too (1): it leaves quietly.
+called_off() { # status
+    [ "$1" -ne 1 ] || exit 0
+    die "slurp failed (status $1): nothing was taken"
+}
 # Rectangles of the windows on screen, for slurp to snap to.
 window_rects() {
     swaymsg -t get_tree -r 2>/dev/null | jq -r '
@@ -1640,19 +1645,19 @@ cmd_shot() {
         *) die "usage: riso shot [region|window|screen|all]" ;; esac
     have grim || die "grim is not installed"
     [ -n "${WAYLAND_DISPLAY:-}" ] || die "run this inside the Risograph session"
-    # What to take, in grim's words. Escape in slurp leaves without a picture.
+    # What to take, in grim's words.
     set --
     # shellcheck disable=SC2046
     case $_mode in
         region)
             have slurp || die "slurp is not installed"
-            _geo=$(slurp -d $(slurp_style)) || exit 0
+            _geo=$(slurp -d $(slurp_style)) || called_off $?
             set -- -g "$_geo" ;;
         window)
             have slurp && have jq || die "slurp and jq are needed"
             _rects=$(window_rects)
             [ -n "$_rects" ] || die "no window on the screen"
-            _geo=$(printf '%s\n' "$_rects" | slurp -r $(slurp_style)) || exit 0
+            _geo=$(printf '%s\n' "$_rects" | slurp -r $(slurp_style)) || called_off $?
             set -- -g "$_geo" ;;
         screen|output)
             _out=$(focused_output)
@@ -1714,7 +1719,7 @@ rec_start() {
     case ${1:-screen} in
         region) have slurp || die "slurp is not installed"
                 # shellcheck disable=SC2046
-                _geo=$(slurp -d $(slurp_style)) || exit 0 ;;
+                _geo=$(slurp -d $(slurp_style)) || called_off $? ;;
         screen) : ;;
         *) die "usage: riso rec start [screen|region]" ;;
     esac
