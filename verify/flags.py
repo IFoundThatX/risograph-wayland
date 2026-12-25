@@ -85,10 +85,12 @@ PLANTED = [
     ("colours and a title", {"user.txt": "\033]0;x\a\033[31m" + A + "\033[0m\n"}, A + "  user.txt", "not yet", 0),
     ("a flag among other lines", {"user.txt": "well done\n\n" + A + "\nbye\n"},
      A + "  user.txt · line 3 of 4", "not yet", 0),
-    ("a flag inside a line", {"user.txt": "flag: HTB{p4rt} !\n"}, "HTB{p4rt}  user.txt · part of its line", "not yet", 0),
-    ("two flags in one file", {"root.txt": "HTB{one}\nHTB{two}\n"}, "not yet", "HTB{one}  root.txt · line 1 of 2", 0),
     ("a list of names", {"user.txt": "admin\nguest\n"},
      "admin  user.txt · line 1 of 2 · does not look like a flag", "not yet", 0),
+    ("a list of accounts near, the flag deeper", {"user.txt": "admin:%s\nguest:x\n" % B, "a/b/c/user.txt": A + "\n"},
+     A + "  a/b/c/user.txt", "not yet", 0),
+    ("a saved page near, the flag deeper", {"root.txt": "<p>HTB{0ld}</p>\n<b>%s</b>\n" % A, "a/b/c/root.txt": B + "\n"},
+     "not yet", B + "  a/b/c/root.txt", 0),
     ("a list near, the flag deeper", {"user.txt": "admin\nguest\n", "loot/user.txt": A + "\n"},
      A + "  loot/user.txt", "not yet", 0),
     ("two that differ", {"user.txt": A, "loot/user.txt": B}, A + "  user.txt · another one in loot/user.txt", "not yet", 0),
@@ -103,7 +105,45 @@ PLANTED = [
 ]
 
 
+# What a file holds besides, or in place of, a flag: the line that is shown,
+# and whether it is surely the flag, may be it, or does not look like one.
+SURE, MAY, NOT = "", "may not be the flag", "does not look like a flag"
+HELD = [
+    ("a name that flags have, any text", "flag{it is: a (strange) one}\n", "flag{it is: a (strange) one}", SURE),
+    ("another name, all there is", "pwned{it's: done;}\n", "pwned{it's: done;}", SURE),
+    ("a prompt around it", "root@inkblot:~# cat root.txt\n%s\nroot@inkblot:~#\n" % A, A, SURE),
+    ("the same flag twice", A + "\n" + A + "\n", A, SURE),
+    ("a style sheet, then the flag", "body{margin:0}\nHTB{the_flag}\n", "HTB{the_flag}", SURE),
+    ("inside a line", "flag: HTB{p4rt} !\n", "HTB{p4rt}", MAY),
+    ("in a sentence", "root flag is %s.\n" % A, A, MAY),
+    ("two flags", "HTB{one}\nHTB{two}\n", "HTB{one}", MAY),
+    ("two flags in one line", "HTB{one} HTB{two}\n", "HTB{one}", MAY),
+    ("another name among lines", "well done\npwned{yes}\n", "pwned{yes}", MAY),
+    ("a page with a style sheet", "<style>body{margin:0}</style>\n<body>\n<b>%s</b>\n" % A, A, MAY),
+    ("a style sheet on lines", "<style>\nbody{margin:0}\n</style>\n<b>%s</b>\n" % A, A, MAY),
+    ("a style sheet in the same line", "<style>.x{color:red}</style><p>HTB{real_one}</p>\n", "HTB{real_one}", MAY),
+    ("a style named flag", "<style>.flag{color:red}</style><b>%s</b>\n" % A, A, MAY),
+    ("a hash in a file's name before it", '<link href="/a/app.%s.css"><b>%s</b>\n' % (B, A), A, MAY),
+    ("a hash in a file's name", '<link href="/a/app.%s.css">\n<p>404</p>\n' % B, None, NOT),
+    ("accounts", "admin:%s\nguest:x\n" % B, None, NOT),
+    ("a dump of accounts", "Administrator:500:%s:%s:::\n" % (B, A), None, NOT),
+    ("code", '{"error":"a{b}"}\nint main{return 0;}\n', None, NOT),
+    ("an error", "cat: /root/root.txt: Permission denied\n", None, NOT),
+]
+
+
 def exact():
+    for name, text, flag, sure in HELD:
+        with Box() as box:
+            box.put("root.txt", text)
+            rc, out, err = box.riso("flags")
+            row = rows(out).get("ROOT", "")
+            check(rc == 0 and (sure in row if sure else "may not" not in row and "does not" not in row)
+                  and (flag is None or row.startswith(flag + "  root.txt")), "held: " + name, (rc, out, err))
+            # On to the next command goes a sure one, or nothing.
+            rc, out, err = box.riso("flags", "root")
+            want = (0, flag.encode() + b"\n", b"") if sure == SURE else (1, b"")
+            check((rc, out, err)[:len(want)] == want and (sure == SURE or b"~/ctf/inkblot/root.txt" in err), "alone: " + name, (rc, out, err))
     for name, files, user, root, status in PLANTED:
         with Box() as box:
             for path, data in files.items():
@@ -134,7 +174,9 @@ def exact():
         for where, args, flag in ((box.dir, ("other",), B), (box.dir, ("./other",), C), (box.home, (), A),
                                   (box.home + "/lab", (), C), (box.home + "/names", (), A)):
             rc, out, err = box.riso("flags", "user", *args, cwd=where)
-            check((rc, out, err) == (0, flag.encode() + b"\n", b""), "which comes first, from %s with %s" % (where[len(box.home):] or "/", args), (rc, out, err))
+            check((rc, out) == (0, flag.encode() + b"\n"), "which comes first, from %s with %s" % (where[len(box.home):] or "/", args), (rc, out, err))
+        rc, out, err = box.riso("flags", "user")
+        check((rc, out, err) == (0, A.encode() + b"\n", b"riso: other/user.txt has another one\n"), "alone, with another one deeper", (rc, out, err))
         shutil.rmtree(box.dir + "/other")
         rc, out, err = box.riso("flags", "nothere")
         check(rc == 1 and not out and b"no box or folder nothere" in err, "an unknown box is an error", (rc, out, err))
@@ -150,6 +192,36 @@ def exact():
         os.symlink(os.path.join(box.home, "ctf", "other", "content"), os.path.join(box.dir, "link"))
         rc, out, err = box.riso("flags", "user")
         check((rc, out) == (0, B.encode() + b"\n"), "a linked folder is looked in", (rc, out, err))
+        rc, out, err = box.riso("flags", "user", "root")
+        check(rc == 1 and not out, "two words are not one flag", (rc, out, err))
+
+    # A link that cannot be followed is there, and is not "not yet".
+    with Box() as box:
+        box.put("closed/root.txt", B)
+        os.symlink("/mnt/gone/user.txt", os.path.join(box.dir, "user.txt"))
+        os.symlink("closed/root.txt", os.path.join(box.dir, "root.txt"))
+        if os.getuid() != 0:
+            os.chmod(os.path.join(box.dir, "closed"), 0)
+            rc, out, err = box.riso("flags")
+            check((rows(out).get("USER"), rows(out).get("ROOT")) ==
+                  ("a link that leads nowhere  user.txt", "not readable (it links to closed/root.txt)  root.txt"), "links that cannot be followed", (rc, out, err))
+            os.chmod(os.path.join(box.dir, "closed"), 0o755)
+        os.remove(os.path.join(box.dir, "root.txt"))
+        shutil.rmtree(os.path.join(box.dir, "closed"))
+        os.symlink("ring", os.path.join(box.dir, "root.txt"))
+        os.symlink("root.txt", os.path.join(box.dir, "ring"))
+        rc, out, err = box.riso("flags", "root")
+        check(rc == 1 and err == b"riso: ~/ctf/inkblot/root.txt is a link that leads nowhere\n", "a link in a ring", (rc, out, err))
+
+    # What to run next: the user flag comes first, and nothing for a guess.
+    for own, files, want in (("", {"user.txt": A, "root.txt": B}, "riso target own user"), ("OWN_USER=1720\n", {"user.txt": A, "root.txt": B}, "riso target own root"),
+                             ("", {"root.txt": B}, "riso target own root"), ("", {"user.txt": "x HTB{a} y", "root.txt": B}, "riso target own root"),
+                             ("", {"user.txt": "x HTB{a} y"}, None), ("OWN_USER=1720\nOWN_ROOT=6400\n", {"user.txt": A, "root.txt": B}, None)):
+        with Box(own) as box:
+            for path, data in files.items():
+                box.put(path, data)
+            rc, out, err = box.riso("flags")
+            check(rows(out).get("next") == want, "next, with %s owned and %s" % (own.split(), sorted(files)), (rc, out, err))
 
     # The times are the target's, and stay off every other box.
     with Box("OWN_USER=1720\nOWN_ROOT=6400\n") as box:

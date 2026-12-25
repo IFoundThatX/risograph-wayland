@@ -141,10 +141,16 @@ backup and keeps your settings.
 
    It shows the box whose folder you are in, else the target's; name another
    box, or any folder, to see that one's. The flag alone comes from
-   `riso flags user` or `riso flags root`. The **Flags** button of the target
-   panel and "Show the flags" in the launcher open the same list. For a
-   shorter command, put `alias flags='riso flags'` in your `~/.bashrc` or
-   `~/.zshrc`.
+   `riso flags user` or `riso flags root`.
+
+   A flag is a line of its own: 32, 40 or 64 hex digits, or `HTB{...}` and
+   its like. What only may be one (a hash in a saved page, one of two in a
+   file) shows without the ink and says so, and is not printed alone. A file
+   with a sure flag comes before it, however deep in the folder.
+
+   The **Flags** button of the target panel and "Show the flags" in the
+   launcher open the same list. For a shorter command, put
+   `alias flags='riso flags'` in your `~/.bashrc` or `~/.zshrc`.
 
 ## Keys
 

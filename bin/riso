@@ -1058,7 +1058,7 @@ flags_dir() { # [box or folder]
         for _fd in user.txt root.txt; do
             [ -f "$_fd" ] || continue
             F_DIR=$PWD
-            case $(flag_in "$_fd") in 1*) _fd=flag; break ;; esac
+            case $(flag_in "$_fd") in [12]*) _fd=flag; break ;; esac
         done
         # The target's come before a list of names called user.txt, and
         # before what was left lying in the home folder.
@@ -1072,8 +1072,12 @@ flags_dir() { # [box or folder]
 }
 
 # The flag in a file, as "looks|where|flag", or nothing when the file is
-# empty. A flag is 32, 40 or 64 hex digits, or NAME{...}: a line that is one
-# wins, then one inside a line, then the first line there is, with looks 0.
+# empty. A flag is 32, 40 or 64 hex digits, or NAME{...}. Looks is 2 for one
+# there is no doubt about: a line of its own, and no other line is a flag. It
+# is 1 for what may be one: a hash or HTB{...} inside a line, one of several,
+# or a line of another NAME{...} among others. Else it is 0, with the first
+# line there is. Saved pages and dumps hold hashes that are no flags, glued to
+# a file's name or to an account's, and body{margin:0}: those do not count.
 # Where is empty when the flag is all the file holds.
 flag_in() { # file
     _fi_max=262144; _fi_cut=
@@ -1085,25 +1089,43 @@ flag_in() { # file
         LC_ALL=C awk -v cut="$_fi_cut" "$AWK_PLAIN"'
             # Long lines come up (a page saved in one): nothing here may look
             # at the rest of one again for each of its letters.
-            function flag(s) {
-                if (length(s) == 32 || length(s) == 40 || length(s) == 64)
-                    if (s ~ /^[0-9A-Fa-f]+$/) return 1
-                return s ~ /^[A-Za-z0-9_-]+\{.+\}$/
+            function hash(s) {
+                if (length(s) == 32 || length(s) == 40 || length(s) == 64) return s ~ /^[0-9A-Fa-f]+$/
+                return 0
             }
-            function take(how, s) { if (how > best) { best = how; found = s; at = NR } }
-            function inside(s,    k, i, j, part, name) {
-                k = split(s, part, /[{]/)
-                for (i = 1; i < k; i++) {
-                    name = part[i]
-                    if (length(name) > 32) name = substr(name, length(name) - 31)
-                    j = index(part[i + 1], "}")
-                    if (j > 1 && match(name, /[A-Za-z0-9_-]+$/)) {
-                        take(2, substr(name, RSTART) "{" substr(part[i + 1], 1, j))
-                        return
-                    }
+            function known(name) { return tolower(name) ~ /^(htb|thm|flag|.*ctf)$/ }
+            # The text in the braces reads as a style sheet or a script.
+            function code(text) { return text ~ /;|=[^=]|[A-Za-z0-9_]\(/ || text ~ /^ *[A-Za-z-]+ *:/ }
+            # A line: 5 when it is a flag, 4 when it may be one, 0.
+            function line(s,    i, name, text) {
+                if (hash(s)) return 5
+                if (s !~ /^[A-Za-z0-9_-]+[{].+[}]$/) return 0
+                i = index(s, "{"); name = substr(s, 1, i - 1); text = substr(s, i + 1, length(s) - i - 1)
+                i = index(text, "}")
+                if (i && index(substr(text, i), "{")) return 0      # a{b} c{d}
+                lone = s
+                return known(name) ? 5 : code(text) ? 0 : 4
+            }
+            function take(how, s) {
+                if (how == 5 && best == 5 && s != found) rival = 1
+                if (how > best) { best = how; found = s; at = NR }
+            }
+            function inside(s,    k, i, j, piece, name) {
+                k = split(s, piece, /[{]/)
+                for (i = 1; i < k && best < 3; i++) {
+                    j = index(piece[i + 1], "}"); name = piece[i]
+                    if (length(name) > 33) name = substr(name, length(name) - 32)
+                    if (j < 2 || !match(name, /[A-Za-z0-9_-]+$/) || !known(substr(name, RSTART))) continue
+                    # .flag{ and #flag{ are a style sheet
+                    if (RSTART > 1 && substr(name, RSTART - 1, 1) ~ /[.#@]/) continue
+                    take(3, substr(name, RSTART) "{" substr(piece[i + 1], 1, j))
                 }
-                k = split(s, part, /[^0-9A-Za-z]+/)
-                for (i = 1; i <= k; i++) if (flag(part[i])) { take(2, part[i]); return }
+                k = split(s, piece, /[^0-9A-Za-z.:_\/-]+/)
+                for (i = 1; i <= k && best < 2; i++) {
+                    if (length(piece[i]) > 80) continue
+                    gsub(/^[._-]+|[._-]+$/, "", piece[i])
+                    if (hash(piece[i])) take(2, piece[i])
+                }
             }
             {
                 s = plain($0)
@@ -1111,41 +1133,56 @@ flag_in() { # file
                 for (b = 1; b < e && substr(s, b, 1) == " "; b++) ;
                 if (e < b) next
                 s = substr(s, b, e - b + 1); n++
-                if (flag(s)) { take(3, s); next }
-                if (best < 2) inside(s)
+                if (how = line(s)) { take(how, s); next }
+                if (best < 3) inside(s)
                 take(1, s)
             }
             END {
                 if (!n) exit
-                where = n > 1 ? "line " at " of " (cut ? "many" : NR) : best == 2 ? "its line" : ""
-                if (where != "" && best == 2) where = "part of " where
-                print (best > 1) "|" where "|" found
+                # All there is, and it has the form: a flag, whatever is in it.
+                if (n == 1 && lone != "") { best = 5; found = lone }
+                where = n > 1 ? "line " at " of " (cut ? "many" : NR) : best == 2 || best == 3 ? "its line" : ""
+                if (where != "" && (best == 2 || best == 3)) where = "part of " where
+                print (best == 5 && !rival ? 2 : best > 1) "|" where "|" found
             }'
 }
 
-# One flag of F_FOUND, the files in F_DIR: F_FLAG, its file as F_FILE, F_LOOKS
-# (1 when it looks like a flag) and F_NOTE, what else there is to say. It
-# fails without one, and F_NOTE is the reason. The nearest file with a flag
-# in it counts, else the nearest with anything in it.
+# Why a file that is there cannot be read: "" when it can.
+flag_shut() { # file
+    if [ -f "$1" ]; then
+        [ -r "$1" ] || printf 'not readable%s' "$(whose "$1")"
+    elif LC_ALL=C stat -L -- "$1" 2>&1 | grep -q 'Permission denied$'; then
+        printf 'not readable (it links to %s)' "$(plain "$(tilde "$(readlink -- "$1")")")"
+    else
+        printf 'a link that leads nowhere'
+    fi
+}
+
+# One flag of F_FOUND, the files in F_DIR: F_FLAG, its file as F_FILE, where in
+# it as F_WHERE, F_LOOKS as flag_in has it, and F_NOTE, what else there is to
+# say. It fails without one, and F_NOTE is the reason. The nearest file that
+# is surely a flag counts, else the nearest that may be one, else the nearest
+# with anything in it.
 flag_find() { # user|root
-    F_FLAG=; F_FILE=; F_LOOKS=0; F_NOTE=
-    _ff_where=; _ff_near=; _ff_shut=; _ff_other=
+    F_FLAG=; F_FILE=; F_LOOKS=-1; F_NOTE=; F_WHERE=
+    _ff_near=; _ff_shut=; _ff_why=; _ff_other=
     while IFS= read -r _ff; do
-        [ -f "$F_DIR/$_ff" ] || continue
+        # A pipe or a folder of that name is no flag; a link is one to look at.
+        [ -f "$F_DIR/$_ff" ] || [ -L "$F_DIR/$_ff" ] && [ ! -p "$F_DIR/$_ff" ] && [ ! -d "$F_DIR/$_ff" ] || continue
         [ -n "$_ff_near" ] || _ff_near=$_ff
-        if [ ! -r "$F_DIR/$_ff" ]; then
-            [ -n "$_ff_shut" ] || _ff_shut=$_ff
+        _ff_in=$(flag_shut "$F_DIR/$_ff")
+        if [ -n "$_ff_in" ]; then
+            [ -n "$_ff_shut" ] || { _ff_shut=$_ff; _ff_why=$_ff_in; }
             continue
         fi
         _ff_in=$(flag_in "$F_DIR/$_ff")
-        case $F_LOOKS$F_FLAG:$_ff_in in
-            0*:1*|0:0*)
-                F_FILE=$_ff; F_LOOKS=${_ff_in%%|*}
-                _ff_in=${_ff_in#*|}; _ff_where=${_ff_in%%|*}
-                F_FLAG=${_ff_in#*|} ;;
-            1*:1*)
-                [ "${_ff_in#*|*|}" = "$F_FLAG" ] || _ff_other=${_ff_other:-$_ff} ;;
-        esac
+        [ -n "$_ff_in" ] || continue
+        if [ "${_ff_in%%|*}" -gt "$F_LOOKS" ]; then
+            F_FILE=$_ff; F_LOOKS=${_ff_in%%|*}
+            _ff_in=${_ff_in#*|}; F_WHERE=${_ff_in%%|*}; F_FLAG=${_ff_in#*|}
+        elif [ "$F_LOOKS${_ff_in%%|*}" = 22 ] && [ "${_ff_in#*|*|}" != "$F_FLAG" ]; then
+            _ff_other=${_ff_other:-$_ff}
+        fi
     done <<END
 $(printf '%s\n' "$F_FOUND" | LC_ALL=C grep -ai "/$1\.txt\$" | head -n 20)
 END
@@ -1153,22 +1190,26 @@ END
         F_FILE=$_ff_near
         case $F_FILE in
             '') F_NOTE="not yet" ;;
-            "$_ff_shut") F_NOTE="not readable$(whose "$F_DIR/$_ff_shut")" ;;
+            "$_ff_shut") F_NOTE=$_ff_why ;;
             *) F_NOTE="empty" ;;
         esac
         return 1
     fi
-    F_NOTE=$(plain "${F_FILE#./}")${_ff_where:+ $dot $_ff_where}
-    [ "$F_LOOKS" = 1 ] || F_NOTE="$F_NOTE $dot does not look like a flag"
+    F_NOTE=$(plain "${F_FILE#./}")${F_WHERE:+ $dot $F_WHERE}
+    case $F_LOOKS in
+        1) F_NOTE="$F_NOTE $dot may not be the flag" ;;
+        0) F_NOTE="$F_NOTE $dot does not look like a flag" ;;
+    esac
     [ -z "$_ff_other" ] || F_NOTE="$F_NOTE $dot another one in $(plain "${_ff_other#./}")"
-    [ -z "$_ff_shut" ] || F_NOTE="$F_NOTE $dot $(plain "${_ff_shut#./}") is not readable"
+    [ -z "$_ff_shut" ] || F_NOTE="$F_NOTE $dot $(plain "${_ff_shut#./}") is $_ff_why"
 }
 
 cmd_flags() { # [user|root] [box or folder]
     _only=; _where=
     for _a in "$@"; do
         case $_a in
-            user|root) _only=$_a ;;
+            user|root) [ -z "$_only" ] || die "one flag at a time (riso flags shows both)"
+               _only=$_a ;;
             -h|--help|help) help_flags; return ;;
             -*) die "unknown option: $_a (riso flags help)" ;;
             *) [ -z "$_where" ] || die "one box at a time (riso flags help)"
@@ -1177,20 +1218,26 @@ cmd_flags() { # [user|root] [box or folder]
     done
     flags_dir "$_where"
     # Both names at once, the nearest first; linked folders are followed,
-    # hidden ones left alone. The first two levels on their own: a folder
-    # too big to finish (the box mounted over sshfs) hides nothing in them.
-    # What find may not open it names on stderr. All of it by bytes: a folder
-    # out of a Windows zip has a name that is no UTF-8.
+    # hidden ones left alone, and a link that leads nowhere is a file too
+    # (all that -type l finds under -L). The first two levels on their own: a
+    # folder too big to finish (the box mounted over sshfs) hides nothing in
+    # them. What find may not open it names on stderr. All of it by bytes: a
+    # folder out of a Windows zip has a name that is no UTF-8.
     _all=$(cd -- "$F_DIR" && _cut=0 && for _look in "1 2" "3 99"; do
         LC_ALL=C timeout "${_look% *}" find -L . -maxdepth "${_look#* }" -name '.?*' -prune -o \
-            -type f \( -iname user.txt -o -iname root.txt \) -print 2>&1
+            \( -type f -o -type l \) \( -iname user.txt -o -iname root.txt \) -print 2>&1
         [ $? -ne 124 ] || _cut=1
     done; exit "$_cut")
     [ $? -eq 0 ] && _missed= || _missed="this folder is too big to look through all of it"
-    _shut=$(printf '%s\n' "$_all" | LC_ALL=C sed -n "s/^find: '\{0,1\}\.\/\(.*[^']\)'\{0,1\}: Permission denied\$/\1/p" | head -n 1)
+    # A link into a closed folder is one of those, and a link in a ring: they
+    # are there, and flag_find says why they cannot be read.
+    find_said() { printf '%s\n' "$_all" | LC_ALL=C sed -n "s/^find: '\{0,1\}\(\.\/.*[^']\)'\{0,1\}: $1\$/\1/p"; }
+    _closed=$(find_said "Permission denied"); _ring=$(find_said "Too many levels of symbolic links")
+    _shut=$(printf '%s\n' "$_closed" | LC_ALL=C awk 'tolower($0) !~ /\/(user|root)\.txt$/ { print substr($0, 3); exit }')
     [ -z "$_shut" ] || _missed="$(plain "$_shut") cannot be opened$(whose "$F_DIR/$_shut")"
-    F_FOUND=$(printf '%s\n' "$_all" |
-        LC_ALL=C awk '/^\.\// && !seen[$0]++ { print gsub("/", "/") "\t" $0 }' | LC_ALL=C sort -n | cut -f2-)
+    F_FOUND=$(printf '%s\n' "$_all" "$_closed" "$_ring" | LC_ALL=C awk '
+        tolower($0) ~ /^\.\/(.*\/)?(user|root)\.txt$/ && !seen[$0]++ { print gsub("/", "/") "\t" $0 }' |
+        LC_ALL=C sort -n | cut -f2-)
     _in=$(plain "$(tilde "$F_DIR")")
 
     if [ -n "$_only" ]; then
@@ -1198,7 +1245,14 @@ cmd_flags() { # [user|root] [box or folder]
             [ -z "$F_FILE" ] || die "$_in/$(plain "${F_FILE#./}") is $F_NOTE"
             die "no $_only.txt in $_in${_missed:+; $_missed}"
         fi
-        [ "$F_LOOKS" = 1 ] || warn "$F_NOTE"
+        # On to the next command goes a flag there is no doubt about, or
+        # nothing.
+        _where="$_in/$(plain "${F_FILE#./}")"
+        case $F_LOOKS in
+            1) die "$_where may hold the flag, or not${F_WHERE:+ ($F_WHERE)}: $(short "$F_FLAG" 80)" ;;
+            0) die "$_where does not look like a flag${F_WHERE:+ ($F_WHERE)}: $(short "$F_FLAG" 80)" ;;
+        esac
+        [ -z "$_ff_other" ] || warn "$(plain "${_ff_other#./}") has another one"
         say "$F_FLAG"
         return
     fi
@@ -1221,9 +1275,13 @@ cmd_flags() { # [user|root] [box or folder]
         if [ -n "$_mine" ] && [ -n "$_when" ]; then _when="owned in $(elapsed $((_when - ${G_STARTED:-$_when})))"
         else _when=; fi
         if flag_find "$_f"; then
-            _shown=$((_shown + 1)); _flags=$((_flags + F_LOOKS))
-            if [ "$F_LOOKS" = 0 ]; then _ink=; F_FLAG=$(short "$F_FLAG" 64)
-            elif [ -n "$_mine" ] && [ -z "$_when" ]; then _next="riso target own $_f"; fi
+            _shown=$((_shown + 1))
+            if [ "$F_LOOKS" != 2 ]; then _ink=; F_FLAG=$(short "$F_FLAG" 64)
+            else
+                _flags=$((_flags + 1))
+                # User before root: root owned first would time both alike.
+                [ -z "$_mine" ] || [ -n "$_when$_next" ] || _next="riso target own $_f"
+            fi
             row "$(upper "$_f")" "$F_FLAG" "$F_NOTE${_when:+ $dot $_when}" "$_ink"
         else
             [ -z "$_when" ] || [ -n "$F_FILE" ] || F_NOTE="not saved"
