@@ -886,7 +886,9 @@ cmd_target() {
 target_own() { # user|root
     load_target
     [ -n "$G_IP" ] || die "no target set"
+    # Never before the start, also when the machine's clock was set back.
     _now=$(date +%s)
+    [ "$_now" -ge "${G_STARTED:-0}" ] || _now=$G_STARTED
     case ${1:-} in
         user) _what=USER _when=$G_OWN_USER _ink=$c_cyan ;;
         root) _what=ROOT _when=$G_OWN_ROOT _ink=$c_red ;;
