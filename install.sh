@@ -508,10 +508,12 @@ run_riso display init 2>&1 | while IFS= read -r l; do ok "screen $l"; done
 if [ "$PROMPT" = 1 ]; then
     # Where this install put the prompt, from $HOME when it is in your home.
     case $RDATA in "$HOME"/*) prompt='$HOME/'"${RDATA#"$HOME"/}/prompt.sh" ;; *) prompt=$RDATA/prompt.sh ;; esac
+    # Not every login sets SHELL (su, a container).
+    sh_=${SHELL:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)}
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
         case $rc in
-            *zshrc) [ -e "$rc" ] || [ "${SHELL##*/}" = zsh ] || continue ;;
-            *bashrc) [ -e "$rc" ] || [ "${SHELL##*/}" = bash ] || continue ;;
+            *zshrc) [ -e "$rc" ] || [ "${sh_##*/}" = zsh ] || continue ;;
+            *bashrc) [ -e "$rc" ] || [ "${sh_##*/}" = bash ] || continue ;;
         esac
         add_block "$rc" "[ -r \"$prompt\" ] && . \"$prompt\""
         ok "prompt: $(tilde "$rc") (RHOST, LHOST, TARGET, CASE)"
