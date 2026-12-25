@@ -33,11 +33,12 @@ its address, its name and how long you have been at it.
   them work from the keyboard; `Esc` closes. The launcher marks the letters
   that matched, and finds *Configuración* when you type `configuracion`.
 - **Notices.** Notifications with their actions and a dashed line that runs
-  out with their time (not under the pointer), a quiet mode that holds
-  them while you record (critical ones still show, the bar counts the rest,
-  and the newest come in when it ends), an on-screen display for volume,
-  microphone, theme and copies, and a stamp slammed across the screen when a
-  flag falls: USER OWNED in cyan, ROOT OWNED in red.
+  out with their time (not under the pointer): four at a time, and a button
+  under them counts the ones that wait for room (a click closes those). A
+  quiet mode holds them while you record (critical ones still show, the bar
+  counts the rest, and they come in when it ends). An on-screen display for
+  volume, microphone, theme and copies, and a stamp slammed across the
+  screen when a flag falls: USER OWNED in cyan, ROOT OWNED in red.
 - **The lock.** A CLASSIFIED card over the wallpaper with the persona on it
   (never your account name) and the box in its footer, password by PAM. It
   says when Caps Lock is on, and when PAM says why it refuses (an account

@@ -2,9 +2,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.services
+import qs.ui
 
-// Notification cards, top right of the focused screen, newest on top.
-// Only the cards take the pointer; the rest of the window lets it through.
+// Notification cards, top right of the focused screen, newest on top, and
+// under them how many more wait for room. Only those take the pointer; the
+// rest of the window lets it through.
 PanelWindow {
     id: root
 
@@ -25,27 +27,31 @@ PanelWindow {
     exclusiveZone: 0
     readonly property int cardWidth: 380
     implicitWidth: room + cardWidth + Theme.elevMedium + room
-    implicitHeight: Math.max(1, room + column.implicitHeight + Theme.elevMedium + room)
+    readonly property real tall: column.implicitHeight + (more.visible ? Theme.gutter + more.height : 0)
+    implicitHeight: Math.max(1, room + tall + Theme.elevMedium + room)
     color: "transparent"
     WlrLayershell.namespace: "risograph-notices"
     WlrLayershell.layer: WlrLayer.Overlay
 
-    mask: Region { item: column }
+    mask: Region {
+        item: column
+        Region { item: more.visible ? more : null }
+    }
 
     // Under the bar, with the edge kept at the bottom too. Long cards on a
     // short screen would run past it: the oldest make way until they fit.
     readonly property real space: screen ? screen.height - Theme.barHeight - 2 * Theme.edge : 0
 
     function fit(): void {
-        if (space > 0 && column.implicitHeight > space) Notifs.makeRoom();
+        if (space > 0 && tall > space) Notifs.makeRoom();
     }
+    onTallChanged: Qt.callLater(fit)
 
     Column {
         id: column
         x: root.room
         y: root.room
         spacing: Theme.gutter
-        onImplicitHeightChanged: Qt.callLater(root.fit)
 
         Repeater {
             model: ScriptModel { values: Notifs.popups }
@@ -53,5 +59,19 @@ PanelWindow {
                 width: root.cardWidth
             }
         }
+    }
+
+    // They come in one by one. A click closes them instead: the X under the
+    // pointer.
+    Btn {
+        id: more
+        visible: Notifs.next.length > 0
+        anchors.right: column.right
+        anchors.top: column.bottom
+        anchors.topMargin: Theme.gutter
+        small: true
+        icon: hovered ? "x" : "bell"
+        text: "+" + Notifs.next.length + " more"
+        onClicked: Notifs.skip()
     }
 }
