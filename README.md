@@ -105,7 +105,11 @@ backup and keeps your settings.
 
 1. `SUPER T`, type `10.10.11.42 inkblot htb hard`, `Enter`. The address field
    takes the whole line in any order; the platform and difficulty buttons do
-   the same with the mouse. The clock starts.
+   the same with the mouse. The clock starts. A box set by mistake, or
+   cleared, costs nothing: `riso target back` (the panel and the launcher
+   have it too) returns to the one before, its clock going on from where you
+   left it, with the times of its flags. `riso target back inkblot` picks
+   one of the last nine.
 2. `SUPER Enter` opens a terminal in `~/ctf/inkblot`, which holds `content/`,
    `nmap/`, `exploits/` and `scripts/`. `$RHOST`, `$LHOST`, `$TARGET` and
    `$CASE` are set in it, and in every terminal already open at the next
@@ -221,7 +225,8 @@ box
   riso target hosts remove        take it out again
   riso target timer [reset]       time on the box
   riso target env                 export lines: eval "$(riso target env)"
-  riso target clear
+  riso target clear               no box
+  riso target back [NAME]         the box before, with its clock and flags
   riso case                       the box's folder (cd "$(riso case)")
   riso notes                      open its notes.md (a writeup skeleton)
   riso flags [BOX|FOLDER]         the flags in its user.txt and root.txt

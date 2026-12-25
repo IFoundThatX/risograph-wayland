@@ -17,6 +17,14 @@ Singleton {
     property real ownUser: 0
     property real ownRoot: 0
 
+    // The box left last, which `riso target back` returns to: its name, or
+    // its address when it had none, and its clock. After a timer reset it is
+    // this same box, and only the clock tells them apart.
+    property string before: ""
+    property string beforeClock: ""
+    readonly property string beforeText: before === "" ? ""
+        : slug(before) === slug(title) ? "Back to " + beforeClock : "Back to " + before
+
     readonly property bool active: ip !== ""
     readonly property string title: name || ip
     // Set by address, not by a name such as box.htb: /etc/hosts needs one,
@@ -94,5 +102,14 @@ Singleton {
     StateFile {
         path: Paths.state + "/target"
         onRead: text => root.parse(text)
+    }
+    StateFile {
+        path: Paths.state + "/boxes"
+        onRead: text => {
+            // When it was left, then what the target file had.
+            const f = text.trim().split("\n").pop().split("|");
+            root.beforeClock = f.length === 8 ? root.duration(f[0] - f[5]) : "";
+            root.before = f.length === 8 ? f[2] || f[1] : "";
+        }
     }
 }

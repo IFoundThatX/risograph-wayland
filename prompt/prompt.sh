@@ -80,14 +80,15 @@ _riso_subwords() {
     case $#:${1:-} in
         0:*) printf '%s\n' target case notes flags htb shot rec theme wall set get settings \
                  term open copy lock dnd vol bright display restart doctor help version ;;
-        1:target|1:t) printf '%s\n' own hosts timer env clear ;;
+        1:target|1:t) printf '%s\n' own hosts timer env back clear ;;
         *:target|*:t)
             # riso target IP [NAME] [PLATFORM] [LEVEL], or a subcommand's word.
             case $#:$2 in
                 2:own|2:pwn|2:owned) printf '%s\n' user root undo ;;
                 2:hosts) printf '%s\n' remove ;;
                 2:timer) printf '%s\n' reset ;;
-                *:own|*:pwn|*:owned|*:hosts|*:timer|*:env|*:clear|*:reset|*:help) ;;
+                2:back) awk -F'|' '{ print ($3 != "" ? $3 : $2) }' "${_riso_target%/*}/boxes" 2>/dev/null ;;
+                *:own|*:pwn|*:owned|*:hosts|*:timer|*:env|*:back|*:clear|*:reset|*:help) ;;
                 *) printf '%s\n' htb thm pg ctf easy medium hard insane ;;
             esac ;;
         1:flags|1:flag) printf '%s\n' user root; _riso_boxes ;;

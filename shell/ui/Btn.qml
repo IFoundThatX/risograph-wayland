@@ -11,6 +11,7 @@ Raised {
     property string variant: "outline"
     property bool small: false
     property string key: ""      // a keycap hint after the label
+    property real most: 0        // no wider than this; 0: as wide as its text
 
     interactive: true
     activeFocusOnTab: true
@@ -19,7 +20,8 @@ Raised {
     fill: variant === "default" ? Theme.red : (hovered ? Theme.accent : Theme.card)
     opacity: enabled ? 1 : 0.5
     implicitHeight: small ? 32 : 38
-    implicitWidth: row.implicitWidth + (small ? 22 : 30)
+    readonly property int pad: small ? 22 : 30
+    implicitWidth: row.implicitWidth + pad
 
     Keys.onReturnPressed: if (enabled) clicked()
     Keys.onEnterPressed: if (enabled) clicked()
@@ -31,6 +33,7 @@ Raised {
         spacing: 7
 
         Icon {
+            id: sign
             visible: root.icon !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: root.icon
@@ -42,6 +45,9 @@ Raised {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             visible: text !== ""
+            width: root.most > 0 ? Math.min(implicitWidth, root.most - root.pad
+                - (sign.visible ? sign.width + row.spacing : 0) - (cap.visible ? cap.width + row.spacing : 0)) : implicitWidth
+            elide: Text.ElideRight
             color: root.variant === "default" ? Theme.redInk : Theme.fg
             font.family: Theme.sans
             font.pixelSize: root.small ? 12 : 14
@@ -50,6 +56,7 @@ Raised {
             font.letterSpacing: root.small ? 0.3 : 0.35
         }
         Kbd {
+            id: cap
             visible: root.key !== ""
             anchors.verticalCenter: parent.verticalCenter
             text: root.key

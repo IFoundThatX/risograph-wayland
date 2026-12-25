@@ -185,8 +185,11 @@ Sheet {
         }
 
         Row {
+            id: doing
+            width: parent.width
             spacing: 12
             Btn {
+                id: setBtn
                 text: Target.active ? "Update target" : "Set target"
                 icon: "crosshair"
                 variant: "default"
@@ -195,10 +198,19 @@ Sheet {
                 onClicked: root.submit()
             }
             Btn {
+                id: clearBtn
                 visible: Target.active
                 text: "Clear"
                 icon: "x"
                 onClicked: root.act(["target", "clear"], true)
+            }
+            // The box left last, by a slip or not: its clock and its flags.
+            Btn {
+                visible: text !== ""
+                text: Target.beforeText
+                icon: "history"
+                most: doing.width - setBtn.width - doing.spacing - (clearBtn.visible ? clearBtn.width + doing.spacing : 0)
+                onClicked: root.act(["target", "back"], true)
             }
         }
 

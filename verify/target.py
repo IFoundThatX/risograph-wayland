@@ -7,9 +7,11 @@
                                      is there once, a flag is never older than the
                                      clock's start, and each command does its part
                                      and no more
+    python3 verify/target.py back    a box that is left, by a slip too, comes back
+                                     with its clock and the times of its flags
     python3 verify/target.py hosts   the lines of /etc/hosts outside riso's block
                                      stay, with a mark missing too
-    python3 verify/target.py         all three
+    python3 verify/target.py         all four
 
 RISO_SH names the shell that runs riso (dash on Debian and Parrot); sh is the
 default. /etc/hosts itself is never touched: a copy of riso works on a file in
@@ -146,8 +148,21 @@ dead::beef::1
 10.10.11.42 _
 10.10.11.42 ..
 10.10.11.42 inkblot htb impossible!
+10.10.11.42 inkblot medum
+10.10.11.42 inkblot hbt hard
+10.10.11.42 esay inkblot
+back inkblot
+back
+back 10.10.11.42
+back ..
+back a b
 10.10.11.42 $(id)
 10.10.11.42 ink*""".split("\n")
+
+
+# A level or platform typed wrong, one slip away. On a box that has a name it
+# is refused; on a new box it is a name like any other.
+NEAR = "medum meduim mediumm nedium hrad harrd hadr esay eazy esy insnae insan htbb hbt tmh thn".split()
 
 
 def is_host(word):
@@ -176,6 +191,19 @@ def words():
                       "a slip is refused in one line: " + slip, (rc, out, err))
                 check(home.stamp() == was, "a slip changes nothing: " + slip, home.read())
                 home.write(text_of(before, home))
+        for word in NEAR:
+            home.write(text_of(BOX, home))
+            was = home.stamp()
+            rc, out, err = home.riso("target", "10.10.11.42", word)
+            check(rc == 1 and not out and home.stamp() == was and "clear first" in err, "a level typed wrong is no other box: " + word, (rc, out, err))
+            home.write(None)
+            rc, out, err = home.riso("target", "10.10.11.42", word)
+            check(rc == 0 and "NAME=%s\n" % word in (home.read() or ""), "on a new box it is a name: " + word, (rc, out, err))
+        for word in ("Hare", "hard-times", "cat", "overprint", "Heal"):       # its own name, and names not near
+            box = dict(BOX, NAME=word)
+            home.write(text_of(box, home))
+            rc, out, err = home.riso("target", "10.10.11.42", word)
+            check(rc == 0 and home.read() == text_of(box, home), "a box keeps a name near a level: " + word, (rc, out, err))
         # The words after the address, in any order and in any capitals.
         for order in itertools.permutations(("Inkblot", "HTB", "Hard")):
             home.write(None)
@@ -317,6 +345,79 @@ def state():
     print("      %d states, %d commands run in them%s" % (len(seen), steps, "" if not todo else ", stopped early"))
 
 
+# -------------------------------------------------------------------- back
+def known(state):
+    return slug(state["NAME"]) or state["IP"]
+
+
+def leave(boxes, old, new, now):
+    """The boxes to go back to, once `new` takes the place of `old`, and
+    whether `old` is now one of them."""
+    if old is None or (new and all(old[k] in ("", new[k]) for k in ("STARTED", "OWN_USER", "OWN_ROOT"))):
+        return boxes, False
+    if 0 <= now - int(old["STARTED"]) < 300 and not old["OWN_USER"] + old["OWN_ROOT"]:
+        return boxes, False                                 # the slip itself
+    return ([b for b in boxes if known(b) != known(old)] + [dict(old, LEFT=now)])[-9:], True
+
+
+def back():
+    """Random walks over a few boxes, with minutes, hours or a clock set back
+    between two commands. The model knows what each `back` must return."""
+    names = ["", "inkblot", "Inkblot", "overprint", "Hare", "mr-robot"]
+    hosts = ["10.10.11.42", "10.10.11.7", "box.htb"]
+    many = ["box%d" % i for i in range(13)]
+
+    def one(seed):
+        r = random.Random(seed)
+        with Home() as home:
+            old, boxes, now, log = None, [], 1000000, []
+            # Every fifth walk goes through more boxes than are kept.
+            plan = ["10.10.11.%d %s" % (i + 1, n) for i, n in enumerate(many)] + ["back " + n for n in many] if seed % 5 == 0 else []
+            for step in range(len(plan) or 30):
+                now += r.choice((4000,) if plan else (5, 5, 100, 299, 300, 4000, 90000, -7200))
+                home.now(now)
+                command = plan[step] if plan else r.choice((
+                    "%s %s %s" % (r.choice(hosts), r.choice(names), r.choice(("", "htb", "hard"))), "own user", "own root", "own undo", "timer reset", "clear",
+                    "back", "back", "back", "back " + r.choice(names[1:]), "back " + r.choice(hosts), "back nothere"))
+                command = " ".join(command.split())
+                log.append("%d: riso target %s" % (now, command))
+                first, *rest = command.split()
+                again = False
+                if first == "back":
+                    found = [b for b in boxes if not rest or rest[0] == b["IP"] or slug(rest[0]) == slug(b["NAME"])]
+                    if not found:
+                        new, status, kept = old, 1, False
+                    else:
+                        new, status = {k: found[-1][k] for k in KEYS if k != "CASE"}, 0
+                        away = max(0, now - found[-1]["LEFT"]) if old is None or known(old) != known(new) else 0
+                        for k in ("STARTED", "OWN_USER", "OWN_ROOT"):
+                            new[k] = str(int(new[k]) + away) if new[k] else ""
+                        boxes, kept = leave(boxes, old, new, now)
+                        boxes = [b for b in boxes if b is not found[-1]]
+                else:
+                    new, status = after(old, command, now)
+                    # Hare is one slip from hard: no other box at this address.
+                    if old and old["NAME"] and slug(old["NAME"]) != "hare" and command.startswith(old["IP"] + " Hare"):
+                        new, status = old, 1
+                    again = status == 0 and new is not None and first not in ("own", "timer") and (old is None or new["STARTED"] != old["STARTED"]) \
+                        and new["STARTED"] == str(now) and any(known(b) == known(new) or (not new["NAME"] and b["IP"] == new["IP"]) for b in boxes)
+                    if status == 0:
+                        boxes, kept = leave(boxes, old, new, now)
+                    else:
+                        kept = False
+                was = home.stamp()
+                rc, out, err = home.riso("target", *command.split())
+                if not check(rc == status and home.read() == text_of(new, home), "walk %d, step %d: %s" % (seed, step, command), (log[-6:], rc, err, home.read(), text_of(new, home))):
+                    return
+                check(rc == 0 or home.stamp() == was, "walk %d, step %d: nothing changes" % (seed, step), log[-6:])
+                check(("riso target back" in out) == (kept or again), "walk %d, step %d: the way back is told" % (seed, step), (log[-6:], kept, again, out))
+                old = new
+    n, start = int(os.environ.get("WALKS", "50")), int(os.environ.get("FROM", "0"))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(one, range(start, start + n)))
+    print("      %d walks of 30 commands or so" % n)
+
+
 # ------------------------------------------------------------------- hosts
 def outside(lines):
     """The lines that are not riso's: all but its marks, and what stands
@@ -397,7 +498,7 @@ def hosts():
 
 
 if __name__ == "__main__":
-    parts = {"words": words, "state": state, "hosts": hosts}
+    parts = {"words": words, "state": state, "back": back, "hosts": hosts}
     chosen = [a for a in sys.argv[1:] if a in parts] or list(parts)
     for part in chosen:
         before = len(faults)

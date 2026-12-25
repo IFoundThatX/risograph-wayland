@@ -24,10 +24,11 @@ RUNTIME=${XDG_RUNTIME_DIR:-/tmp/risograph-$(id -u)}
 
 RCONF=$CONF_HOME/risograph        # settings, your own wallpapers
 RDATA=$DATA_HOME/risograph        # themes, templates, wallpapers (installed)
-RSTATE=$STATE_HOME/risograph      # the target
+RSTATE=$STATE_HOME/risograph      # the target, the logs
 RRUN=$RUNTIME/risograph           # recording, LHOST, lock flag: gone at logout
 SETTINGS=$RCONF/settings
 TARGET=$RSTATE/target
+BOXES=$RSTATE/boxes               # the boxes before it (riso target back)
 OUTPUTS=$CONF_HOME/sway/risograph/outputs.conf   # screen modes (riso display)
 REC=$RRUN/rec                     # the recording: PID, FILE, STARTED
 SHELL_DIR=$RDATA/shell            # qs -p: a ~/.config/quickshell/shell.qml
@@ -647,7 +648,54 @@ load_target() {
     done
 }
 
+# The boxes left behind, a line each: when it was left, then what the target
+# file had, between bars. Each box once, the last left last, nine in all;
+# `riso target back` goes back to one. A box is known by its folder's name, or
+# by its address when it has none.
+AWK_BOX='
+    BEGIN { FS = "|" }
+    function box(name, ip) {
+        name = tolower(name); gsub(/[^a-z0-9]+/, "-", name); sub(/^-/, "", name); sub(/-$/, "", name)
+        return name != "" ? name : ip
+    }
+    # A line that riso wrote: the file may have been edited by hand.
+    function sound() { return NF == 8 && $2 != "" && $1 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $7 $8 ~ /^[0-9]*$/ }
+'
+# The line of the box left last, or of the one with that name or address.
+left_box() { # [name or address]
+    [ -r "$BOXES" ] && want=${1:-} awk "$AWK_BOX"'
+        BEGIN { want = ENVIRON["want"] }
+        sound() && (want == "" || want == $2 || box($3, "") == box(want, "/")) { last = $0 }
+        END { if (last == "") exit 1; print last }' "$BOXES" 2>/dev/null
+}
+
+# Before the target file changes: the box in it is kept when its clock or the
+# time of a flag would go. Not one set less than five minutes ago without a
+# flag: that was the slip. LEFT_BOX says which one was kept, for what is said
+# after, and LEFT_NAME the word `riso target back` needs, if any.
+LEFT_BOX=; LEFT_NAME=
+keep_box() { # [clear]; without it, what takes its place is in G_*
+    if [ "${1:-}" = clear ]; then _kb_s=; _kb_u=; _kb_r=
+    else _kb_s=$G_STARTED; _kb_u=$G_OWN_USER; _kb_r=$G_OWN_ROOT; fi
+    LEFT_BOX=$(
+        load_target
+        [ -n "$G_IP" ] && [ -n "$G_STARTED" ] || exit 0
+        if [ "$_kb_s" = "$G_STARTED" ] &&
+            { [ -z "$G_OWN_USER" ] || [ "$_kb_u" = "$G_OWN_USER" ]; } &&
+            { [ -z "$G_OWN_ROOT" ] || [ "$_kb_r" = "$G_OWN_ROOT" ]; }; then exit 0; fi
+        _now=$(date +%s); _on=$((_now - G_STARTED))
+        [ "$_on" -ge 300 ] || [ "$_on" -lt 0 ] || [ -n "$G_OWN_USER$G_OWN_ROOT" ] || exit 0
+        {
+            [ ! -r "$BOXES" ] || awk -v name="$G_NAME" -v ip="$G_IP" "$AWK_BOX"'
+                sound() && box($3, $2) != box(name, ip)' "$BOXES" | tail -n 8
+            printf '%s\n' "$_now|$G_IP|$G_NAME|$G_PLATFORM|$G_LEVEL|$G_STARTED|$G_OWN_USER|$G_OWN_ROOT"
+        } | write_atomic "$BOXES" || exit 0
+        printf '%s, %s on it' "${G_NAME:-$G_IP}" "$(elapsed "$_on")"
+    )
+}
+
 save_target() { # or say why not, and stop
+    keep_box
     # The case folder rides along, so the prompt and the shell need not
     # know how a name becomes a folder.
     G_CASE=
@@ -729,6 +777,24 @@ platform_slug() { # the writeups site's platform slugs (_data/platforms.yml)
 }
 level_key() {
     case $(lower "$1") in easy|medium|hard|insane) lower "$1" ;; *) return 1 ;; esac
+}
+# The platform or level a word is one slip away from (hrad, medum, hbt), or
+# nothing: a letter too many, too few or wrong, or two that changed places.
+near_word() { # word
+    printf '%s\n' easy medium hard insane htb thm pg ctf | awk -v w="$(lower "$1")" '
+        function least(a, b) { return a < b ? a : b }
+        {
+            n = length(w); m = length($0)
+            for (i = 0; i <= n; i++) d[i, 0] = i
+            for (j = 0; j <= m; j++) d[0, j] = j
+            for (i = 1; i <= n; i++) for (j = 1; j <= m; j++) {
+                a = substr(w, i, 1); b = substr($0, j, 1)
+                d[i, j] = least(least(d[i - 1, j], d[i, j - 1]) + 1, d[i - 1, j - 1] + (a != b))
+                if (i > 1 && j > 1 && a == substr($0, j - 1, 1) && b == substr(w, i - 1, 1))
+                    d[i, j] = least(d[i, j], d[i - 2, j - 2] + 1)
+            }
+            if (d[n, m] == 1) { print; exit }
+        }'
 }
 slugify() { lower "$1" | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
 
@@ -845,6 +911,7 @@ show_target() {
     [ -z "$G_STARTED" ] || row CLOCK "$(elapsed $(( $(date +%s) - G_STARTED )))" "on the box" "$c_b"
     target_flag USER "$G_OWN_USER" "$c_cyan"
     target_flag ROOT "$G_OWN_ROOT" "$c_red"
+    if [ -n "$LEFT_BOX" ]; then say; row back "riso target back${LEFT_NAME:+ $LEFT_NAME}" "$LEFT_BOX"; fi
     say
 }
 target_flag() { # USER|ROOT when ink
@@ -856,9 +923,11 @@ cmd_target() {
     case ${1:-} in
         '') show_target; return ;;
         clear|reset)
+            keep_box clear
             rm -f "$TARGET" 2>/dev/null || die "could not clear the target: $(why_not "$TARGET")"
             osd_call target "TARGET CLEARED"
-            say "target cleared"; return ;;
+            say "target cleared$(way_back)"; return ;;
+        back) shift; target_back "$@"; return ;;
         own|pwn|owned) shift; target_own "$@"; return ;;
         hosts) shift; target_hosts "$@"; return ;;
         env) target_env; return ;;
@@ -870,13 +939,26 @@ cmd_target() {
     load_target
     _old_ip=$G_IP; _old_name=$G_NAME
     G_IP=$1; shift
-    _name=; _pl=; _lv=
+    _name=; _names=; _pl=; _lv=
     for _a in "$@"; do
         if _p=$(platform_key "$_a"); then _pl=$_p
         elif _l=$(level_key "$_a"); then _lv=$_l
-        elif valid_name "$_a"; then _name=$_a
+        elif valid_name "$_a"; then _name=$_a; _names="$_names $_a"
         else die "not a box name, platform or level: $_a"; fi
     done
+    # A level typed wrong reads as a name, and would set another box: when
+    # there is a name besides, or when this box has one already.
+    # shellcheck disable=SC2086 # a name has no blank in it
+    set -- $_names
+    _or=
+    [ $# -gt 1 ] || _or=" For another box of that name: riso target clear first"
+    if [ $# -gt 1 ] || { [ "$G_IP" = "$_old_ip" ] && [ -n "$_old_name" ]; }; then
+        for _a in "$@"; do
+            [ "$(slugify "$_a")" != "$(slugify "$_old_name")" ] || continue
+            _l=$(near_word "$_a")
+            [ -z "$_l" ] || die "not a platform or level: $_a ($_l?$_or)"
+        done
+    fi
     # The same box again keeps its clock and flags; a new one starts over.
     # A name is the same when its folder is: Inkblot is inkblot.
     if [ -n "$_name" ] && [ "$(slugify "$_name")" = "$(slugify "$_old_name")" ]; then
@@ -892,8 +974,48 @@ cmd_target() {
     [ -n "$_name" ] && G_NAME=$_name
     [ -n "$_pl" ] && G_PLATFORM=$_pl
     [ -n "$_lv" ] && G_LEVEL=$_lv
-    [ -n "$G_STARTED" ] || G_STARTED=$(date +%s)
+    _again=
+    if [ -z "$G_STARTED" ]; then
+        G_STARTED=$(date +%s)
+        _again=$(left_box "${G_NAME:-$G_IP}")
+    fi
     save_target
+    # A box you were on before starts over too: its old clock is offered
+    # rather than the one of the box just left.
+    if [ -n "$_again" ]; then
+        IFS='|' read -r _left _ip _was _ _ _since _ <<END
+$_again
+END
+        LEFT_NAME=${_was:-$_ip}; LEFT_BOX="$(elapsed $((_left - _since))) on it before"
+    fi
+    show_target
+    ensure_case
+}
+
+# For a line that says a box or its times went.
+way_back() { [ -z "$LEFT_BOX" ] || printf ' (riso target back: %s)' "$LEFT_BOX"; }
+
+# The box left last, or the one of that name or address, with the times of its
+# flags. Its clock goes on from where it was left. The box it takes the place
+# of is kept in turn, so back again returns to that one.
+target_back() { # [name or address]
+    [ $# -le 1 ] || die "usage: riso target back [NAME]"
+    _tb=$(left_box "${1:-}") || die "no earlier box${1:+ called $(plain "$1")} to go back to"
+    load_target
+    _here=$(slugify "${G_NAME:-$G_IP}")
+    IFS='|' read -r _left G_IP G_NAME G_PLATFORM G_LEVEL G_STARTED G_OWN_USER G_OWN_ROOT <<END
+$_tb
+END
+    # The time away does not count. After own undo or timer reset it was the
+    # target all along.
+    _away=$(( $(date +%s) - _left ))
+    if [ "$_away" -gt 0 ] && [ "$_here" != "$(slugify "${G_NAME:-$G_IP}")" ]; then
+        G_STARTED=$((G_STARTED + _away))
+        [ -z "$G_OWN_USER" ] || G_OWN_USER=$((G_OWN_USER + _away))
+        [ -z "$G_OWN_ROOT" ] || G_OWN_ROOT=$((G_OWN_ROOT + _away))
+    fi
+    save_target
+    gone=$_tb awk '$0 != ENVIRON["gone"]' "$BOXES" | write_atomic "$BOXES"
     show_target
     ensure_case
 }
@@ -907,7 +1029,7 @@ target_own() { # user|root
     case ${1:-} in
         user) _what=USER _when=$G_OWN_USER _ink=$c_cyan ;;
         root) _what=ROOT _when=$G_OWN_ROOT _ink=$c_red ;;
-        undo) G_OWN_USER=; G_OWN_ROOT=; save_target; say "flags cleared"; return ;;
+        undo) G_OWN_USER=; G_OWN_ROOT=; save_target; say "flags cleared$(way_back)"; return ;;
         *) die "usage: riso target own user|root|undo" ;;
     esac
     # A flag keeps the moment it first fell: owning it again only replays
@@ -942,7 +1064,7 @@ target_timer() {
             _own=$G_OWN_USER$G_OWN_ROOT
             G_STARTED=$(date +%s); G_OWN_USER=; G_OWN_ROOT=
             save_target
-            say "clock restarted${_own:+, flags cleared}" ;;
+            say "clock restarted${_own:+, flags cleared}$(way_back)" ;;
         *) die "usage: riso target timer [reset]" ;;
     esac
 }
@@ -2307,7 +2429,8 @@ riso target hosts [NAME...]     add it to /etc/hosts (NAME.htb, NAME.thm)
 riso target hosts remove        take it out again
 riso target timer [reset]       time on the box
 riso target env                 export lines: eval "\$(riso target env)"
-riso target clear
+riso target clear               no box
+riso target back [NAME]         the box before, with its clock and flags
 EOF
 }
 
