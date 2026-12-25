@@ -313,12 +313,13 @@ They live in `~/.config/risograph/settings`.
 ## Checks
 
 What must not break has a check, run from the repository. Each makes its own
-boxes, scans or hosts files in a temporary folder and touches nothing else:
+boxes, scans or files in a temporary folder and touches nothing else:
 
 ```sh
-python3 verify/flags.py     # riso flags prints what the files hold
-python3 verify/target.py    # the box, its clock and /etc/hosts
-python3 verify/ports.py     # extractPorts lists each open port once
+python3 verify/flags.py      # riso flags prints what the files hold
+python3 verify/target.py     # the box, its clock and /etc/hosts
+python3 verify/ports.py      # extractPorts lists each open port once
+python3 verify/rollback.py   # the rollback leaves your own lines alone
 ```
 
 ## Credits
