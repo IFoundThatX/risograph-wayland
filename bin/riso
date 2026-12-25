@@ -137,6 +137,14 @@ setting() {
     printf '%s\n' "$_s_val"
 }
 
+# The folder a setting names (CASES, SHOTS, VIDEOS): ~ filled in, and no slash
+# at its end, which would show up doubled in every path made from it.
+folder() { # KEY
+    _fo=$(expand "$(setting "$1")")
+    while case $_fo in ?*/) ;; *) false ;; esac; do _fo=${_fo%/}; done
+    printf '%s' "$_fo"
+}
+
 is_int_between() {
     case $1 in ''|*[!0-9]*) return 1 ;; esac
     [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
@@ -654,7 +662,9 @@ level_key() {
 slugify() { lower "$1" | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
 
 case_of() { # box name → its folder
-    printf '%s/%s\n' "$(expand "$(setting CASES)")" "$(slugify "$1")"
+    _co_in=$(folder CASES); _co=$(slugify "$1")
+    # A name without a letter or a digit would make it the folder of them all.
+    [ -n "$_co" ] && printf '%s/%s\n' "${_co_in%/}" "$_co"
 }
 case_dir() { # the box's folder, if a name is set
     load_target
@@ -1085,7 +1095,7 @@ stamp_now() { date +%Y%m%d-%H%M%S; }
 
 shot_dir() {
     if _sd=$(box_dir); then printf '%s/shots\n' "$_sd"
-    else expand "$(setting SHOTS)"; fi
+    else folder SHOTS; fi
 }
 
 # slurp in the theme's ink: a red 2px rule, the screen dimmed a little.
