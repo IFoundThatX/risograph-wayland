@@ -90,8 +90,8 @@ _riso_subwords() {
                 *:own|*:pwn|*:owned|*:hosts|*:timer|*:env|*:clear|*:reset|*:help) ;;
                 *) printf '%s\n' htb thm pg ctf easy medium hard insane ;;
             esac ;;
-        1:flags) printf '%s\n' user root; _riso_boxes ;;
-        2:flags) case $2 in user|root) _riso_boxes ;; esac ;;
+        1:flags|1:flag) printf '%s\n' user root; _riso_boxes ;;
+        2:flags|2:flag) case $2 in user|root) _riso_boxes ;; *) printf '%s\n' user root ;; esac ;;
         1:htb|1:hackthebox) printf '%s\n' --window --forget ;;
         1:shot) printf '%s\n' region window screen all ;;
         1:rec) printf '%s\n' start stop toggle status ;;
