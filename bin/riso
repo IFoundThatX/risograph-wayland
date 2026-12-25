@@ -1644,6 +1644,8 @@ cmd_bright() {
     esac
     _b=$(bright_read)
     osd_call brightness "BRIGHTNESS" "${_b:-0}"
+    [ -t 1 ] && say "${_b:-0}%"
+    return 0
 }
 
 # ------------------------------------------------------------------ display
