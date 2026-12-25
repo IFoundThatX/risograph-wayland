@@ -2157,7 +2157,8 @@ riso target IP [NAME] [PLATFORM] [LEVEL]    set the box; the rest in any order
     PLATFORM: htb thm pg ctf     LEVEL: easy medium hard insane
 riso target                     show it, with LHOST and the clock
 riso target own user|root       capture a flag (undo clears both)
-riso target hosts [NAME...]     add it to /etc/hosts (NAME.htb, NAME.thm); remove
+riso target hosts [NAME...]     add it to /etc/hosts (NAME.htb, NAME.thm)
+riso target hosts remove        take it out again
 riso target timer [reset]       time on the box
 riso target env                 export lines: eval "\$(riso target env)"
 riso target clear
