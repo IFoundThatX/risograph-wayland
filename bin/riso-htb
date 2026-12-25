@@ -904,7 +904,7 @@ class Ui:
         curses.endwin()
         try:
             subprocess.call([exe] + args)
-            input("\n  Enter goes back to the machines ")
+            input("  Enter goes back to the machines ")
         except (EOFError, KeyboardInterrupt):
             pass
         curses.reset_prog_mode()

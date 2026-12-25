@@ -23,7 +23,7 @@ Singleton {
     // A terminal that runs a command and waits for Enter, so its output
     // can be read (sudo prompts, the doctor's report).
     function runHeld(line: string): void {
-        run(["term", "--", "sh", "-c", "eval \"$1\"; printf '\\n\\033[2mEnter closes this window.\\033[0m '; read _", "sh", line]);
+        run(["term", "--", "sh", "-c", "eval \"$1\"; printf '\\033[2mEnter closes this window.\\033[0m '; read _", "sh", line]);
     }
 
     // Run and hear back: done(ok, output). One at a time; a second call

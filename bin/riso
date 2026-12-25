@@ -72,6 +72,7 @@ title() { printf '\n %s %s %s  %s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$c_d" "${2:-}
 row() { # label value [note] [ink]
     printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$2" "$c_x" "${3:+  $c_d$3$c_x}"
 }
+ticked() { printf '   %s%s%s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$1"; }
 # A difficulty as the prompt stamps it: easy cyan, medium yellow, hard red,
 # insane violet, in true black.
 level_stamp() { # level
@@ -315,6 +316,7 @@ cmd_settings() {
     done
     say
     row change "riso set KEY VALUE"
+    say
 }
 
 # ------------------------------------------------------------------ shell IPC
@@ -597,6 +599,7 @@ cmd_wall() {
                 if [ "$_n" = "$_cur" ]; then say "   $c_cyan$c_b$tick$c_x $c_b$_n$c_x"
                 else say "   $c_d$dot$c_x $_n"; fi
             done
+            say
             return ;;
         names) # for the shell's picker: name, tab, file
             wallpaper_names | while IFS= read -r _n; do
@@ -819,6 +822,7 @@ show_target() {
     if [ -z "$G_IP" ]; then
         title TARGET "none yet"
         row set "riso target 10.10.11.42 inkblot htb hard"
+        say
         return 0
     fi
     _cd=$(case_dir) && _cd=$(tilde "$_cd")
@@ -831,6 +835,7 @@ show_target() {
     [ -z "$G_STARTED" ] || row CLOCK "$(elapsed $(( $(date +%s) - G_STARTED )))" "on the box" "$c_b"
     target_flag USER "$G_OWN_USER" "$c_cyan"
     target_flag ROOT "$G_OWN_ROOT" "$c_red"
+    say
 }
 target_flag() { # USER|ROOT when ink
     if [ -n "$2" ]; then row "$1" "owned in $(elapsed $(($2 - ${G_STARTED:-$2})))" "" "$3$c_b"
@@ -960,28 +965,37 @@ target_hosts() {
         for _h in "$@"; do is_hostname "$_h" || die "not a hostname: $_h"; done
     fi
     _names=$*
+    _block=
+    [ "$_mode" = remove ] || _block=$(printf '%s\n%s\t%s\n%s' "$HOSTS_BEGIN" "$G_IP" "$_names" "$HOSTS_END")
     _new=$(mktemp) || die "mktemp failed"
-    # Only what stands between both marks goes. With the end mark missing,
-    # the lines after the first one may be anybody's: they stay.
-    awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '
+    # Only what stands between both marks goes, and the new block takes its
+    # place. With the end mark missing, the lines after the first one may be
+    # anybody's: they stay.
+    block=$_block awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '
         function keep(   i) { for (i = 1; i <= n; i++) print held[i]; n = 0 }
+        function put() { if (ENVIRON["block"] != "" && !there) print ENVIRON["block"]; there = 1 }
         $0 == b { keep(); open = 1; next }
-        $0 == e { n = 0; open = 0; next }
+        $0 == e { if (open) put(); n = 0; open = 0; next }
         open { held[++n] = $0; next }
         { print }
-        END { keep() }' /etc/hosts > "$_new"
-    if [ "$_mode" = add ]; then
-        printf '%s\n%s\t%s\n%s\n' "$HOSTS_BEGIN" "$G_IP" "$_names" "$HOSTS_END" >> "$_new"
-    fi
-    if cmp -s "$_new" /etc/hosts; then rm -f "$_new"; say "/etc/hosts already says so"; return 0; fi
-    say "/etc/hosts will read:"
-    awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '$0 == b { p = 1 } p { print "  " $0 } $0 == e { p = 0 }' "$_new"
-    [ "$_mode" = remove ] && say "  (the risograph block removed)"
-    # cat keeps the file's owner, mode and inode (Docker bind mounts, SELinux)
-    if sudo sh -c 'cat "$1" > /etc/hosts' sh "$_new"; then
-        say "updated"
+        END { keep(); put() }' /etc/hosts > "$_new"
+    title HOSTS /etc/hosts
+    if [ "$_mode" = add ]; then _same="$_names is there already"; else _same="no box in it"; fi
+    if cmp -s "$_new" /etc/hosts; then rm -f "$_new"; ticked "$_same"; say; return 0; fi
+    [ "$_mode" = remove ] || row add "$G_IP  $_names" "" "$c_b"
+    awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '
+        $0 == b { open = 1; n = 0; next }
+        $0 == e { for (i = 1; open && i <= n; i++) print held[i]; open = 0; next }
+        open { held[++n] = $0 }' /etc/hosts | while read -r _ip _hn; do
+        [ "$_ip $_hn" = "$G_IP $_names" ] || row remove "$(plain "$_ip  $_hn")" "" "$c_d"
+    done
+    say
+    # cat keeps the file's owner, mode and inode (Docker bind mounts, SELinux).
+    # The prompt is riso's own: sudo's names the account, on camera too.
+    if sudo -p "   ${c_d}sudo$c_x    password: " sh -c 'cat "$1" > /etc/hosts' sh "$_new"; then
+        ticked "/etc/hosts is up to date"; say
     else
-        rm -f "$_new"; die "not changed"
+        rm -f "$_new"; die "/etc/hosts is as it was"
     fi
     rm -f "$_new"
 }
@@ -1210,9 +1224,10 @@ cmd_flags() { # [user|root] [box or folder]
         fi
     done
     if [ "$_flags" -eq 2 ] || [ -n "$_missed$_next" ]; then say; fi
-    [ "$_flags" -lt 2 ] || printf '   %s%s%s both flags\n' "$c_cyan$c_b" "$tick" "$c_x"
+    [ "$_flags" -lt 2 ] || ticked "both flags"
     [ "$_flags" -eq 2 ] || [ -z "$_missed" ] || printf '   %s!%s %s\n' "$c_yel$c_b" "$c_x" "$_missed"
     [ -z "$_next" ] || row next "$_next"
+    say
     [ "$_shown" -gt 0 ]
 }
 
@@ -1749,6 +1764,7 @@ cmd_display() {
                         *) say "   $c_d$dot$c_x $_m" ;;
                     esac
                 done
+            say
             return ;;
     esac
     _mode=$(mode_of "$1") || die "not a screen mode: $1 (1920x1080, or 1920x1080@60)"
@@ -2190,8 +2206,10 @@ cmd_doctor() {
     fi
     [ -f /etc/pam.d/login ] && _ok pam "/etc/pam.d/login" || _no pam "no /etc/pam.d/login: the lock screen cannot check passwords"
     say
-    if [ -z "$_bad" ]; then say "   $c_cyan$c_b$tick$c_x all good, $_checks checks"
-    else say "   $c_red$c_b$cross$c_x needs a look: $_bad"; return 1; fi
+    if [ -z "$_bad" ]; then ticked "all good, $_checks checks"
+    else say "   $c_red$c_b$cross$c_x needs a look: $_bad"; fi
+    say
+    [ -z "$_bad" ]
 }
 
 # --------------------------------------------------------------------- help
@@ -2235,6 +2253,7 @@ ${c_b}session${c_x}
   riso lock | riso dnd [on|off] | riso restart | riso doctor
   riso vol [up|down|mute|mic] | riso bright [up|down]
   riso display [list|auto|1920x1080]
+
 EOF
 }
 

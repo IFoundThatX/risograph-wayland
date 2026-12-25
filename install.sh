@@ -594,7 +594,7 @@ if have foot; then
 fi
 run_riso doctor || true
 
-step "Done"
+printf '%s▌ Done%s\n' "$B" "$X"      # the doctor leaves the blank line
 FINISHED=1
 info "undo: $(tilde "$BACKUP")/rollback.sh"
 if [ "$SESSION_OK" = 1 ]; then
