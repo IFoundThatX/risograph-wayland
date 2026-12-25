@@ -1864,6 +1864,10 @@ cmd_start() {
 # messages and the shell's go to ~/.local/state/risograph/shell.log, which
 # outlives the session (the one before it is shell.log.1).
 cmd_session() {
+    # sway gives what it starts a token, good for one window where it was
+    # started. The first program out of the launcher would spend it, and open
+    # on workspace 1 whichever one you are on.
+    unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID
     mkdir -p "$RRUN" "$RSTATE"
     SHELL_LOG=$RSTATE/shell.log
     [ -f "$SHELL_LOG" ] && mv -f "$SHELL_LOG" "$SHELL_LOG.1"
