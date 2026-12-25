@@ -160,21 +160,30 @@ SETTING_KEYS="THEME WALLPAPER_DARK WALLPAPER_LIGHT MASTHEAD TITLEBARS SHADOWS MO
 DESK_CARD DND IDLE_LOCK IDLE_MINUTES FONT_SIZE TERM_THEME RENDERER CURSOR CASES
 SHOTS VIDEOS REC_AUDIO"
 
-# The last KEY= line wins; empty or absent falls back to the default.
-setting() {
-    _s_val=; _s_found=0
+# What the settings file has for a key, or nothing. The last KEY= line wins.
+saved_setting() { # KEY
+    _s_val=
     if [ -r "$SETTINGS" ]; then
         while IFS= read -r _s_line || [ -n "$_s_line" ]; do
-            case $_s_line in "$1="*) _s_val=${_s_line#*=}; _s_found=1 ;; esac
+            case $_s_line in "$1="*) _s_val=${_s_line#*=} ;; esac
         done < "$SETTINGS"
         # Spaces around it, from an editor, are not part of the value.
         _s_val=${_s_val#"${_s_val%%[![:space:]]*}"}
         _s_val=${_s_val%"${_s_val##*[![:space:]]}"}
     fi
-    if [ "$_s_found" = 0 ] || [ -z "$_s_val" ]; then
-        _s_val=$(default_of "$1") || _s_val=
-    fi
     printf '%s\n' "$_s_val"
+}
+# The value that counts: the default for a key that is empty or absent, and
+# for a value from an editor that riso set would refuse. A wallpaper that is
+# gone is shown_wallpaper's to replace.
+setting() { # KEY
+    _s_val=$(saved_setting "$1")
+    case $1:$_s_val in
+        *:) ;;
+        WALLPAPER_*) printf '%s\n' "$_s_val"; return ;;
+        *) valid_setting "$1" "$_s_val" && { printf '%s\n' "$_s_val"; return; } ;;
+    esac
+    default_of "$1"
 }
 
 # The folder a setting names (CASES, SHOTS, VIDEOS): ~ filled in, and no slash
@@ -201,9 +210,9 @@ valid_setting() { # KEY VALUE
         TERM_THEME) case $2 in dark|match) ;; *) return 1 ;; esac ;;
         RENDERER) case $2 in software|gl) ;; *) return 1 ;; esac ;;
         CURSOR) case $2 in auto|software) ;; *) return 1 ;; esac ;;
-        # Characters, not bytes: dash counts ${#2} in bytes, so an accent
-        # would count twice.
-        MASTHEAD) [ "$(printf '%s' "$2" | wc -m)" -le 24 ] ;;
+        # Letters, not bytes, whatever the locale: a letter with an accent is
+        # one byte and one more of these.
+        MASTHEAD) [ "$(printf '%s' "$2" | LC_ALL=C tr -d '\200-\277' | wc -c)" -le 24 ] ;;
         WALLPAPER_DARK|WALLPAPER_LIGHT) wallpaper_path "$2" >/dev/null ;;
         # Absolute: a relative one would land wherever riso was started from
         # (a terminal, the shell, a sway key).
@@ -2189,7 +2198,16 @@ cmd_doctor() {
     _sd=$RCONF; [ -d "$_sd" ] || _sd=$CONF_HOME
     if [ -e "$SETTINGS" ] && [ ! -r "$SETTINGS" ]; then
         _no settings "$(tilde "$SETTINGS") is not readable: sudo chown -R \"\$USER\": $(tilde "$RCONF")"
-    elif [ -w "$_sd" ]; then _ok settings "$(tilde "$SETTINGS")"
+    elif [ -w "$_sd" ]; then
+        _odd=
+        for _k in $SETTING_KEYS; do
+            _v=$(saved_setting "$_k")
+            case $_k:$_v in *:|WALLPAPER_*) continue ;; esac
+            valid_setting "$_k" "$_v" && continue
+            _odd=1
+            _no settings "$_k=$(short "$(plain "$_v")" 40) does not count, $(setting "$_k") does: expected $(hint_values "$_k")"
+        done
+        [ -n "$_odd" ] || _ok settings "$(tilde "$SETTINGS")"
     else _no settings "$(tilde "$_sd") is not writable, so no setting can be saved: sudo chown -R \"\$USER\": $(tilde "$_sd")"; fi
     _up=0
     if [ -n "${SWAYSOCK:-}" ]; then

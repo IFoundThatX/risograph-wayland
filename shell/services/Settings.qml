@@ -38,11 +38,22 @@ Singleton {
     readonly property bool deskCard: values.DESK_CARD !== "off"
     readonly property bool dnd: values.DND === "on"
     readonly property bool idleLock: values.IDLE_LOCK === "on"
-    readonly property int idleMinutes: Math.max(1, parseInt(values.IDLE_MINUTES) || 10)
+    readonly property int idleMinutes: parseInt(values.IDLE_MINUTES)
     readonly property string termTheme: values.TERM_THEME === "match" ? "match" : "dark"
 
     function get(key: string): string {
         return values[key] !== undefined ? values[key] : "";
+    }
+
+    // Whether riso set would take it. The keys that are not here have two
+    // values, and what is neither already reads as the default.
+    function fits(key: string, value: string): bool {
+        switch (key) {
+        case "MASTHEAD": return Array.from(value).length <= 24;
+        case "IDLE_MINUTES": return /^[0-9]{1,9}$/.test(value) && parseInt(value) >= 1 && parseInt(value) <= 240;
+        case "CASES": case "SHOTS": case "VIDEOS": return /^(\/|~\/|~$)/.test(value);
+        }
+        return true;
     }
 
     function parse(text: string): void {
@@ -51,9 +62,11 @@ Singleton {
             const eq = line.indexOf("=");
             if (eq < 1 || line.startsWith("#")) continue;
             // As riso reads it: KEY= with no space before, the last one
-            // wins, and an empty one is the default.
+            // wins, and an empty or a wrong one is the default.
             const key = line.slice(0, eq);
-            if (key in defaults) v[key] = line.slice(eq + 1).trim() || defaults[key];
+            if (!(key in defaults)) continue;
+            const value = line.slice(eq + 1).trim();
+            v[key] = value !== "" && fits(key, value) ? value : defaults[key];
         }
         values = v;
     }
