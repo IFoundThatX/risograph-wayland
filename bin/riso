@@ -102,6 +102,9 @@ tilde() {
         *) printf '%s' "$1" ;;
     esac
 }
+# A path on a line of its own: whole for a script, from ~ on a terminal, where
+# a video would show the account's name.
+say_path() { if [ -t 1 ]; then say "$(tilde "$1")"; else say "$1"; fi; }
 
 # awk, byte by byte (LC_ALL=C): a line of a file somebody else may have
 # written, without what a terminal would act on or leave unseen. Colour and
@@ -289,7 +292,7 @@ cmd_set() {
     valid_setting "$_key" "$_val" || die "$_key: expected $(hint_values "$_key")"
     [ "$_key" != THEME ] || need_theme "$_val"
     set_setting "$_key" "$_val" || die "$(not_saved "$_key")"
-    say "$_key=$_val"
+    say "$_key=$(tilde "$_val")"
     after_setting "$_key" "$_val"
 }
 
@@ -315,7 +318,7 @@ cmd_get() {
     [ $# -eq 1 ] || die "usage: riso get KEY"
     _key=$(upper "$1")
     default_of "$_key" >/dev/null || die "unknown setting: $_key"
-    setting "$_key"
+    say_path "$(setting "$_key")"
 }
 
 cmd_settings() {
@@ -324,7 +327,7 @@ cmd_settings() {
         # One you changed stands out, with what it was.
         _v=$(setting "$_k"); _was=$(default_of "$_k"); _ink=
         if [ "$_v" = "$_was" ]; then _was=; else _ink=$c_b$c_cyan; fi
-        printf '   %s%-16s%s %s%-24s%s %s%s%s\n' "$c_d" "$_k" "$c_x" "$_ink" "$_v" "$c_x" \
+        printf '   %s%-16s%s %s%-24s%s %s%s%s\n' "$c_d" "$_k" "$c_x" "$_ink" "$(tilde "$_v")" "$c_x" \
             "$c_d" "$(hint_values "$_k")${_was:+ $dot default $_was}" "$c_x"
     done
     say
@@ -1426,7 +1429,7 @@ cmd_flags() { # [user|root] [box or folder]
 cmd_case() {
     _cd=$(case_dir) || die "no box name set (riso target IP NAME)"
     ensure_case
-    printf '%s\n' "$_cd"
+    say_path "$_cd"
 }
 
 editor_cmd() {
@@ -1661,7 +1664,7 @@ cmd_shot() {
     _how=
     if have wl-copy && wl-copy --type image/png < "$_file" 2>/dev/null; then _how=' · copied'; fi
     notify low "Screenshot" "$(tilde "$_file")$_how" "$_file"
-    say "$_file"
+    say_path "$_file"
 }
 
 rec_get() { # KEY: its value in the recording's state file
@@ -1695,7 +1698,7 @@ cmd_rec() {
             if rec_running; then rec_stop; else [ $# -gt 0 ] && shift; rec_start "$@"; fi ;;
         start) rec_lock; shift; rec_start "$@" ;;
         stop) rec_lock; rec_stop ;;
-        status) if rec_running; then rec_get FILE; else say "not recording"; fi ;;
+        status) if rec_running; then say_path "$(rec_get FILE)"; else say "not recording"; fi ;;
         *) die "usage: riso rec [start [screen|region]|stop|toggle|status]" ;;
     esac
 }
