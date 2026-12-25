@@ -114,9 +114,9 @@ AWK_PLAIN='function plain(s) {
 }'
 plain() { printf '%s\n' "$1" | LC_ALL=C awk "$AWK_PLAIN"'{ printf "%s%s", (NR > 1 ? " " : ""), plain($0) }'; }
 # The start of a long text, whole letters only (dash cuts between bytes).
-short() { # text length
-    printf '%s\n' "$1" | LC_ALL=C awk -v n="$2" '
-        length($0) > n { $0 = substr($0, 1, n - 3); sub(/[\300-\377][\200-\277]*$/, ""); $0 = $0 "..." }
+short() { # text length [ending]
+    printf '%s\n' "$1" | LC_ALL=C awk -v n="$2" -v end="${3:-...}" '
+        length($0) > n { $0 = substr($0, 1, n - 3); sub(/[\300-\377][\200-\277]*$/, ""); $0 = $0 end }
         { print }'
 }
 
@@ -1374,9 +1374,7 @@ cmd_copy() {
     fi
     printf '%s' "$_v" | wl-copy 2>/dev/null || die "could not reach the clipboard"
     # A long value is cut short on the screen; the clipboard holds all of it.
-    _show=$_v
-    [ "${#_v}" -le 48 ] || _show="$(printf '%.46s' "$_v")…"
-    osd_call copied "$_what" "$_show"
+    osd_call copied "$_what" "$(short "$(plain "$_v")" 48 …)"
     say "$_v"
 }
 
