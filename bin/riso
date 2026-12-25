@@ -1093,6 +1093,17 @@ cmd_copy() {
 # ----------------------------------------------------------------- captures
 stamp_now() { date +%Y%m%d-%H%M%S; }
 
+# A new file named after the time, made at once: of two in the same second
+# the later is called -2, not written over the first.
+new_file() { # path up to the time, extension
+    _nf=$1$(stamp_now); _nfi=2; _nff=$_nf.$2
+    until (set -C; : > "$_nff") 2>/dev/null; do
+        [ -e "$_nff" ] || return 1      # not taken: it cannot be made at all
+        _nff=$_nf-$_nfi.$2; _nfi=$((_nfi + 1))
+    done
+    printf '%s\n' "$_nff"
+}
+
 shot_dir() {
     if _sd=$(box_dir); then printf '%s/shots\n' "$_sd"
     else folder SHOTS; fi
@@ -1117,28 +1128,35 @@ window_rects() {
 }
 
 cmd_shot() {
-    have grim || die "grim is not installed"
     _mode=${1:-region}
-    _dir=$(shot_dir); mkdir -p "$_dir" || die "cannot write $(tilde "$_dir")"
-    _file=$_dir/$(stamp_now).png
+    case $_mode in region|window|screen|output|all) ;;
+        *) die "usage: riso shot [region|window|screen|all]" ;; esac
+    have grim || die "grim is not installed"
+    [ -n "${WAYLAND_DISPLAY:-}" ] || die "run this inside the Risograph session"
+    # What to take, in grim's words. Escape in slurp leaves without a picture.
+    set --
     # shellcheck disable=SC2046
     case $_mode in
         region)
             have slurp || die "slurp is not installed"
             _geo=$(slurp -d $(slurp_style)) || exit 0
-            grim -g "$_geo" "$_file" ;;
+            set -- -g "$_geo" ;;
         window)
             have slurp && have jq || die "slurp and jq are needed"
-            _geo=$(window_rects | slurp -r $(slurp_style)) || exit 0
-            grim -g "$_geo" "$_file" ;;
+            _rects=$(window_rects)
+            [ -n "$_rects" ] || die "no window on the screen"
+            _geo=$(printf '%s\n' "$_rects" | slurp -r $(slurp_style)) || exit 0
+            set -- -g "$_geo" ;;
         screen|output)
             _out=$(focused_output)
-            if [ -n "$_out" ]; then grim -o "$_out" "$_file"; else grim "$_file"; fi ;;
-        all) grim "$_file" ;;
-        *) die "usage: riso shot [region|window|screen|all]" ;;
-    esac || die "grim failed"
-    if have wl-copy; then wl-copy --type image/png < "$_file" 2>/dev/null || true; fi
-    notify low "Screenshot" "$(tilde "$_file") · copied" "$_file"
+            [ -z "$_out" ] || set -- -o "$_out" ;;
+    esac
+    _dir=$(shot_dir)
+    { mkdir -p "$_dir" 2>/dev/null && _file=$(new_file "$_dir/" png); } || die "cannot write in $(tilde "$_dir")"
+    grim "$@" "$_file" 2>/dev/null || { rm -f "$_file"; die "grim could not take the picture"; }
+    _how=
+    if have wl-copy && wl-copy --type image/png < "$_file" 2>/dev/null; then _how=' · copied'; fi
+    notify low "Screenshot" "$(tilde "$_file")$_how" "$_file"
     say "$_file"
 }
 
@@ -1181,8 +1199,10 @@ cmd_rec() {
 rec_start() {
     have wf-recorder || die "wf-recorder is not installed (sudo apt install wf-recorder)"
     rec_running && die "already recording"
-    _dir=$(expand "$(setting VIDEOS)"); mkdir -p "$_dir" || die "cannot write $(tilde "$_dir")"
-    _file=$_dir/riso-$(stamp_now).mp4
+    _dir=$(folder VIDEOS)
+    # Only the name is taken: wf-recorder asks before it writes over a file.
+    { mkdir -p "$_dir" 2>/dev/null && _file=$(new_file "$_dir/riso-" mp4) && rm -f "$_file"; } ||
+        die "cannot write in $(tilde "$_dir")"
     _geo=
     case ${1:-screen} in
         region) have slurp || die "slurp is not installed"
