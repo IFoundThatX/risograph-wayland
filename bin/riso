@@ -217,7 +217,8 @@ set_setting() { # KEY VALUE
     # A file that cannot be read would be replaced by this one setting.
     [ ! -e "$SETTINGS" ] || [ -r "$SETTINGS" ] || return 1
     {
-        if [ -r "$SETTINGS" ]; then grep -v "^$1=" "$SETTINGS" || true
+        # By bytes: grep keeps back a line with a letter that is no UTF-8.
+        if [ -r "$SETTINGS" ]; then LC_ALL=C grep -av "^$1=" "$SETTINGS" || true
         else printf '# Risograph settings: riso set KEY VALUE, riso settings lists them all.\n'
         fi
         printf '%s=%s\n' "$1" "$2"
@@ -1137,7 +1138,7 @@ flag_find() { # user|root
                 [ "${_ff_in#*|*|}" = "$F_FLAG" ] || _ff_other=${_ff_other:-$_ff} ;;
         esac
     done <<END
-$(printf '%s\n' "$F_FOUND" | grep -i "/$1\.txt\$" | head -n 20)
+$(printf '%s\n' "$F_FOUND" | LC_ALL=C grep -ai "/$1\.txt\$" | head -n 20)
 END
     if [ -z "$F_FLAG" ]; then
         F_FILE=$_ff_near
@@ -1169,17 +1170,18 @@ cmd_flags() { # [user|root] [box or folder]
     # Both names at once, the nearest first; linked folders are followed,
     # hidden ones left alone. The first two levels on their own: a folder
     # too big to finish (the box mounted over sshfs) hides nothing in them.
-    # What find may not open it names on stderr.
+    # What find may not open it names on stderr. All of it by bytes: a folder
+    # out of a Windows zip has a name that is no UTF-8.
     _all=$(cd -- "$F_DIR" && _cut=0 && for _look in "1 2" "3 99"; do
         LC_ALL=C timeout "${_look% *}" find -L . -maxdepth "${_look#* }" -name '.?*' -prune -o \
             -type f \( -iname user.txt -o -iname root.txt \) -print 2>&1
         [ $? -ne 124 ] || _cut=1
     done; exit "$_cut")
     [ $? -eq 0 ] && _missed= || _missed="this folder is too big to look through all of it"
-    _shut=$(printf '%s\n' "$_all" | sed -n "s/^find: '\{0,1\}\.\/\(.*[^']\)'\{0,1\}: Permission denied\$/\1/p" | head -n 1)
+    _shut=$(printf '%s\n' "$_all" | LC_ALL=C sed -n "s/^find: '\{0,1\}\.\/\(.*[^']\)'\{0,1\}: Permission denied\$/\1/p" | head -n 1)
     [ -z "$_shut" ] || _missed="$(plain "$_shut") cannot be opened$(whose "$F_DIR/$_shut")"
     F_FOUND=$(printf '%s\n' "$_all" |
-        awk '/^\.\// && !seen[$0]++ { print gsub("/", "/") "\t" $0 }' | LC_ALL=C sort -n | cut -f2-)
+        LC_ALL=C awk '/^\.\// && !seen[$0]++ { print gsub("/", "/") "\t" $0 }' | LC_ALL=C sort -n | cut -f2-)
     _in=$(plain "$(tilde "$F_DIR")")
 
     if [ -n "$_only" ]; then
