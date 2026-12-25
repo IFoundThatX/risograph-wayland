@@ -117,11 +117,10 @@ PanelWindow {
                             font.letterSpacing: -1
                         }
                     }
-                    // Spelled out: in capitals "11M" could read as eleven
-                    // million.
                     Meta {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: Target.title + (root.took !== "" && !isNaN(root.took) ? " · in " + Target.spoken(Number(root.took)) : "")
+                        caps: false
+                        text: Target.title.toUpperCase() + (root.took !== "" && !isNaN(root.took) ? " · IN " + Target.duration(Number(root.took)) : "")
                         color: Theme.stampInk
                         size: 20
                         tracking: 0.1

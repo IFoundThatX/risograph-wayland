@@ -415,8 +415,8 @@ def left_until(text):
         return "expiring"
     h, m = divmod(s // 60, 60)
     if h >= 48:
-        return "%d d %d h left" % (h // 24, h % 24)
-    return ("%d h %02d min left" % (h, m)) if h else ("%d min left" % m)
+        return "%dd %02dh left" % (h // 24, h % 24)
+    return ("%dh %02dm left" % (h, m)) if h else ("%dm left" % m) if m else "<1m left"
 
 
 def day(text):

@@ -12,6 +12,7 @@ Raised {
     property bool small: false
     property string key: ""      // a keycap hint after the label
     property real most: 0        // no wider than this; 0: as wide as its text
+    property bool caps: true     // false for a label with a time in it, as written
 
     interactive: true
     activeFocusOnTab: true
@@ -52,7 +53,7 @@ Raised {
             font.family: Theme.sans
             font.pixelSize: root.small ? 12 : 14
             font.weight: Font.Bold
-            font.capitalization: Font.AllUppercase
+            font.capitalization: root.caps ? Font.AllUppercase : Font.MixedCase
             font.letterSpacing: root.small ? 0.3 : 0.35
         }
         Kbd {

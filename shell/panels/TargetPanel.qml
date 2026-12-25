@@ -39,12 +39,6 @@ Sheet {
         const at = nm !== "" ? Target.slug(nm) : (sameBox ? Target.slug(Target.name) : "");
         return at === "" ? "" : Paths.tilde(Settings.get("CASES").replace(/\/+$/, "") + "/" + at);
     }
-    // How long a flag took. "Under a minute", twice, and Undo do not fit in
-    // the row of the flags.
-    function took(at: real): string {
-        const seconds = at - Target.started;
-        return seconds < 60 ? "<1 min" : Target.spoken(seconds);
-    }
     readonly property var platforms: ["htb", "thm", "pg", "ctf"]
     readonly property var levels: ["easy", "medium", "hard", "insane"]
 
@@ -206,8 +200,9 @@ Sheet {
             }
             // The box left last, by a slip or not: its clock and its flags.
             Btn {
-                visible: text !== ""
-                text: Target.beforeText
+                visible: Target.before !== ""
+                caps: false
+                text: "BACK TO " + (Target.beforeSame ? Target.beforeClock : Target.before.toUpperCase())
                 icon: "history"
                 most: doing.width - setBtn.width - doing.spacing - (clearBtn.visible ? clearBtn.width + doing.spacing : 0)
                 onClicked: root.act(["target", "back"], true)
@@ -241,13 +236,15 @@ Sheet {
                 Btn {
                     small: true
                     icon: Target.ownUser > 0 ? "check" : "flag"
-                    text: Target.ownUser > 0 && Target.started > 0 ? "User in " + root.took(Target.ownUser) : "User owned"
+                    caps: false
+                    text: Target.userTime !== "" ? "USER IN " + Target.userTime : "USER OWNED"
                     onClicked: root.act(["target", "own", "user"], true)
                 }
                 Btn {
                     small: true
                     icon: Target.ownRoot > 0 ? "check" : "crown"
-                    text: Target.ownRoot > 0 && Target.started > 0 ? "Root in " + root.took(Target.ownRoot) : "Root owned"
+                    caps: false
+                    text: Target.rootTime !== "" ? "ROOT IN " + Target.rootTime : "ROOT OWNED"
                     onClicked: root.act(["target", "own", "root"], true)
                 }
                 Btn {

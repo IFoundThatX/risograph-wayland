@@ -22,8 +22,7 @@ Singleton {
     // this same box, and only the clock tells them apart.
     property string before: ""
     property string beforeClock: ""
-    readonly property string beforeText: before === "" ? ""
-        : slug(before) === slug(title) ? "Back to " + beforeClock : "Back to " + before
+    readonly property bool beforeSame: before !== "" && slug(before) === slug(title)
 
     readonly property bool active: ip !== ""
     readonly property string title: name || ip
@@ -48,17 +47,13 @@ Singleton {
         return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     }
 
+    // As riso writes it. Among capitals (buttons, stamps) it keeps its case:
+    // 11M would be eleven million.
     function duration(seconds: real): string {
-        const m = Math.floor(Math.max(0, seconds) / 60);
+        const m = Math.floor(seconds / 60);
+        if (m < 1) return "<1m";
         if (m < 60) return m + "m";
         return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
-    }
-    // The same for capitals (buttons, stamps): "11 MIN" cannot be read as
-    // eleven million the way "11M" can, and the first minute is "under a
-    // minute", never "0 min".
-    function spoken(seconds: real): string {
-        if (seconds < 60) return "under a minute";
-        return duration(seconds).replace("h", " h").replace(/m$/, " min");
     }
 
     function parse(text: string): void {

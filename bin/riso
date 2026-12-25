@@ -826,11 +826,10 @@ lhost() {
     [ -n "$_lh" ] && printf '%s\n' "$_lh"
 }
 
-elapsed() { # seconds → 1h 07m / 12m; never less than none (a clock set back)
-    _e=$1
-    [ "$_e" -ge 0 ] || _e=0
-    if [ "$_e" -ge 3600 ]; then printf '%dh %02dm' $((_e / 3600)) $((_e % 3600 / 60))
-    else printf '%dm' $((_e / 60)); fi
+elapsed() { # seconds → 1h 07m / 12m / <1m, also for less than none (a clock set back)
+    if [ "$1" -ge 3600 ]; then printf '%dh %02dm' $(($1 / 3600)) $(($1 % 3600 / 60))
+    elif [ "$1" -ge 60 ]; then printf '%dm' $(($1 / 60))
+    else printf '<1m'; fi
 }
 
 notes_template() { # writes notes.md for the writeups site's _writeups/
