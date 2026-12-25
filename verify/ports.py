@@ -85,6 +85,11 @@ def one(seed):
     for h in hosts:
         keys = sorted({(r.choice((22, 80, 443, 8080, 1, 65535, r.randint(1, 65535))), r.choice(protocols)) for _ in range(r.randint(0, 9))}, key=lambda _: r.random())
         scan.append((h, [(n, p, r.choice(states)) for n, p in keys]))
+    # A port listed twice, and a host: nmap --append-output puts scans together.
+    if r.random() < .3:
+        for h, ports in scan:
+            ports.extend((n, p, r.choice(states)) for n, p, _state in r.sample(ports, min(2, len(ports))))
+        scan.append(r.choice(scan))
     text = "\n".join(r.choice((grepable, normal))(scan)) + "\n"
     text = text.replace("\n", "\r\n") if r.random() < .1 else text
     with tempfile.TemporaryDirectory(prefix="ports.") as home:
