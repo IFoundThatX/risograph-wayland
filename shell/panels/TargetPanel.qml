@@ -275,6 +275,17 @@ Sheet {
                     text: "RHOST"
                     onClicked: root.act(["copy", "rhost"], false)
                 }
+                // What user.txt and root.txt hold, in a terminal.
+                Btn {
+                    small: true
+                    icon: "terminal"
+                    text: "Flags"
+                    enabled: Target.name !== ""
+                    onClicked: {
+                        Riso.runHeld("riso flags");
+                        Ui.close();
+                    }
+                }
             }
 
             LabeledRow {
