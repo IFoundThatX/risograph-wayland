@@ -155,6 +155,9 @@ def judge(command, columns, sheet, kind):
     body = 3 if not lines[2] else 4
     if lines[body - 1]:
         fail("%s: no empty line under the stamp" % where, lines[body - 1])
+    for before, text in zip(lines, lines[1:]):
+        if re.match(r" *next( |$)", text) and before:
+            fail("%s: no empty line before what comes next" % where, before + "\n      |" + text)
     first, second = kind["wide" if not columns or columns >= 72 else "narrow"]
     for text, stamped in list(zip(lines, stamps))[1:]:
         if text != text.rstrip() and stamped[-1:] != [True] and columns:
@@ -282,6 +285,13 @@ def screens(wide):
                 no("the keys are not under their title", last)
             if any("…" in rows[i][x:x + min(wide - 2, 54) - 2] for i in range(y, last + 1)):
                 no("a line of the sheet is cut", y)
+            above, below = y - 1 - 3, high - 2 - (last + 2)
+            if high >= 20 and above - below not in (0, 1):
+                no("%d rows over the sheet of the keys and %d under it" % (above, below), y)
+            for i in range(4, high - 3):
+                beside = rows[i] if i < y or i > last else rows[i][:x - 2] + rows[i][x - 2 + min(wide - 2, 54):]
+                if beside.strip():
+                    no("something shows beside the keys", i)
             continue
         if not rows[0].startswith(" HACK THE BOX "):
             no("the header does not begin at the left", 0)
