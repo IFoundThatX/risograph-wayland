@@ -11,7 +11,7 @@
 
 RISO_SH names the shell that runs riso (dash on Debian and Parrot); sh is the
 default. Standard library only."""
-import hashlib, os, random, re, shutil, subprocess, sys, tempfile, time
+import fcntl, hashlib, os, pty, random, re, shutil, struct, subprocess, sys, tempfile, termios, time
 from concurrent.futures import ThreadPoolExecutor
 
 RISO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "riso")
@@ -66,14 +66,35 @@ class Box:
             f.write(data if isinstance(data, bytes) else data.encode())
         os.utime(path, (1700000000 - old, 1700000000 - old))
 
+    def env(self, cwd):
+        home = self.home
+        return {"HOME": home, "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm",
+                "XDG_CONFIG_HOME": home + "/config", "XDG_DATA_HOME": home + "/data",
+                "XDG_STATE_HOME": home + "/state", "XDG_RUNTIME_DIR": home + "/run", "PWD": os.fsdecode(cwd)}
+
+    def terminal(self, columns):
+        """The lines flags prints in a terminal of so many columns, uncoloured."""
+        ours, its = pty.openpty()
+        fcntl.ioctl(its, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
+        p = subprocess.Popen([SH, self.command], cwd=self.dir, env=self.env(self.dir), stdin=subprocess.DEVNULL, stdout=its, stderr=its)
+        os.close(its)
+        out = b""
+        while True:
+            try:
+                part = os.read(ours, 65536)
+            except OSError:     # Linux ends a pty's output so
+                break
+            if not part:
+                break
+            out += part
+        p.wait()
+        os.close(ours)
+        return re.sub("\033\\[[0-9;]*m", "", out.decode()).split("\r\n")
+
     def flags(self, *args, cwd=None, seconds=20, by=None):
         """Exit status, stdout and stderr: of flags, or of the command in by."""
-        home = self.home
-        env = {"HOME": home, "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm",
-               "XDG_CONFIG_HOME": home + "/config", "XDG_DATA_HOME": home + "/data",
-               "XDG_STATE_HOME": home + "/state", "XDG_RUNTIME_DIR": home + "/run"}
         cwd = cwd or self.dir
-        env["PWD"] = os.fsdecode(cwd)
+        env = self.env(cwd)
         p = subprocess.run([SH, *(by or [self.command]), *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=seconds)
         return p.returncode, p.stdout, p.stderr
@@ -444,6 +465,20 @@ def after():
             check((rc, rows(out)) == (0, want), "whose times, with %s" % (args,), (rc, out, err))
 
 
+def narrow():
+    # In a narrow terminal a note goes below its flag, whole; nothing is lost.
+    with Box("OWN_USER=1720\nOWN_ROOT=6400\n") as box:
+        box.put("content/user.txt", A)
+        box.put("content/root.txt", (B, 60))
+        box.put("loot/root.txt", C)
+        wide = box.flags()[1].decode()
+        for columns in (45, 58, 75, 76, 80, 200):
+            lines = box.terminal(columns)
+            check(" ".join(lines).split() == wide.split(), "a terminal of %d columns: the same words" % columns, lines)
+            check(not [line for line in lines if len(line) > columns and re.match("   [A-Z]+ +[^ ]+  ", line)], "a terminal of %d columns: a row breaks" % columns, lines)
+            check(("   USER    %s  content/user.txt · owned in 12m" % A in lines) == (columns >= 76), "a terminal of %d columns: below only when it must" % columns, lines)
+
+
 def made():
     # Flags of every kind, in files of every kind, anywhere in the box.
     r = random.Random(7)
@@ -586,7 +621,7 @@ def anywhere(i):
 
 def exact():
     # The part that fails is the last one to run.
-    for part in (lambda: each(held, HELD), lambda: each(planted, PLANTED), lambda: each(loose, LOOSE), lambda: each(named, FILES), whose, links, after,
+    for part in (lambda: each(held, HELD), lambda: each(planted, PLANTED), lambda: each(loose, LOOSE), lambda: each(named, FILES), whose, links, after, narrow,
                  lambda: each(several, range(2 * int(os.environ.get("BOXES", "60")))),
                  lambda: each(anywhere, range(5 * int(os.environ.get("BOXES", "60")))), made):
         part()

@@ -75,9 +75,22 @@ die()  {
 have() { command -v "$1" >/dev/null 2>&1; }
 # A result, dressed as extractPorts dresses its own: a stamp, rows under it.
 title() { printf '\n %s %s %s  %s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$c_d" "${2:-}" "$c_x"; }
+# In a terminal too narrow for a row, its note goes below, under the value: one
+# broken at the edge is hard to read.
 row() { # label value [note] [ink]
-    printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$2" "$c_x" "${3:+  $c_d$3$c_x}"
+    _row="  "
+    if [ -n "$c_x" ] && [ -n "${3:-}" ]; then
+        if [ -z "${_cols:-}" ]; then
+            { _cols=$(stty size <&3 2>/dev/null); } 3<&1
+            _cols=${_cols#* }; [ "${_cols:-0}" -gt 0 ] || _cols=999
+        fi
+        # The length first, colours and all: mostly even that fits.
+        [ $((13 + ${#2} + ${#3})) -le "$_cols" ] || [ $((13 + $(width "$2$3"))) -le "$_cols" ] || _row="$NL           "
+    fi
+    printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$2" "$c_x" "${3:+$_row$c_d$3$c_x}"
 }
+# The columns a text takes: its letters, not its colours.
+width() { printf '%s' "$1" | LC_ALL=C sed "s/$(printf '\033')\[[0-9;]*m//g" | wc -m; }
 ticked() { printf '   %s%s%s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$1"; }
 told() { printf '   %s!%s %s\n' "$c_yel$c_b" "$c_x" "$1"; }
 # A difficulty as the prompt stamps it: easy cyan, medium yellow, hard red,
