@@ -132,15 +132,20 @@ PLANTED = [
     ("a flag among other lines", {"user.txt": "well done\n\n" + A + "\nbye\n"},
      A + "  user.txt · line 3 of 4", "not yet", 0),
     ("a flag on the second of two lines", {"user.txt": "well done\n" + A + "\n"}, A + "  user.txt · line 2 of 2", "not yet", 0),
-    ("a list of names", {"user.txt": "admin\nguest\n"}, "not a flag by its looks  user.txt", "not yet", 1),
+    ("a list of names", {"user.txt": "admin\nguest\n"}, "not a flag by its looks · user.txt", "not yet", 1),
     ("a list of names, and an empty file nearer", {"user.txt": "", "loot/user.txt": "admin\nguest\n"},
-     "not a flag by its looks  loot/user.txt", "not yet", 1),
+     "not a flag by its looks · loot/user.txt", "not yet", 1),
+    # What is where you are counts, whatever it is, and the other one is named.
     ("a list of accounts near, the flag deeper", {"user.txt": "admin:%s\nguest:x\n" % B, "a/b/c/user.txt": A + "\n"},
-     A + "  a/b/c/user.txt", "not yet", 0),
+     "not a flag by its looks · user.txt · a flag is in a/b/c/user.txt", "not yet", 1),
     ("a saved page near, the flag deeper", {"root.txt": "<p>HTB{0ld}</p>\n<b>%s</b>\n" % A, "a/b/c/root.txt": B + "\n"},
-     "not yet", B + "  a/b/c/root.txt", 0),
-    ("a list near, the flag deeper", {"user.txt": "admin\nguest\n", "loot/user.txt": A + "\n"},
-     A + "  loot/user.txt", "not yet", 0),
+     "not yet", "HTB{0ld}  root.txt · part of line 1 of 2 · may not be the flag · another one in a/b/c/root.txt", 0),
+    ("a flag without a form near, a hash deeper", {"user.txt": "S3CR3T-user-flag-here\n", "content/user.txt": A + "\n", "root.txt": B},
+     "S3CR3T-user-flag-here  user.txt · may not be the flag · another one in content/user.txt", B + "  root.txt", 0),
+    ("an error near, the flag deeper", {"user.txt": "su: Authentication failure\n", "loot/user.txt": (A, 60)},
+     "su: Authentication failure  user.txt · may not be the flag · an older one in loot/user.txt", "not yet", 0),
+    ("nothing near, the flag deeper", {"user.txt": " \n", "loot/user.txt": A + "\n"}, A + "  loot/user.txt", "not yet", 0),
+    ("a flag near, a guess deeper", {"user.txt": (A, 60), "loot/user.txt": "it is HTB{a}!"}, A + "  user.txt", "not yet", 0),
     ("two that differ, the deeper one new", {"user.txt": (A, 60), "loot/user.txt": B},
      A + "  user.txt · a newer one in loot/user.txt", "not yet", 0),
     ("two that differ, neither where you are", {"a/user.txt": (A, 60), "a/b/user.txt": B},
@@ -151,13 +156,20 @@ PLANTED = [
     ("two that agree", {"user.txt": A, "loot/user.txt": A}, A + "  user.txt", "not yet", 0),
     ("three, and the newest agrees with the oldest", {"a/user.txt": (A, 60), "a/b/user.txt": (B, 30), "a/b/c/user.txt": A},
      A + "  a/b/c/user.txt · an older one in a/b/user.txt", "not yet", 0),
+    ("three, and the newest agrees with one as old as the other", {"a/user.txt": (A, 60), "a/b/user.txt": (B, 60), "a/b/c/user.txt": B},
+     B + "  a/b/c/user.txt · an older one in a/user.txt", "not yet", 0),
     ("three, and the newest is the one to name", {"user.txt": (A, 60), "a/user.txt": B, "b/user.txt": (C, 30)},
      A + "  user.txt · a newer one in a/user.txt", "not yet", 0),
-    ("a sure one, and a newer one that only may be", {"user.txt": "it is HTB{a}!", "loot/user.txt": (A, 60)}, A + "  loot/user.txt", "not yet", 0),
+    ("a sure one, and a newer one that only may be", {"a/user.txt": "it is HTB{a}!", "loot/user.txt": (A, 60)}, A + "  loot/user.txt", "not yet", 0),
     ("capitals", {"Loot/USER.TXT": A, "Root.txt": B}, A + "  Loot/USER.TXT", B + "  Root.txt", 0),
     ("both in one deep folder", {"a/b/c/d/e/f/g/user.txt": A, "a/b/c/d/e/f/g/root.txt": B},
      A + "  a/b/c/d/e/f/g/user.txt", B + "  a/b/c/d/e/f/g/root.txt", 0),
-    ("empty", {"user.txt": "", "root.txt": " \n\t\n"}, "empty  user.txt", "empty  root.txt", 1),
+    ("empty", {"user.txt": "", "root.txt": " \n\t\n"}, "empty · user.txt", "empty · root.txt", 1),
+    # Shown is another flag than the file holds: that is said, or it is whole.
+    ("a tab and an unseen letter inside", {"user.txt": "HTB{a\tb}\n", "root.txt": "HTB{ab\u200bcd}\n"},
+     "HTB{a b}  user.txt · cleaned of hidden characters · may not be the flag", "HTB{abcd}  root.txt · cleaned of hidden characters · may not be the flag", 0),
+    ("a byte that is no text, and a colour inside", {"user.txt": b"HTB{a\xffb}\n", "root.txt": A[:9] + "\033[1m" + A[9:]},
+     "HTB{ab}  user.txt · cleaned of hidden characters · may not be the flag", A + "  root.txt · cleaned of hidden characters · may not be the flag", 0),
     ("a folder out of a Windows zip, no UTF-8", {b"contrase\xf1as/user.txt": A, "root.txt": B},
      A + "  contrase\ufffdas/user.txt", B + "  root.txt", 0),
     ("a hidden folder is not looked in", {".git/user.txt": A, "root.txt": B}, "not yet", B + "  root.txt", 0),
@@ -166,7 +178,7 @@ PLANTED = [
 
 # What a file holds besides, or in place of, a flag: what is shown of it, and
 # whether it is surely the flag, may be it, or does not look like one. Of the
-# last kind nothing is shown.
+# last kind nothing is shown. The one line a file holds is, as cat would.
 SURE, MAY, NOT = "", "may not be the flag", "not a flag by its looks"
 HELD = [
     ("a name that flags have, any text", "flag{it is: a (strange) one}\n", "flag{it is: a (strange) one}", SURE),
@@ -174,6 +186,10 @@ HELD = [
     ("another name, with code in it", "pwned{it's: done;}\n", "pwned{it's: done;}", MAY),
     ("a style sheet, all there is", "html{font-size:62.5%}\n", "html{font-size:62.5%}", MAY),
     ("one word, all there is", "W1LL-Y0U-M4K3-1T\n", "W1LL-Y0U-M4K3-1T", MAY),
+    ("one line, all there is", "CTF2026-ab12-cd34 (user)\n", "CTF2026-ab12-cd34 (user)", MAY),
+    ("an error", "cat: /root/root.txt: Permission denied\n", "cat: /root/root.txt: Permission denied", MAY),
+    ("one account", "administrator:Summer2024!\n", "administrator:Summer2024!", MAY),
+    ("one account of a dump", "Administrator:500:%s:%s:::\n" % (B, A), "Administrator:500:%s:%s:::" % (B, A), MAY),
     ("a prompt around it", "root@inkblot:~# cat root.txt\n%s\nroot@inkblot:~#\n" % A, A, SURE),
     ("the same flag twice", A + "\n" + A + "\n", A, SURE),
     ("a style sheet, then the flag", "body{margin:0}\nHTB{the_flag}\n", "HTB{the_flag}", SURE),
@@ -189,42 +205,52 @@ HELD = [
     ("a hash in a file's name before it", '<link href="/a/app.%s.css"><b>%s</b>\n' % (B, A), A, MAY),
     ("a hash in a file's name", '<link href="/a/app.%s.css">\n<p>404</p>\n' % B, None, NOT),
     ("accounts", "admin:%s\nguest:x\n" % B, None, NOT),
-    ("a dump of accounts", "Administrator:500:%s:%s:::\n" % (B, A), None, NOT),
-    ("one account", "administrator:Summer2024!\n", None, NOT),
+    ("a dump of accounts", "Administrator:500:%s:%s:::\nGuest:501:%s:%s:::\n" % (B, A, B, A), None, NOT),
     ("code", '{"error":"a{b}"}\nint main{return 0;}\n', None, NOT),
-    ("an error", "cat: /root/root.txt: Permission denied\n", None, NOT),
-    ("a sentence", "nothing here\n", None, NOT),
-    ("one long word", "y" * 101 + "\n", None, NOT),
+    ("two sentences", "nothing here\nnor here\n", None, NOT),
+    ("one long line", "y" * 101 + "\n", None, NOT),
 ]
 
 
-# A folder that is no box's: the two files in it come first, as for cat. From
+# A folder that is no box's: the two files in it are the ones, whatever is in
+# them, as for cat; the target's come up with neither of them there. From
 # where, what the target's box holds, what `flags user` answers: the flag, or
-# None, and what it says besides.
+# None, and why; and whether that box has flags of its own to tell of: the one
+# that is asked for (2), or only the other one (1).
 ITS_OWN = "the target's box has its own: flags ~/ctf/inkblot"
 NAMES, SEALED = "~/names/user.txt is not a flag by its looks", "~/sealed/user.txt is not readable"
 ROOTS = "no user.txt in ~/roots"         # which holds a root.txt that may not be read
+FAILED = "~/failed/user.txt may hold the flag, or not: su: Authentication failure"
+NOWHERE = "~/nowhere/user.txt is a link that leads nowhere"
 LOOSE = [
-    ("lab", {"user.txt": A}, C, ITS_OWN), ("", {"user.txt": A}, C, ITS_OWN), ("lab", {"root.txt": B}, C, ITS_OWN),
-    ("lab", {"a/b/c/d/root.txt": B}, C, ITS_OWN), ("lab", {"loot/user.txt": "it is HTB{a}!"}, C, ITS_OWN),
-    ("lab", {}, C, ""), ("lab", None, C, ""), ("", None, C, ""),
-    ("lab", {"user.txt": "admin\nguest\n", "root.txt": ""}, C, ""), ("lab", {"shut/user.txt": A}, C, ""),
-    ("below", {"user.txt": A}, A, ""), ("below", {}, None, "no user.txt here, nor in ~/ctf/inkblot"),
-    ("below", {"root.txt": B}, None, "no user.txt here, nor in ~/ctf/inkblot"),
-    ("below", None, None, "no user.txt or root.txt here, and ~/ctf/inkblot is not there (riso case makes it)"),
-    ("names", {"user.txt": A}, A, ""), ("names", {}, None, NAMES), ("names", None, None, NAMES),
-    ("names", {"user.txt": "", "root.txt": ""}, None, NAMES),
-    ("names", {"root.txt": B}, None, "no user.txt in ~/ctf/inkblot"),
-    ("names", {"loot/user.txt": "it is HTB{a}!"}, None, "~/ctf/inkblot/loot/user.txt may hold the flag, or not (part of its line): HTB{a}"),
-    ("names", {"shut/user.txt": A}, None, "no user.txt in ~/ctf/inkblot; shut cannot be opened"),
-    ("names", {"user.txt": A, "shut": "user.txt"}, None, "~/ctf/inkblot/user.txt is not readable"),
-    ("sealed", {"user.txt": A}, None, SEALED), ("sealed", {}, None, SEALED), ("sealed", None, None, SEALED),
-    ("roots", {"user.txt": A}, None, ROOTS + " (%s)" % ITS_OWN), ("roots", {}, None, ROOTS), ("roots", None, None, ROOTS),
+    ("lab", {"user.txt": A}, C, "", 2), ("", {"user.txt": A}, C, "", 2), ("lab", {"root.txt": B}, C, "", 1),
+    ("lab", {"a/b/c/d/root.txt": B}, C, "", 1), ("lab", {"loot/user.txt": "it is HTB{a}!"}, C, "", 2),
+    ("lab", {}, C, "", 0), ("lab", None, C, "", 0), ("", None, C, "", 0),
+    ("lab", {"user.txt": "admin\nguest\n", "root.txt": ""}, C, "", 0), ("lab", {"shut/user.txt": A}, C, "", 0),
+    ("names", {"user.txt": A}, None, NAMES, 2), ("names", {"root.txt": B}, None, NAMES, 1), ("names", {"user.txt": "", "root.txt": ""}, None, NAMES, 0),
+    ("names", {}, None, NAMES, 0), ("names", None, None, NAMES, 0),
+    ("failed", {"user.txt": A, "root.txt": B}, None, FAILED, 2), ("failed", {}, None, FAILED, 0),
+    ("sealed", {"user.txt": A}, None, SEALED, 2), ("sealed", {}, None, SEALED, 0), ("sealed", None, None, SEALED, 0),
+    ("roots", {"user.txt": A}, None, ROOTS, 2), ("roots", {}, None, ROOTS, 0), ("roots", None, None, ROOTS, 0),
+    ("blank", {"user.txt": A, "root.txt": B}, None, "~/blank/user.txt is empty", 2), ("nowhere", {"user.txt": A}, None, NOWHERE, 2),
+    ("below", {"user.txt": A}, A, "", 0), ("below", {}, None, "no user.txt here, nor in ~/ctf/inkblot", 0),
+    ("below", {"root.txt": B}, None, "no user.txt here, nor in ~/ctf/inkblot", 0),
+    ("below", {"user.txt": "admin\nguest\n"}, None, "~/ctf/inkblot/user.txt is not a flag by its looks", 0),
+    ("below", {"loot/user.txt": "it is HTB{a}!"}, None, "~/ctf/inkblot/loot/user.txt may hold the flag, or not (part of its line): HTB{a}", 0),
+    ("below", {"shut/user.txt": A}, None, "no user.txt here, nor in ~/ctf/inkblot; shut cannot be opened", 0),
+    ("below", {"user.txt": A, "shut": "user.txt"}, None, "~/ctf/inkblot/user.txt is not readable", 0),
+    ("below", None, None, "no user.txt or root.txt here, and ~/ctf/inkblot is not there (riso case makes it)", 0),
 ]
+# The rows of the list there and its status: the same, whatever the target's
+# box holds.
+THERE = {"lab": (C + "  user.txt", "not here", 0), "": (C + "  user.txt", "not here", 0), "names": (NOT + " · user.txt", "not here", 1),
+         "failed": ("su: Authentication failure  user.txt · may not be the flag", "empty · root.txt", 0),
+         "sealed": ("not readable · user.txt", "not here", 1), "roots": ("not here", "not readable · root.txt", 1),
+         "blank": ("empty · user.txt", "empty · root.txt", 1), "nowhere": ("a link that leads nowhere · user.txt", "not here", 1)}
 
 
 def loose(case):
-    where, files, flag, says = case
+    where, files, flag, says, tells = case
     # What may not be read: a folder, or the file that is named.
     files = dict(files) if files is not None else None
     shut = files and (files.pop("shut", "") or "shut/user.txt" in files and "shut")
@@ -234,8 +260,10 @@ def loose(case):
         # below holds neither file, and names no flag; what lies deeper in a
         # folder that is no box's is not looked for.
         for path, data in (("lab/user.txt", C), ("lab/other/user.txt", B), ("below/deep/user.txt", C), ("names/user.txt", "admin\nguest\n"),
-                           ("names/deep/user.txt", C), ("user.txt", C), ("sealed/user.txt", C), ("roots/root.txt", C)):
+                           ("names/deep/user.txt", C), ("user.txt", C), ("sealed/user.txt", C), ("roots/root.txt", C), ("blank/user.txt", ""), ("blank/root.txt", "\n"),
+                           ("failed/user.txt", "su: Authentication failure\n"), ("failed/root.txt", ""), ("nowhere/deep/root.txt", C)):
             box.put("../../" + path, data)
+        os.symlink("/mnt/gone/user.txt", os.path.join(box.home, "nowhere", "user.txt"))
         os.chmod(os.path.join(box.home, "sealed", "user.txt"), 0)
         os.chmod(os.path.join(box.home, "roots", "root.txt"), 0)
         for path, data in (files or {}).items():
@@ -245,24 +273,24 @@ def loose(case):
         if files is None:
             os.rmdir(box.dir)
         from_ = os.path.join(box.home, where).rstrip("/")
-        home = ("~/" + where).rstrip("/")
-        what = "from %s, with %s in the target's box" % (home, files)
+        what = "from ~/%s, with %s in the target's box" % (where, files)
         rc, out, err = box.flags("user", cwd=from_)
-        want = (0 if flag else 1, (flag + "\n" if flag else "").encode(), ("flags: %s\n" % says if says else "").encode())
-        check((rc, out, err) == want, "whose flag, " + what, (rc, out, err))
+        want = (0 if flag else 1, flag + "\n" if flag else "", "".join("flags: %s\n" % line for line in (says, tells == 2 and ITS_OWN) if line))
+        check((rc, out.decode(), err.decode()) == want, "whose flag, " + what, (rc, out, err))
         # The list is of the same folder, and says the same.
         rc, out, err = box.flags(cwd=from_)
-        check(not err or err.startswith(b"flags: ") and err.count(b"\n") == 1, "the shell complains itself, " + what, err)
-        if flag:
-            title = out.decode().split("\n")[1].split()
-            check(rc == 0 and rows(out).get("USER", "").startswith(flag) and title == ["FLAGS", home if flag == C else "~/ctf/inkblot"]
-                  and ("   ! %s\n" % ITS_OWN in out.decode()) == (says == ITS_OWN) and (says == ITS_OWN) == ("!" in out.decode()),
-                  "the list, " + what, (rc, out, err))
-            check(rows(out).get("ROOT") == "not here" or flag == A, "what is not here, " + what, (rc, out, err))
+        if where in THERE:
+            got = rows(out)
+            check((got.get("USER"), got.get("ROOT"), rc) == THERE[where] and out.decode().split("\n")[1].split() == ["FLAGS", ("~/" + where).rstrip("/")]
+                  and "BOX" not in got and not err, "the list, " + what, (rc, out, err))
+            check(("   ! %s\n" % ITS_OWN in out.decode()) == (tells > 0) == ("!" in out.decode()), "the list tells of the target's box, " + what, (rc, out, err))
+        else:
+            check(not out and err.count(b"\n") == 1 and err.startswith(b"flags: no user.txt or root.txt here") or not err
+                  and out.decode().split("\n")[1].split() == ["FLAGS", "~/ctf/inkblot"], "the list of the target's box, " + what, (rc, out, err))
         # The folder that is named is the one that is shown, and what is below.
         if where == "lab":
             for args, one in (((".",), C), (("./other",), B)):
-                rc, out, err = box.flags("user", *args, cwd=from_ if args != (".",) else from_)
+                rc, out, err = box.flags("user", *args, cwd=from_)
                 want = (1, b"") if args == (".",) else (0, one.encode() + b"\n")
                 check((rc, out) == want and (b"two flags in ~/lab: user.txt, and another one in other/user.txt" in err) == (rc == 1),
                       "named %s, %s" % (args, what), (rc, out, err))
@@ -272,8 +300,9 @@ def loose(case):
         # Without a target, this folder is all there is.
         box.target(None)
         rc, out, err = box.flags("user", cwd=from_)
-        why = {"names": NAMES, "sealed": SEALED, "roots": ROOTS, "below": "no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"}.get(where)
-        want = (1, b"", b"flags: %s\n" % why.encode()) if why else (0, C.encode() + b"\n", b"")
+        if where == "below":
+            says = "no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"
+        want = (1, b"", b"flags: %s\n" % says.encode()) if says else (0, C.encode() + b"\n", b"")
         check((rc, out, err) == want, "no target, " + what, (rc, out, err))
 
 
@@ -284,9 +313,10 @@ def held(case):
         rc, out, err = box.flags()
         row = rows(out).get("ROOT", "")
         if sure == NOT:
-            right = (rc, row) == (1, NOT + "  root.txt")
+            right = (rc, row) == (1, NOT + " · root.txt")
         else:
-            right = rc == 0 and row.startswith(flag + "  root.txt") and (MAY in row) == (sure == MAY)
+            shown = flag if sure == SURE or len(flag) <= 64 else flag[:61] + "..."
+            right = rc == 0 and row.startswith(shown + "  root.txt") and (MAY in row) == (sure == MAY)
         check(right, "held: " + name, (rc, out, err))
         # On to the next command goes a sure one, or nothing.
         rc, out, err = box.flags("root")
@@ -339,10 +369,25 @@ def whose():
         for args in (("user", "root"), ("root", "user"), ("inkblot", "user", "root")):
             rc, out, err = box.flags(*args)
             check(rc == 1 and not out and b"one flag at a time" in err, "one flag or both: flags " + " ".join(args), (rc, out, err))
+        for args in (("",), ("user", ""), ("user.txt", ""), ("", "inkblot")):
+            rc, out, err = box.flags(*args)
+            check((rc, out, err) == (1, b"", b"flags: an empty word is no box and no file (flags --help)\n"), "an empty word: flags %s" % (args,), (rc, out, err))
+        with open("/dev/full", "w") as full:
+            rc = subprocess.run([SH, box.command, "user"], cwd=box.dir, env=box.env(box.dir), stdin=subprocess.DEVNULL, stdout=full, stderr=subprocess.DEVNULL).returncode
+        check(rc == 1, "a flag that could not be written ends with status 1", rc)
         if os.getuid() != 0:
             os.chmod(os.path.join(box.dir, "user.txt"), 0)
             rc, out, err = box.flags()
-            check(rc == 1 and rows(out).get("USER") == "not readable  user.txt", "unreadable is not missing", (rc, out, err))
+            check(rc == 1 and rows(out).get("USER") == "not readable · user.txt", "unreadable is not missing", (rc, out, err))
+            # As with cat, the status tells of it, whatever else is shown.
+            box.put("root.txt", B)
+            box.put("loot/user.txt", A)
+            rc, out, err = box.flags()
+            check((rc, rows(out).get("USER"), rows(out).get("ROOT")) == (1, "not readable · user.txt · a flag is in loot/user.txt", B + "  root.txt"),
+                  "unreadable where you are, and one deeper", (rc, out, err))
+            rc, out, err = box.flags("user")
+            check((rc, out, err) == (1, b"", b"flags: ~/ctf/inkblot/user.txt is not readable; a flag is in loot/user.txt\n"), "the same, alone", (rc, out, err))
+            os.remove(os.path.join(box.dir, "root.txt"))
             box.put("loot/user.txt", B)
             os.chmod(os.path.join(box.dir, "loot"), 0)
             os.remove(os.path.join(box.dir, "user.txt"))
@@ -350,12 +395,17 @@ def whose():
             check(rc == 1 and b"loot cannot be opened" in err, "a closed folder is named", (rc, out, err))
             os.chmod(os.path.join(box.dir, "loot"), 0o755)
             os.chmod(os.path.join(box.dir, "loot", "user.txt"), 0)
-            box.put("user.txt", "admin\nguest\n")
+            box.put("content/user.txt", "admin\nguest\n")
             rc, out, err = box.flags()
-            check(rc == 1 and rows(out).get("USER") == "not readable  loot/user.txt", "one it may not read is named before one that is no flag", (rc, out, err))
-            box.put("user.txt", A)
+            check(rc == 1 and rows(out).get("USER") == "not readable · loot/user.txt", "one it may not read is named before one that is no flag", (rc, out, err))
+            box.put("content/user.txt", A)
             rc, out, err = box.flags()
-            check(rc == 0 and rows(out).get("USER") == A + "  user.txt · loot/user.txt is not readable", "and after a flag it is named too", (rc, out, err))
+            check(rc == 0 and rows(out).get("USER") == A + "  content/user.txt · loot/user.txt is not readable", "and after a flag it is named too", (rc, out, err))
+            shutil.rmtree(os.path.join(box.dir, "content"))
+            for near, row in ((A, A + "  user.txt"), ("admin\nguest\n", "not a flag by its looks · user.txt")):
+                box.put("user.txt", near)
+                rc, out, err = box.flags()
+                check(rows(out).get("USER") == row, "but not beside the one where you are", (rc, out, err))
             shutil.rmtree(os.path.join(box.dir, "loot"))
             os.remove(os.path.join(box.dir, "user.txt"))
         os.symlink(os.path.join(box.home, "ctf", "other", "content"), os.path.join(box.dir, "link"))
@@ -375,7 +425,7 @@ def links():
             os.chmod(os.path.join(box.dir, "closed"), 0)
             rc, out, err = box.flags()
             check((rows(out).get("USER"), rows(out).get("ROOT")) ==
-                  ("a link that leads nowhere  user.txt", "not readable (it links to closed/root.txt)  root.txt"), "links that cannot be followed", (rc, out, err))
+                  ("a link that leads nowhere · user.txt", "not readable (it links to closed/root.txt) · root.txt"), "links that cannot be followed", (rc, out, err))
             os.chmod(os.path.join(box.dir, "closed"), 0o755)
         os.remove(os.path.join(box.dir, "root.txt"))
         shutil.rmtree(os.path.join(box.dir, "closed"))
@@ -383,7 +433,14 @@ def links():
         os.symlink("root.txt", os.path.join(box.dir, "ring"))
         rc, out, err = box.flags("root")
         check(rc == 1 and err == b"flags: ~/ctf/inkblot/root.txt is a link that leads nowhere\n", "a link in a ring", (rc, out, err))
-        # And the same deeper in the box.
+        # And the same deeper in the box; there is nothing in it, so the one
+        # that is deeper still counts.
+        os.remove(os.path.join(box.dir, "root.txt"))
+        box.put("a/b/root.txt", B)
+        os.symlink("/mnt/gone/root.txt", os.path.join(box.dir, "root.txt"))
+        rc, out, err = box.flags()
+        check((rc, rows(out).get("USER"), rows(out).get("ROOT")) == (1, "a link that leads nowhere · user.txt", B + "  a/b/root.txt · root.txt is a link that leads nowhere"),
+              "a link that leads nowhere, and one deeper", (rc, out, err))
         os.remove(os.path.join(box.dir, "user.txt"))
         os.mkdir(os.path.join(box.dir, "loot"))
         os.symlink("/mnt/gone/user.txt", os.path.join(box.dir, "loot", "user.txt"))
@@ -437,7 +494,7 @@ def after():
         box.put("user.txt", A)
         box.put("../other/user.txt", B)
         box.put("../other/root.txt", B)
-        for args, want in (((), {"BOX": "inkblot  HARD  Hack The Box", "USER": A + "  user.txt · owned in 12m", "ROOT": "not saved  owned in 1h 30m"}),
+        for args, want in (((), {"BOX": "inkblot  HARD  Hack The Box", "USER": A + "  user.txt · owned in 12m", "ROOT": "not saved · owned in 1h 30m"}),
                            (("other",), {"BOX": "other", "USER": B + "  user.txt", "ROOT": B + "  root.txt"})):
             rc, out, err = box.flags(*args)
             check((rc, rows(out)) == (0, want), "whose times, with %s" % (args,), (rc, out, err))
@@ -495,9 +552,10 @@ def made():
 
 
 def several(i):
-    """Some files of one name: the surest counts, then the one where you are,
-    then the newest, then the nearest. Alone goes only a flag that every sure
-    file agrees on."""
+    """Some files of one name. The one where you are is the one, whatever it
+    holds; with nothing in it, or none there, the surest counts, then the
+    newest, then the nearest. Alone goes only a flag that every sure file
+    agrees on."""
     r = random.Random(1000 + i)
     what = r.choice(("user", "root"))
     files = {}
@@ -508,9 +566,10 @@ def several(i):
                                 (0, "", old, "admin\nguest\n"), (-1, "", old, " \n")))
     here = r.choice([""] + [os.path.dirname(path) for path in files])
     near = sorted(files, key=lambda path: (os.path.dirname(path) != here, path.count("/"), path.encode()))
-    best = max(near, key=lambda path: (max(files[path][0], 0), files[path][0] > 0 and (os.path.dirname(path) == here, -files[path][2])))
+    own = [path for path in near if os.path.dirname(path) == here and files[path][0] >= 0]
+    best = max(own or near, key=lambda path: (max(files[path][0], 0), files[path][0] > 0 and -files[path][2]))
     looks, flag, old, _ = files[best]
-    others = [path for path in near if looks == files[path][0] == 2 and files[path][1] != flag]
+    others = [path for path in near if files[path][0] == 2 and files[path][1] != flag and (own or looks == 2)]
     with Box() as box:
         for path, (_, _, age, text) in files.items():
             box.put(path, (text, age))
@@ -518,21 +577,19 @@ def several(i):
         rc, out, err = box.flags(cwd=from_)
         row = rows(out).get(what.upper(), "")
         alone = box.flags(what, cwd=from_)
+    said = re.search(r" · (?:(an older|a newer|another) one|a flag is) in (\S+)$", row)
+    # The other one it names is the newest of them.
+    right = said is not None and said[2] in others and files[said[2]][2] == min(files[path][2] for path in others) if others else not said
     if looks > 0:
-        right = rc == 0 and row.startswith("%s  %s" % (flag, best))
-        said = re.search(r" · (an older|a newer|another) one in (\S+)$", row)
-        # The other one it names is the newest of them.
-        right = right and (said is not None and said[2] in others and files[said[2]][2] == min(files[path][2] for path in others)
-                           and said[1] == ("an older" if files[said[2]][2] > old else "a newer" if files[said[2]][2] < old else "another")
-                           if others else not said)
-        right = right and (MAY in row) == (looks == 1)
+        right = right and rc == 0 and row.startswith("%s  %s" % (flag, best)) and (MAY in row) == (looks == 1)
+        right = right and (not others or said[1] == ("an older" if files[said[2]][2] > old else "a newer" if files[said[2]][2] < old else "another"))
     else:
-        text = [path for path in near if files[path][0] == 0]
-        right = (rc, row) == (1, "%s  %s" % ((NOT, text[0]) if text else ("empty", near[0])))
+        text = [path for path in own or near if files[path][0] == 0]
+        right = right and rc == 1 and row.split(" · ")[:2] == ([NOT, text[0]] if text else ["empty", near[0]])
     check(right, "several files, %d" % i, (here, files, rc, out, err))
     sure = looks == 2 and not others
     check(alone[:2] == ((0, flag.encode() + b"\n") if sure else (1, b"")) and (alone[2] == b"") == sure
-          and (b"two flags in ~/ctf/inkblot: " in alone[2]) == bool(others), "alone of several files, %d" % i, (files, alone))
+          and (b"two flags in ~/ctf/inkblot: " in alone[2]) == bool(others and looks > 0), "alone of several files, %d" % i, (files, alone))
 
 
 def anywhere(i):
@@ -555,14 +612,22 @@ def anywhere(i):
         # What a look at a box finds: hidden folders only when you are in them.
         return [path for path in files if path.startswith(top + "/") and (not os.path.dirname(path).endswith(".old") or os.path.dirname(path) == here)]
 
+    def best(paths, near, what):
+        # The file whose flag must come up, or none: of those right in near
+        # that hold anything, else of all.
+        those = [path for path in paths if os.path.basename(path).lower() == what + ".txt"]
+        those = [path for path in those if os.path.dirname(path) == near and files[path][3].strip()] or those
+        those = [path for path in those if files[path][0]]
+        return max(those, key=lambda path: (files[path][0], -files[path][2], -path.count("/")), default=None)
+
     mine = [path for path in files if os.path.dirname(path) == here]
-    flagged = lambda paths: any(files[path][0] for path in paths)
     box_, theirs = re.match(r"ctf/[^/]+", here), under("ctf/" + (target or "-"))
     tell = False
     if box_:
         top, near, counts = box_[0], here, under(box_[0])
-    elif flagged(mine) or mine and not flagged(theirs):
-        top, near, counts, tell = here, here, mine, flagged(theirs)
+    elif mine:
+        top, near, counts = here, here, mine
+        tell = any(best(theirs, "ctf/%s" % target, what) for what in ("user", "root"))
     elif target:
         top, near, counts = "ctf/" + target, "ctf/" + target, theirs
     else:
@@ -577,25 +642,24 @@ def anywhere(i):
             box.target(target)
         from_ = os.path.join(box.home, here).rstrip("/")
         rc, out, err = box.flags(cwd=from_)
-        cat = {what: [open(os.path.join(box.home, path), newline="").read().strip() for path in mine
-                      if os.path.basename(path).lower() == what + ".txt" and files[path][0] == 2] for what in ("user", "root")}
+        cat = {what: "".join(open(os.path.join(box.home, path)).read() for path in mine
+                             if os.path.basename(path).lower() == what + ".txt") for what in ("user", "root")}
     got = rows(out)
     if not counts:
         check(rc == 1 and not out and err.count(b"\n") == 1 and err.startswith(b"flags: no user.txt or root.txt "), "anywhere, %d: none" % i, (here, target, files, rc, out, err))
         return
-    home = os.path.join("~", top).rstrip("/")
+    home, shown = os.path.join("~", top).rstrip("/"), 0
     right = out.decode().split("\n")[1].split() == ["FLAGS", home] and not err and (ITS_OWN.replace("inkblot", target or "") in out.decode()) == tell
     for what in ("user", "root"):
-        those = [path for path in counts if os.path.basename(path).lower() == what + ".txt"]
-        row = got[what.upper()]
-        if not flagged(those):
+        row, right_one = got[what.upper()], best(counts, near, what)
+        # Where cat would print something, there is no flag that is not in it.
+        right = right and (not cat[what].strip() or all(flag in cat[what] for flag in re.findall("[0-9a-f]{32}", row)))
+        if not right_one:
             right = right and not re.search("[0-9a-f]{32}", row)
             continue
-        best = max(those, key=lambda path: (files[path][0], os.path.dirname(path) == near, -files[path][2], -path.count("/")))
-        right = right and row.split()[0] == files[best][1] and row.split()[1] == os.path.relpath(best, top or ".")
-        # Where cat would show one flag and no more, it is that one.
-        right = right and (not cat[what] or row.split()[0] in cat[what])
-    check(right and rc == (0 if flagged(counts) else 1), "anywhere, %d" % i, (here, target, files, rc, out.decode(), err))
+        shown += 1
+        right = right and row.split()[0] == files[right_one][1] and row.split()[1] == os.path.relpath(right_one, top or ".")
+    check(right and rc == (0 if shown else 1), "anywhere, %d" % i, (here, target, files, rc, out.decode(), err))
 
 
 def exact():
@@ -629,7 +693,8 @@ FILES = [
     ("{home}/ctf/inkblot/content", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt", "ROOT", "not here"], ""),
     ("{home}/ctf/inkblot", "~/ctf/inkblot", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  content/user.txt", "ROOT", "not yet"], ""),
     ("pipe/user.txt", None, [], "pipe/user.txt is no file"), ("nowhere/user.txt", None, [], "nowhere/user.txt is a link that leads nowhere"),
-    ("list/user.txt", "~/lab/list", ["USER", "not a flag by its looks  user.txt"], None), ("list/root.txt", "~/lab/list", ["ROOT", "empty  root.txt"], None),
+    ("list/user.txt", "~/lab/list", ["USER", "not a flag by its looks · user.txt"], None), ("list/root.txt", "~/lab/list", ["ROOT", "empty · root.txt"], None),
+    ("proof.txt local.txt", None, [], "proof.txt is not called user.txt or root.txt"), ("user flag.txt", None, [], "flag.txt is not called user.txt or root.txt"),
     ("notes.txt", None, [], "notes.txt is not called user.txt or root.txt"), ("user.txt notes.txt", None, [], "notes.txt is not called user.txt or root.txt"),
     ("user.txt inkblot", None, [], "a box or files, not both (flags --help)"), ("user root.txt", None, [], "no user.txt among those files"),
     ("inkblot other", None, [], "one box at a time (flags --help)"), ("--all", None, [], "unknown option: --all (flags --help)"),
@@ -759,6 +824,11 @@ def clean():
             os.makedirs(links)
             os.symlink(os.path.join(closed, called(r, 1)), os.path.join(links, b"root.txt"))
             here += [(links, ()), (links, ("root",))]
+            # And a list where you are, with the flag deeper in the box.
+            listed = os.path.join(os.fsencode(box.home), b"ctf", b"listed")
+            box.put(os.path.join(listed, b"user.txt"), "admin\nguest\n")
+            box.put(os.path.join(listed, called(r, 1), b"user.txt"), A)
+            here += [(listed, ()), (listed, ("user",))]
             # And a folder that is no box's, seen beside the target's.
             lab = os.path.join(os.fsencode(box.home), b"lab", called(r, 1))
             box.put(os.path.join(lab, b"user.txt"), A)

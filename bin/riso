@@ -1200,9 +1200,10 @@ usage_flags() {
 usage: flags [user|root] [BOX|FOLDER|FILE...]
 
 The flags in root.txt and user.txt, as cat would show them, each under its
-name. With nothing named it takes the two where you are. One that is not
-there comes from the rest of the box you are in; outside the boxes, with
-neither there, both come from the target's.
+name. With nothing named it takes the two where you are, whatever is in
+them. One that is not there, or empty, comes from the rest of the box you
+are in; outside the boxes, with neither there, both come from the target's.
+The status is 1 when there is no flag, or a file cannot be read.
 
   flags                      the two where you are
   flags root.txt user.txt    these files
@@ -1236,34 +1237,23 @@ box_of() { # folder
 
 # Which files count, as F_FOUND in F_DIR. Those of the box or the folder that
 # is named; else, in a box's folder, the box's; else the two right in this
-# folder, as cat would have it, and when neither of them may be a flag, those
-# of the target's box. In F_NEAR, below F_DIR, lie the ones that come before
-# all others: where you are, or right in what is named. The output says which
-# folder it is: on camera, the flag of another box would be the worst answer.
+# folder, whatever is in them, as cat would have it; and with neither of them
+# here, those of the target's box. In F_NEAR, below F_DIR, lie the ones where
+# you are, or right in what is named. The output says which folder it is: on
+# camera, the flag of another box would be the worst answer.
 flags_dir() { # [box or folder]
     F_NEAR=./; F_HERE=; F_NOR=
-    if [ -n "$1" ]; then
-        flags_folder "$1"
-    elif box_of "$PWD"; then
-        F_DIR=$B_DIR; F_NEAR=$B_IN
+    if [ -n "$1" ]; then flags_folder "$1"
+    elif box_of "$PWD"; then F_DIR=$B_DIR; F_NEAR=$B_IN
     else
-        _fd_pwd=${PWD:-.}       # empty in a folder that is gone
-        F_DIR=$_fd_pwd; F_HERE=1
+        F_DIR=${PWD:-.}; F_HERE=1       # PWD is empty in a folder that is gone
         flags_look
-        if flags_held; then return; fi
-        _fd_here=$F_FOUND
-        F_DIR=$(case_dir); F_HERE=
-        if [ -d "$F_DIR" ]; then
-            [ -n "$_fd_here" ] || F_NOR="here, nor "
-            flags_open; flags_look
-            if [ -z "$_fd_here" ] || flags_held; then return; fi
-        elif [ -z "$_fd_here" ]; then
-            [ -n "$F_DIR" ] ||
-                die "no user.txt or root.txt here, and no target with a name ($F_CMD BOX, or a folder)"
+        [ -z "$F_FOUND" ] || return 0
+        F_HERE=; F_NOR="here, nor "
+        F_DIR=$(case_dir) ||
+            die "no user.txt or root.txt here, and no target with a name ($F_CMD BOX, or a folder)"
+        [ -d "$F_DIR" ] ||
             die "no user.txt or root.txt here, and $(plain "$(tilde "$F_DIR")") is not there (riso case makes it)"
-        fi
-        F_DIR=$_fd_pwd; F_HERE=1; F_NOR=; F_MISSED=; F_FOUND=$_fd_here
-        return
     fi
     flags_open
     flags_look
@@ -1315,18 +1305,18 @@ flags_named() { # file...
 # empty. A flag is 32, 40 or 64 hex digits, or NAME{...}. Looks is 2 for one
 # there is no doubt about: a line of its own, and no other line is a flag. It
 # is 1 for what may be one: a hash or HTB{...} inside a line, one of several, a
-# line of another NAME{...} among others or with code in it, or one word that
-# is all the file holds: not every platform's flags have a form. Else it is 0,
-# alone, and nothing of the file is shown. Saved pages and dumps hold hashes
-# that are no flags, glued to a file's name or to an account's, and
-# body{margin:0}: those do not count. Where is empty when the flag is all the
-# file holds.
+# line of another NAME{...} among others or with code in it, or the one line
+# the file holds: not every platform's flags have a form. Else it is 0, alone,
+# and nothing of the file is shown. Saved pages and dumps hold hashes that are
+# no flags, glued to a file's name or to an account's, and body{margin:0}:
+# those do not count. Where is empty when the flag is all the file holds.
+F_MAX=262144    # a file is read this far
 flag_in() { # file
-    _fi_max=262144; _fi_cut=
-    [ "$(wc -c < "$1" 2>/dev/null || echo 0)" -le "$_fi_max" ] || _fi_cut=1
+    _fi_cut=
+    [ "$(wc -c < "$1" 2>/dev/null || echo 0)" -le "$F_MAX" ] || _fi_cut=1
     # A UTF-16 file (PowerShell writes them) is its text with a NUL after
     # each letter; iconv drops the bytes that are no text.
-    head -c "$_fi_max" < "$1" 2>/dev/null | tr -d '\000' |
+    head -c "$F_MAX" < "$1" 2>/dev/null | tr -d '\000' |
         { if have iconv; then iconv -c -f UTF-8 -t UTF-8 2>/dev/null; else cat; fi; } |
         LC_ALL=C awk -v cut="$_fi_cut" "$AWK_PLAIN"'
             # Long lines come up (a page saved in one): nothing here may look
@@ -1384,9 +1374,9 @@ flag_in() { # file
             END {
                 if (!n) exit
                 # All there is: a flag when it has the form and no code in
-                # it. With code, or as one word without the form, it may be.
+                # it. With code, or without the form, it may be one.
                 if (n == 1 && best == 4) best = 5
-                if (n == 1 && best == 1 && (found == lone || length(found) <= 100 && found !~ /[ :]/)) best = 4
+                if (n == 1 && best == 1 && (found == lone || length(found) <= 100)) best = 4
                 if (best == 1) { print 0; exit }
                 where = n > 1 ? "line " at " of " (cut ? "many" : NR) : best == 2 || best == 3 ? "its line" : ""
                 if (where != "" && (best == 2 || best == 3)) where = "part of " where
@@ -1445,11 +1435,13 @@ flags_look() { # [seconds, when that is all the time there is]
             print (first ? 0 : gsub("/", "/")) "\t" $0 }' |
         LC_ALL=C sort -n | cut -f2-)
 }
-# The files of those names right in a folder, F_NEAR as F_FOUND has it. Whole
-# names first: a folder may be open to enter and not to list.
+# The files of those names right in a folder, as F_FOUND has them: no folder
+# and no pipe, and a link that leads nowhere is one too. Whole names first: a
+# folder may be open to enter and not to list.
 flags_at() { # folder/
     for _fa in "$1"user.txt "$1"root.txt "$1"[Uu][Ss][Ee][Rr].[Tt][Xx][Tt] "$1"[Rr][Oo][Oo][Tt].[Tt][Xx][Tt]; do
-        if [ -e "$_fa" ] || [ -L "$_fa" ]; then printf '%s\n' "$F_NEAR${_fa##*/}"; fi
+        [ -f "$_fa" ] || { [ -L "$_fa" ] && [ ! -d "$_fa" ] && [ ! -p "$_fa" ]; } || continue
+        printf '%s\n' "$F_NEAR${_fa##*/}"
     done
 }
 # The paths find named with an error, out of _all.
@@ -1457,52 +1449,56 @@ find_said() { printf '%s\n' "$_all" | LC_ALL=C sed -n "s/^find: '\{0,1\}\(\.\/.*
 
 # One flag of F_FOUND, the files in F_DIR: F_FLAG, its file as F_FILE, where in
 # it as F_WHERE, F_LOOKS as flag_in has it, and F_NOTE, what else there is to
-# say. A file that is surely a flag counts before one that may be, then one of
-# F_NEAR, then the newest, then the nearest. F_RIVAL is one as sure that holds
-# another flag, as a box started again leaves behind: then neither is. It fails
-# without a flag, and F_NOTE is the reason.
+# say. The file in F_NEAR is the one, as for cat, unless there is nothing in
+# it. Else one that is surely a flag counts before one that may be, then the
+# newest, then the nearest. F_RIVAL is a sure one with another flag, as a box
+# started again leaves behind: then neither is. It fails without a flag, and
+# F_NOTE is the reason; F_LOST says that a file could not be read.
 flag_find() { # user|root
     F_FLAG=; F_FILE=; F_LOOKS=0; F_NOTE=; F_WHERE=; F_RIVAL=
-    _ff_shut=; _ff_why=; _ff_text=; _ff_void=
+    _ff_own=; _ff_shut=; _ff_why=; _ff_text=; _ff_void=
     while IFS= read -r _ff; do
-        # A pipe or a folder of that name is no flag; a link is one to look at.
-        [ -f "$F_DIR/$_ff" ] || [ -L "$F_DIR/$_ff" ] && [ ! -p "$F_DIR/$_ff" ] && [ ! -d "$F_DIR/$_ff" ] || continue
         _ff_in=$(flag_shut "$F_DIR/$_ff")
-        if [ -n "$_ff_in" ]; then
-            [ -n "$_ff_shut" ] || { _ff_shut=$_ff; _ff_why=$_ff_in; }
-            continue
+        if [ -n "$_ff_in" ]; then _ff_in="shut|$_ff_in"; else _ff_in=$(flag_in "$F_DIR/$_ff"); fi
+        _ff_looks=${_ff_in%%|*}; _ff_aside=
+        if [ "${_ff%/*}/" = "$F_NEAR" ]; then
+            case $_ff_in in "shut|not readable"*|[012]*) _ff_own=1 ;; esac
+        elif [ -n "$_ff_own" ]; then
+            # Beside the one in F_NEAR, only a sure flag is worth a word.
+            [ "$_ff_looks" = 2 ] || continue
+            _ff_aside=1
         fi
-        _ff_in=$(flag_in "$F_DIR/$_ff")
-        case $_ff_in in
-            '') _ff_void=${_ff_void:-$_ff}; continue ;;
+        case $_ff_looks in
+            shut) [ -n "$_ff_shut" ] || { _ff_shut=$_ff; _ff_why=${_ff_in#*|}; }; continue ;;
             0) _ff_text=${_ff_text:-$_ff}; continue ;;
+            '') _ff_void=${_ff_void:-$_ff}; continue ;;
         esac
-        _ff_looks=${_ff_in%%|*}; _ff_in=${_ff_in#*|}
-        [ "$_ff_looks" -ge "$F_LOOKS" ] || continue
-        _ff_left=$_ff
-        if [ "$_ff_looks" -gt "$F_LOOKS" ]; then _ff_left=$F_FILE
-        elif [ "${F_FILE%/*}/" != "$F_NEAR" ] || [ "${_ff%/*}/" = "$F_NEAR" ]; then
-            [ ! "$F_DIR/$_ff" -nt "$F_DIR/$F_FILE" ] || _ff_left=$F_FILE
-        fi
+        _ff_in=${_ff_in#*|}
+        # Of this one and the best so far, the one that counts less.
+        _ff_less=$_ff
+        if [ -n "$_ff_aside" ]; then :
+        elif [ "$_ff_looks" -gt "$F_LOOKS" ]; then _ff_less=$F_FILE
+        elif [ "$_ff_looks" = "$F_LOOKS" ] && [ "$F_DIR/$_ff" -nt "$F_DIR/$F_FILE" ]; then _ff_less=$F_FILE; fi
         # Of several that differ, the newest is the one to name.
-        if [ "$F_LOOKS$_ff_looks" = 22 ] && [ "${_ff_in#*|}" != "$F_FLAG" ]; then
-            if [ -z "$F_RIVAL" ] || [ "$_ff_left" != "$_ff" ] || [ "$F_DIR/$_ff" -nt "$F_DIR/$F_RIVAL" ]; then F_RIVAL=$_ff_left; fi
+        if [ "${_ff_in#*|}" != "$F_FLAG" ] && { [ -n "$_ff_aside" ] || [ "$F_LOOKS$_ff_looks" = 22 ]; }; then
+            if [ -z "$F_RIVAL" ] || [ "$F_DIR/$_ff" -nt "$F_DIR/$F_RIVAL" ]; then F_RIVAL=$_ff_less; fi
         fi
-        [ "$_ff_left" != "$_ff" ] || continue
+        [ "$_ff_less" != "$_ff" ] || continue
         F_FILE=$_ff; F_LOOKS=$_ff_looks; F_WHERE=${_ff_in%%|*}; F_FLAG=${_ff_in#*|}
     done <<END
 $(printf '%s\n' "$F_FOUND" | LC_ALL=C grep -ai "/$1\.txt\$" | head -n 20)
 END
     if [ -z "$F_FLAG" ]; then
-        # One it may not read could be the flag: that one is named first.
-        F_FILE=${_ff_shut:-${_ff_text:-$_ff_void}}
-        case $F_FILE in
-            '') F_NOTE="not yet" ;;
-            "$_ff_shut") F_NOTE=$_ff_why ;;
-            "$_ff_text") F_NOTE="not a flag by its looks" ;;
-            *) F_NOTE="empty" ;;
-        esac
+        # One that cannot be read could be the flag: that one is named first.
+        if [ -n "$_ff_shut" ]; then F_FILE=$_ff_shut; F_NOTE=$_ff_why; F_LOST=1
+        elif [ -n "$_ff_text" ]; then F_FILE=$_ff_text; F_NOTE="not a flag by its looks"
+        elif [ -n "$_ff_void" ]; then F_FILE=$_ff_void; F_NOTE=empty; fi
+        [ -z "$F_RIVAL" ] || F_RIVAL="a flag is in $(plain "${F_RIVAL#./}")"
         return 1
+    fi
+    # The file has to hold it letter by letter, or this shows another flag.
+    if ! { head -c "$F_MAX" < "$F_DIR/$F_FILE" | tr -d '\000' | LC_ALL=C grep -qF -- "$F_FLAG"; } 2>/dev/null; then
+        F_WHERE="${F_WHERE:+$F_WHERE $dot }cleaned of hidden characters"; F_LOOKS=1
     fi
     F_NOTE=$(plain "${F_FILE#./}")${F_WHERE:+ $dot $F_WHERE}
     [ "$F_LOOKS" = 2 ] || F_NOTE="$F_NOTE $dot may not be the flag"
@@ -1516,18 +1512,12 @@ END
     [ -z "$_ff_shut" ] || F_NOTE="$F_NOTE $dot $(plain "${_ff_shut#./}") is $_ff_why"
 }
 
-# Whether there is a flag among F_FOUND, or may be: what could not be looked
-# at counts as one.
-flags_held() {
-    [ -n "$F_MISSED" ] || flag_find user || [ -n "$_ff_shut" ] || flag_find root || [ -n "$_ff_shut" ]
-}
-
-# Whether the target's box has flags of its own, when those of this folder are
-# shown, as F_TELL. A second is time enough for a word.
-flags_tell() {
+# Whether the target's box has flags of its own, or the one that is asked for,
+# when this folder is shown, as F_TELL. A second is time enough for a word.
+flags_tell() { # [user|root]
     F_TELL=
     [ -n "$F_HERE" ] && _ft=$(box_dir) && [ ! "$_ft" -ef "$F_DIR" ] || return 0
-    if (F_DIR=$_ft; F_HERE=; flags_look 1; flag_find user || flag_find root); then
+    if (F_DIR=$_ft; F_HERE=; flags_look 1; flag_find "${1:-user}" || flag_find "${1:-root}"); then
         F_TELL="the target's box has its own: $F_CMD $(plain "$(tilde "$_ft")")"
     fi
 }
@@ -1540,11 +1530,15 @@ cmd_flags() { # [user|root] [box, folder or files]
             user|root) [ -z "$_only" ] || die "one flag at a time ($F_CMD shows both)"
                _only=$_a; continue ;;
             -h|--help|help) usage_flags; return ;;
+            '') die "an empty word is no box and no file ($F_CMD --help)" ;;     # flags "$BOX", unset
             -*) die "unknown option: $(plain "$_a") ($F_CMD --help)" ;;
         esac
-        if flag_name "$_a" >/dev/null && [ ! -d "$_a" ]; then set -- "$@" "$_a"
-        elif [ -z "$_where" ]; then _where=$_a
-        else die "one box at a time ($F_CMD --help)"; fi
+        if [ ! -d "$_a" ]; then
+            if flag_name "$_a" >/dev/null; then set -- "$@" "$_a"; continue; fi
+            case $_a in *.[Tt][Xx][Tt]) die "$(plain "$(tilde "$_a")") is not called user.txt or root.txt" ;; esac
+        fi
+        [ -z "$_where" ] || die "one box at a time ($F_CMD --help)"
+        _where=$_a
     done
     F_LOST=; _named=$#
     if [ "$_named" = 0 ]; then flags_dir "$_where"
@@ -1553,23 +1547,21 @@ cmd_flags() { # [user|root] [box, folder or files]
     else die "a box or files, not both ($F_CMD --help)"; fi
     _in=$(plain "$(tilde "$F_DIR")")
 
+    # On to the next command goes a flag there is no doubt about, or nothing.
     if [ -n "$_only" ]; then
+        _why=
         if ! flag_find "$_only"; then
-            [ -z "$F_FILE" ] || die "$_in/$(plain "${F_FILE#./}") is $F_NOTE"
-            [ "$_named" = 0 ] || die "no $_only.txt among those files"
-            flags_tell
-            die "no $_only.txt ${F_NOR}in $_in${F_MISSED:+; $F_MISSED}${F_TELL:+ ($F_TELL)}"
-        fi
-        # On to the next command goes a flag there is no doubt about, or
-        # nothing.
-        _where=$(plain "${F_FILE#./}")
-        [ -z "$F_RIVAL" ] || die "two flags in $_in: $_where, and $F_RIVAL"
-        [ "$F_LOOKS" = 2 ] ||
-            die "$_in/$_where may hold the flag, or not${F_WHERE:+ ($F_WHERE)}: $(short "$F_FLAG" 80)"
-        say "$F_FLAG"
-        flags_tell
+            if [ -n "$F_FILE" ]; then _why="$_in/$(plain "${F_FILE#./}") is $F_NOTE${F_RIVAL:+; $F_RIVAL}"
+            elif [ "$_named" = 0 ]; then _why="no $_only.txt ${F_NOR}in $_in${F_MISSED:+; $F_MISSED}"
+            else _why="no $_only.txt among those files"; fi
+        elif [ -n "$F_RIVAL" ]; then _why="two flags in $_in: $(plain "${F_FILE#./}"), and $F_RIVAL"
+        elif [ "$F_LOOKS" != 2 ]; then
+            _why="$_in/$(plain "${F_FILE#./}") may hold the flag, or not${F_WHERE:+ ($F_WHERE)}: $(short "$F_FLAG" 80)"
+        else say "$F_FLAG" || exit 1; fi        # a full disk
+        [ -z "$_why" ] || fault "$_why"
+        flags_tell "$_only"
         [ -z "$F_TELL" ] || warn "$F_TELL"
-        [ -z "$F_LOST" ]; return
+        [ -z "$_why$F_LOST" ]; return
     fi
     [ -n "$F_FOUND" ] || die "no user.txt or root.txt ${F_NOR}in $_in${F_MISSED:+; $F_MISSED}"
 
@@ -1610,7 +1602,8 @@ cmd_flags() { # [user|root] [box, folder or files]
         else
             [ -n "$F_FILE" ] || F_NOTE=$_none
             [ -z "$_when" ] || [ -n "$F_FILE" ] || F_NOTE="not saved"
-            row "$(upper "$_f")" "$F_NOTE" "$(plain "${F_FILE#./}")${_when:+${F_FILE:+ $dot }$_when}" "$c_d"
+            _said=$F_NOTE${F_FILE:+ $dot $(plain "${F_FILE#./}")}${F_RIVAL:+ $dot $F_RIVAL}
+            row "$(upper "$_f")" "$_said${_when:+ $dot $_when}" "" "$c_d"
             case $F_NOTE:$_in/$F_FILE in
                 *:*[!A-Za-z0-9._/~-]*) ;;
                 "not readable (it"*) _next="sudo cat $_in/${F_FILE#./}" ;;

@@ -133,8 +133,9 @@ backup and keeps your settings.
    holds notifications meanwhile.
 6. **User owned** and **Root owned** in the target panel stamp the screen and
    keep the time each flag took. Owning one again only replays the stamp.
-7. Save the flags as `user.txt` and `root.txt`, and `flags` shows them as
-   `cat root.txt user.txt` would, dressed as `extractPorts` does its ports:
+7. Save the flags as `user.txt` and `root.txt`, and `flags` shows what
+   `cat root.txt user.txt` would, dressed as `extractPorts` does its ports,
+   with USER first, as on the bar:
 
    ```text
     FLAGS   ~/ctf/inkblot
@@ -146,24 +147,25 @@ backup and keeps your settings.
       ✓ both flags
    ```
 
-   It takes the two where you are. One that is not there comes from the rest
-   of the box you are in, wherever in it you saved it; outside the boxes,
-   with neither there, both come from the target's. The first line names the
-   folder, and a line says so when the target's box has flags of its own.
+   It takes the two where you are, whatever is in them. One that is not
+   there, or empty, comes from the rest of the box you are in, wherever in it
+   you saved it; outside the boxes, with neither there, both come from the
+   target's. The first line names the folder, and a line says so when the
+   target's box has flags of its own.
 
    ```sh
-   flags root.txt user.txt    # these files
+   flags root.txt user.txt    # these files, in the order you type
    flags inkblot              # a box, or any folder, and what is below it
    flags user                 # the user flag alone, to pipe on
    ```
 
    A flag is a line of its own: 32, 40 or 64 hex digits, or `HTB{...}` and
-   its like. What only may be one shows without the ink and says why: a hash
-   in a saved page, or a word of no known form. So does a flag when another
-   file of the box holds a different one, as after a restart: the one where
-   you are shows, else the newest, and the other is named. None of these is
-   printed alone, and a sure one elsewhere in the box comes first. Of a file
-   with no flag in it, nothing is shown.
+   its like. What only may be one shows without the ink, and marked so: a
+   hash in a saved page, or a line of no known form. So does a flag when
+   another file of the box holds a different one, as after a restart: the one
+   where you are shows, else the newest, and the other is named. `flags user`
+   prints none of these: it is for a script, and fails instead. The status is
+   1, too, when there is no flag or a file cannot be read.
 
    The **Flags** button of the target panel and "Show the flags" in the
    launcher open the target's. `riso flags` is the same command, for a shell
