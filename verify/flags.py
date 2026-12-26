@@ -13,7 +13,7 @@
 
 RISO_SH names the shell that runs riso (dash on Debian and Parrot); sh is the
 default. Standard library only."""
-import fcntl, hashlib, os, pty, random, re, shutil, struct, subprocess, sys, tempfile, termios, time
+import fcntl, hashlib, os, pty, random, re, shutil, struct, subprocess, sys, tempfile, termios, textwrap, time
 from concurrent.futures import ThreadPoolExecutor
 
 RISO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "riso")
@@ -74,11 +74,12 @@ class Box:
                 "XDG_CONFIG_HOME": home + "/config", "XDG_DATA_HOME": home + "/data",
                 "XDG_STATE_HOME": home + "/state", "XDG_RUNTIME_DIR": home + "/run", "PWD": os.fsdecode(cwd)}
 
-    def terminal(self, columns):
+    def terminal(self, columns, *args, cwd=None):
         """The lines flags prints in a terminal of so many columns, uncoloured."""
         ours, its = pty.openpty()
         fcntl.ioctl(its, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
-        p = subprocess.Popen([SH, self.command], cwd=self.dir, env=self.env(self.dir), stdin=subprocess.DEVNULL, stdout=its, stderr=its)
+        cwd = cwd or self.dir
+        p = subprocess.Popen([SH, self.command, *args], cwd=cwd, env=self.env(cwd), stdin=subprocess.DEVNULL, stdout=its, stderr=its)
         os.close(its)
         out = b""
         while True:
@@ -500,19 +501,64 @@ def after():
             check((rc, rows(out)) == (0, want), "whose times, with %s" % (args,), (rc, out, err))
 
 
+def folded(text, width):
+    """A text in lines of so many letters: at a dot, else between words."""
+    lines, line = [], None
+    for item in text.split(" · "):
+        if line is not None and len(line + " · " + item) <= width:
+            line += " · " + item
+            continue
+        lines += [line] if line is not None else []
+        line = item
+    broken = [textwrap.wrap(line, width, break_long_words=False, break_on_hyphens=False) if len(line) > width else [line] for line in lines + [line]]
+    return sum(broken, [])
+
+
 def narrow():
-    # In a narrow terminal a note goes below its flag, whole; nothing is lost.
-    with Box("OWN_USER=1720\nOWN_ROOT=6400\n") as box:
+    # No terminal is too narrow for a flag that is not wider than itself: it
+    # is whole on one line. What is said beside it breaks between words, below
+    # it, and nothing is lost. The same at every width, worked out here from
+    # what a wide terminal shows.
+    def shown(line, columns):
+        if len(line) <= columns:
+            return [line]
+        if line.startswith("flags: "):
+            return [(" " * 7 if i else "flags: ") + part for i, part in enumerate(folded(line[7:], columns - 7))]
+        if line.startswith("  FLAGS "):
+            return ["  FLAGS", "  " + line[10:]]
+        if line.startswith("   ! "):
+            return [(" " * 5 if i else "   ! ") + part for i, part in enumerate(folded(line[5:], columns - 5))]
+        head, rest, pad = line[:11], line[11:], " " * 11
+        at = rest.rfind("  ") if head.startswith("   BOX") else rest.find("  ")
+        value, note = (rest[:at], rest[at + 2:]) if at > 0 else (rest, "")
+        if note or re.fullmatch("[0-9a-f]{32}", value):
+            top = [head + value] if len(head + value) <= columns else [head, value]
+        elif head.startswith("   next"):
+            top = [head, value]
+        else:
+            top = [(pad if i else head) + part for i, part in enumerate(folded(value, columns - 11))]
+        return top + [pad + part for part in folded(note, columns - 11) if note]
+
+    with Box("OWN_USER=1720\nOWN_ROOT=6400\n") as box, Box() as new:
+        new.put("root.txt", B)
         box.put("content/user.txt", A)
         box.put("content/root.txt", (B, 60))
-        box.put("loot/root.txt", C)
-        wide = box.flags()[1].decode()
-        for columns in (45, 58, 75, 76, 80, 200):
-            lines = box.terminal(columns)
-            check(" ".join(lines).split() == wide.split(), "a terminal of %d columns: the same words" % columns, lines)
-            check(not [line for line in lines if len(line) > columns and re.match("   [A-Z]+ +[^ ]+  ", line)], "a terminal of %d columns: a row breaks" % columns, lines)
-            check(("   USER    %s  content/user.txt · owned in 12m" % A in lines) == (columns >= 76), "a terminal of %d columns: below only when it must" % columns, lines)
-            check([line for line in lines if re.match("   BOX +inkblot +HARD +Hack The Box$", line)], "a terminal of %d columns: colours take no room" % columns, lines)
+        box.put("loot/root.txt", "part of it: %s." % A)
+        box.put("root.txt", C)
+        box.put("list/user.txt", "admin\nguest\n")
+        box.put("../../lab/user.txt", B)
+        lines = [(columns, args) for columns in range(24, 125) for args in ((), ("loot/root.txt", "content/user.txt"))]
+        lines += [(columns, args) for columns in range(24, 125, 7) for args in (("root",), ("nope",), ("list",), ("user", "loot"), ("user.txt", "inkblot"), "lab", "new")]
+
+        def one(line):
+            columns, args = line
+            # A folder that is no box's, with a word on the target's; and a box
+            # with a command to run next.
+            at, where, args = {"lab": (box, os.path.join(box.home, "lab"), ()), "new": (new, None, ())}.get(args, (box, None, args))
+            wide, got = (at.terminal(n, *args, cwd=where) for n in (400, columns))
+            want = [part.rstrip() for text in wide for part in shown(text, columns)]
+            check([text.rstrip() for text in got] == want and "".join(wide), "a terminal of %d columns, flags %s from %s" % (columns, " ".join(args), where), (got, want))
+        each(one, lines)
 
 
 def made():

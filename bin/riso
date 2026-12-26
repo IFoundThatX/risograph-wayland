@@ -63,8 +63,13 @@ esac
 
 say()  { printf '%s\n' "$*"; }
 info() { printf '%s%s%s\n' "$c_d" "$*" "$c_x"; }
-warn() { printf '%s%s:%s %s\n' "$c_yel" "$CALLED" "$c_x" "$*" >&2; }
-fault() { printf '%s%s:%s %s\n' "$c_red" "$CALLED" "$c_x" "$*" >&2; }
+warn() { complain "$c_yel" "$*"; }
+fault() { complain "$c_red" "$*"; }
+complain() { # colour text
+    columns 2
+    _pad=$(printf '%*s' $((${#CALLED} + 2)) "")
+    printf '%s%s:%s %s\n' "$1" "$CALLED" "$c_x" "$(folded "$2" "$_pad")" >&2
+}
 die()  {
     fault "$*"
     if [ -n "$NOTIFY_ERRORS" ] && have notify-send; then
@@ -74,25 +79,63 @@ die()  {
 }
 have() { command -v "$1" >/dev/null 2>&1; }
 # A result, dressed as extractPorts dresses its own: a stamp, rows under it.
-title() { printf '\n %s %s %s  %s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$c_d" "${2:-}" "$c_x"; }
-# In a terminal too narrow for a row, its note goes below, under the value: one
-# broken at the edge is hard to read.
-row() { # label value [note] [ink]
-    _row="  "
-    if [ -n "$c_x" ] && [ -n "${3:-}" ]; then
-        if [ -z "${_cols:-}" ]; then
-            { _cols=$(stty size <&3 2>/dev/null); } 3<&1
-            _cols=${_cols#* }; [ "${_cols:-0}" -gt 0 ] || _cols=999
-        fi
-        # The length first, colours and all: mostly even that fits.
-        [ $((13 + ${#2} + ${#3})) -le "$_cols" ] || [ $((13 + $(width "$2$3"))) -le "$_cols" ] || _row="$NL           "
-    fi
-    printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$2" "$c_x" "${3:+$_row$c_d$3$c_x}"
+title() { # stamp [text]
+    columns 1; _gap="  "
+    [ $((5 + ${#1} + $(width "${2:-}"))) -le "$_cols" ] || _gap="$NL  "
+    printf '\n %s %s %s%s%s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$_gap" "$c_d" "${2:-}" "$c_x"
 }
+# In a terminal too narrow for a row, its note goes below, under the value. A
+# value that does not even fit alone gets a line of its own, to stay whole for
+# the eye and the mouse; one in dim ink is a message, and is folded.
+row() { # label value [note] [ink]
+    _val=$2; _note=${3:+  $c_d$3$c_x}; columns 1
+    # The length first, colours and all: mostly even that fits.
+    if [ $((13 + ${#2} + ${#_note})) -gt "$_cols" ] && [ $((11 + $(width "$2$_note"))) -gt "$_cols" ]; then
+        _pad="           "
+        [ -z "$_note" ] || _note="$NL$_pad$c_d$(folded "$3" "$_pad")$c_x"
+        if [ $((11 + $(width "$2"))) -le "$_cols" ]; then :
+        elif [ "${4:-}" = "$c_d" ]; then _val=$(folded "$2" "$_pad")
+        else _val=$NL$2; fi
+    fi
+    printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$_val" "$c_x" "$_note"
+}
+ticked() { columns 1; printf '   %s%s%s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$(folded "$1" "     ")"; }
+told() { columns 1; printf '   %s!%s %s\n' "$c_yel$c_b" "$c_x" "$(folded "$1" "     ")"; }
 # The columns a text takes: its letters, not its colours.
 width() { printf '%s' "$1" | LC_ALL=C sed "s/$(printf '\033')\[[0-9;]*m//g" | wc -m; }
-ticked() { printf '   %s%s%s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$1"; }
-told() { printf '   %s!%s %s\n' "$c_yel$c_b" "$c_x" "$1"; }
+# The columns of the terminal that is stdout (1) or stderr (2), as _cols. A
+# file or a pipe has room for any line.
+columns() { # 1 or 2
+    _cols=9999
+    [ -t "$1" ] || return 0
+    if [ "$1" = 2 ]; then _cols=$(stty size <&2 2>/dev/null)
+    elif [ -n "${_cols1:-}" ]; then _cols=$_cols1; return
+    else { _cols=$(stty size <&3 2>/dev/null); } 3<&1; fi
+    _cols=${_cols#* }; [ "${_cols:-0}" -gt 0 ] || _cols=9999
+    [ "$1" = 2 ] || _cols1=$_cols
+}
+# A text for a line that starts with so many spaces: as it is when it fits in
+# _cols, else in several lines, all under the first. They break where a dot
+# stands, or at a space, and in a word only when it is longer than a line.
+folded() { # text spaces
+    if [ $((${#1} + ${#2})) -le "$_cols" ]; then printf '%s' "$1"; return; fi
+    printf '%s\n' "$1" | LC_ALL=C awk -v w=$((_cols - ${#2})) -v pad="$2" -v dot=" $dot " '
+        function size(s) { gsub(/[\200-\277]/, "", s); return length(s) }
+        function put(s) { printf "%s%s", (lines++ ? "\n" pad : ""), s }
+        function fill(part, n, gap,    i, l) {
+            l = part[1]
+            for (i = 2; i <= n; i++) {
+                if (size(l gap part[i]) <= w) { l = l gap part[i]; continue }
+                lay(l, gap); l = part[i]
+            }
+            lay(l, gap)
+        }
+        function lay(s, gap,    n, word) {
+            if (gap == " " || size(s) <= w) { put(s); return }
+            n = split(s, word, / /); fill(word, n, " ")
+        }
+        { n = split($0, item, dot); fill(item, n, dot) }'
+}
 # A difficulty as the prompt stamps it: easy cyan, medium yellow, hard red,
 # insane violet. A stamp is its ink in reverse video: the letters are the
 # terminal's own ground, which reads on each of its inks, in a light palette
