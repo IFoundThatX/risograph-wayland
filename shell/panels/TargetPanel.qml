@@ -169,13 +169,14 @@ Sheet {
             caps: false
         }
 
-        // The buttons there are share the four columns.
+        // The buttons there are share the four columns; CLEAR is always the
+        // last one.
         Row {
             id: doing
             readonly property bool back: Target.before !== ""
             spacing: Theme.gutter
             Btn {
-                width: Theme.span(Target.active ? (doing.back ? 1.5 : 3) : (doing.back ? 2 : 4))
+                width: Theme.span(4 - (Target.active ? 1 : 0) - (doing.back ? (Target.active ? 1 : 2) : 0))
                 text: Target.active ? "Update target" : "Set target"
                 icon: "crosshair"
                 variant: "default"
@@ -183,21 +184,21 @@ Sheet {
                 enabled: !Riso.busy
                 onClicked: root.submit()
             }
+            // The box left last, by a slip or not: its clock and its flags.
+            Btn {
+                visible: doing.back
+                width: Theme.span(Target.active ? 1 : 2)
+                text: Target.active ? "Back" : "Back to"
+                note: Target.beforeSame ? Target.beforeClock : Target.before
+                icon: "history"
+                onClicked: root.act(["target", "back", Target.before], true)
+            }
             Btn {
                 visible: Target.active
                 width: Theme.column
                 text: "Clear"
                 icon: "x"
                 onClicked: root.act(["target", "clear"], true)
-            }
-            // The box left last, by a slip or not: its clock and its flags.
-            Btn {
-                visible: doing.back
-                width: Theme.span(Target.active ? 1.5 : 2)
-                caps: false
-                text: "BACK TO " + (Target.beforeSame ? Target.beforeClock : Target.before.toUpperCase())
-                icon: "history"
-                onClicked: root.act(["target", "back", Target.before], true)
             }
         }
 
@@ -273,7 +274,7 @@ Sheet {
                 Tool {
                     icon: "clipboard-copy"
                     text: "RHOST"
-                    onClicked: root.act(["copy", "rhost"], false)
+                    onClicked: root.act(["copy", "rhost"], true)
                 }
             }
         }
