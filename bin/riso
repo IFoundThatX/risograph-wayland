@@ -977,12 +977,12 @@ cmd_target() {
     # shellcheck disable=SC2086 # a name has no blank in it
     set -- $_names
     _or=
-    [ $# -gt 1 ] || _or=" For another box of that name: riso target clear first"
+    [ $# -gt 1 ] || _or=" (if it is the box's name: riso target clear first)"
     if [ $# -gt 1 ] || { [ "$G_IP" = "$_old_ip" ] && [ -n "$_old_name" ]; }; then
         for _a in "$@"; do
             [ "$(slugify "$_a")" != "$(slugify "$_old_name")" ] || continue
             _l=$(near_word "$_a")
-            [ -z "$_l" ] || die "not a platform or level: $_a ($_l?$_or)"
+            [ -z "$_l" ] || die "\"$_a\" looks like a slip for \"$_l\"$_or"
         done
     fi
     # The same box again keeps its clock and flags; a new one starts over.
