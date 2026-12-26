@@ -43,16 +43,16 @@ tilde() {
 
 case ${1:-} in
     -h|--help)
-        cat <<EOF
-usage: extractPorts [FILE|-]
-
-The open ports of an nmap scan (-oG or -oN output), listed per host and
-copied to the clipboard as 22,80,443. FILE defaults to a scan piped in,
-then allPorts, then nmap/allPorts; - reads stdin.
-
-  $SCAN
-  extractPorts allPorts
+        printf '\n  %s EXTRACT PORTS %s  %sthe open ports of an nmap scan%s\n\n' "$c_stamp" "$c_x" "$c_d" "$c_x"
+        while IFS='|' read -r cmd what; do
+            printf '   %-24s%s%s%s\n' "$cmd" "$c_d" "$what" "$c_x"
+        done <<EOF
+extractPorts FILE|a scan nmap wrote, -oG or -oN
+extractPorts|allPorts or nmap/allPorts here
+extractPorts -|the scan that is piped in
 EOF
+        printf '\n   Listed per host, and copied as 22,80,443.\n'
+        printf '\n   %sscan%s    %s\n\n' "$c_d" "$c_x" "$SCAN"
         exit 0 ;;
     -?*) die "unknown option: $1 (extractPorts --help)" ;;
 esac
@@ -206,7 +206,8 @@ elif [ -n "${DISPLAY:-}" ] && have xsel && printf '%s' "$all" | xsel --clipboard
     copied=1
 fi
 
-printf '\n %s EXTRACT PORTS %s  %s%s%s\n\n' "$c_stamp" "$c_x" "$c_d" "$src" "$c_x"
+# The stamp's letters stand over the rows', as riso's do.
+printf '\n  %s EXTRACT PORTS %s  %s%s%s\n\n' "$c_stamp" "$c_x" "$c_d" "$src" "$c_x"
 printf '%s\n' "$scan" | sed -n 's/^H //p' | {
     last=
     while read -r ip proto ports nopen nfilt; do
@@ -236,7 +237,7 @@ fi
 if [ -n "$copied" ]; then
     printf '   %s%s%s copied to the clipboard\n' "$c_cyan$c_b" "$tick" "$c_x"
 else
-    printf '   %s!%s no clipboard here (wl-copy, xclip or xsel): take them from above\n' "$c_yel$c_b" "$c_x"
+    printf '   %s!%s not copied: no wl-copy, xclip or xsel works here\n' "$c_yel$c_b" "$c_x"
 fi
 label=next
 printf '%s\n' "$scan" | sed -n 's/^N //p' | while IFS= read -r cmd; do

@@ -30,16 +30,30 @@ for arg in "$@"; do
 done
 
 # ------------------------------------------------------------------ output
+# As riso prints: a stamp, parts and rows that begin in one column, and words
+# too many for the terminal go on under their own start. A path stays whole.
+COLS=0
 if [ -t 1 ]; then
     B=$(printf '\033[1m') D=$(printf '\033[2m') R=$(printf '\033[31m') C=$(printf '\033[36m')
-    Y=$(printf '\033[33m') X=$(printf '\033[0m')
+    Y=$(printf '\033[33m') X=$(printf '\033[0m') INK=$(printf '\033[1;38;2;0;0;0;48;2;243;198;63m')
+    { COLS=$(stty size <&3 2>/dev/null); } 3<&1; COLS=${COLS#* }
 else
-    B= D= R= C= Y= X=
+    B= D= R= C= Y= X= INK=
 fi
-step() { printf '\n%s▌ %s%s\n' "$B" "$*" "$X"; }
-info() { printf '  %s%s%s\n' "$D" "$*" "$X"; }
-ok()   { printf '  %s+%s %s\n' "$C" "$X" "$*"; }
-warn() { printf '  %s!%s %s\n' "$Y" "$X" "$*"; }
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) TICK='✓' DOT='·' ;;
+    *) TICK='+' DOT='-' ;;
+esac
+folded() { # text column
+    case $1 in *" "*) ;; *) printf '%s' "$1"; return ;; esac
+    if [ "${COLS:-0}" -le "$2" ] || [ $((${#1} + $2)) -le "$COLS" ]; then printf '%s' "$1"; return; fi
+    printf '%s\n' "$1" | fold -s -w $((COLS - $2)) | sed "s/ *\$//; 2,\$s/^/$(printf '%*s' "$2" "")/"
+}
+step() { printf '\n   %s%s%s\n' "$R$B" "$*" "$X"; }
+info() { printf '   %s%s %s%s\n' "$D" "$DOT" "$(folded "$*" 5)" "$X"; }
+ok()   { printf '   %s%s%s %s\n' "$C$B" "$TICK" "$X" "$(folded "$*" 5)"; }
+warn() { printf '   %s!%s %s\n' "$Y$B" "$X" "$(folded "$*" 5)"; }
+row()  { printf '   %s%-8s%s%s\n' "$D" "$1" "$X" "$(folded "$2" 11)"; }
 die()  { printf '%sinstall.sh:%s %s\n' "$R" "$X" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 ask() {
@@ -48,7 +62,7 @@ ask() {
         warn "$1 No terminal to answer on, so no: run it in a terminal, or with --yes"
         return 1
     fi
-    printf '  %s?%s %s [Y/n] ' "$Y" "$X" "$1"
+    printf '   %s?%s %s [Y/n] ' "$Y$B" "$X" "$(folded "$1" 5)"
     read -r _a || return 1
     case $_a in ''|y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
 }
@@ -80,8 +94,9 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 UPGRADE=0
 [ -f "$RDATA/VERSION" ] && UPGRADE=1
 
-printf '%sRisograph%s %s\n' "$B" "$X" "$(sed -n 's/^VERSION=//p' "$REPO/bin/riso")"
-[ "$UPGRADE" = 1 ] && info "an earlier install is there: upgrading it"
+_new="a new install"
+[ "$UPGRADE" = 0 ] || _new="over the one that is there"
+printf '\n  %s RISOGRAPH %s  %s%s, %s%s\n' "$INK" "$X" "$D" "$(sed -n 's/^VERSION=//p' "$REPO/bin/riso")" "$_new" "$X"
 
 # ---------------------------------------------------------------- packages
 # What Risograph cannot run without: sway, the shell, and its terminal.
@@ -127,7 +142,7 @@ quickshell_source_help() {
 MSG
 }
 
-step "Packages"
+step "PACKAGES"
 if [ "$PACKAGES" = 0 ]; then
     info "skipped (--no-packages); the desktop needs: $REQUIRED"
     info "and uses, when there: $OPTIONAL"
@@ -441,7 +456,7 @@ run_riso() {
 }
 
 # ------------------------------------------------------------------- files
-step "Files"
+step "FILES"
 copy_tree() { # src dst: replace dst with a copy of src
     { rm -rf "$2.new" && cp -R "$1" "$2.new" && rm -rf "$2" && mv "$2.new" "$2"; } ||
         die "could not install $(tilde "$2")"
@@ -563,7 +578,7 @@ if [ "$TMUX" = 1 ]; then
 fi
 
 # ----------------------------------------------------------------- session
-step "Login screen"
+step "LOGIN SCREEN"
 SESSION_FILE=/usr/share/wayland-sessions/risograph.desktop
 WRAPPER=/usr/local/bin/risograph-session
 SESSION_OK=0
@@ -605,7 +620,7 @@ else
 fi
 
 # ------------------------------------------------------------------- check
-step "Check"
+step "CHECK"
 if have sway; then
     # sway -C still opens a backend: a headless one needs no seat or screen.
     rt=$(mktemp -d)
@@ -624,16 +639,16 @@ if have foot; then
 fi
 run_riso doctor || true
 
-printf '%s▌ Done%s\n' "$B" "$X"      # the doctor leaves the blank line
+printf '   %sDONE%s\n' "$R$B" "$X"      # the doctor leaves the blank line
 FINISHED=1
-info "undo: $(tilde "$BACKUP")/rollback.sh"
 if [ "$SESSION_OK" = 1 ]; then
-    printf '  Log out and pick %sRisograph%s on the login screen (or run %sriso start%s on a console).\n' "$B" "$X" "$B" "$X"
+    row login "pick Risograph on the login screen, or riso start on a console"
 else
-    printf '  Log out, then from a text console log in and run %sriso start%s.\n' "$B" "$X"
+    row login "log out, then log in on a text console and run riso start"
 fi
-printf '  Then: %sSUPER T%s sets the box, %sSUPER F1%s shows the key sheet, %sriso help%s the rest.\n' "$B" "$X" "$B" "$X" "$B" "$X"
+row then "SUPER T sets the box, SUPER F1 shows the keys, riso help the rest"
+row undo "$(tilde "$BACKUP")/rollback.sh"
 case :$PATH: in
     *":$HOME/.local/bin:"*) ;;
-    *) info "this shell does not have ~/.local/bin on its PATH yet: here, riso is ~/.local/bin/riso" ;;
+    *) row here "riso is ~/.local/bin/riso until you log in again" ;;
 esac

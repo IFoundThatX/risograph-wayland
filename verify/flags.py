@@ -548,8 +548,8 @@ def narrow():
             return [line]
         if line.startswith("flags: "):
             return [(" " * 7 if i else "flags: ") + part for i, part in enumerate(folded(line[7:], columns - 7))]
-        if line.startswith("  FLAGS "):
-            return ["  FLAGS", "  " + line[10:]]
+        if line.startswith("   FLAGS "):
+            return ["   FLAGS", "   " + line[11:]]
         if line.startswith("   ! "):
             return [(" " * 5 if i else "   ! ") + part for i, part in enumerate(folded(line[5:], columns - 5))]
         head, rest, pad = line[:11], line[11:], " " * 11

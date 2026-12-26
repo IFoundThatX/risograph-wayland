@@ -79,10 +79,11 @@ die()  {
 }
 have() { command -v "$1" >/dev/null 2>&1; }
 # A result, dressed as extractPorts dresses its own: a stamp, rows under it.
+# The stamp's letters stand over the rows'.
 title() { # stamp [text]
     columns 1; _gap="  "
-    [ $((5 + ${#1} + $(width "${2:-}"))) -le "$_cols" ] || _gap="$NL  "
-    printf '\n %s %s %s%s%s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$_gap" "$c_d" "${2:-}" "$c_x"
+    [ $((6 + ${#1} + $(width "${2:-}"))) -le "$_cols" ] || _gap="$NL   "
+    printf '\n  %s %s %s%s%s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$_gap" "$c_d" "${2:-}" "$c_x"
 }
 # In a terminal too narrow for a row, its note goes below, under the value. A
 # value that does not even fit alone gets a line of its own under the label, to
@@ -339,7 +340,7 @@ hint_values() {
         TERM_THEME) echo "dark | match (follows the theme)" ;;
         RENDERER) echo "software | gl (next login)" ;;
         CURSOR) echo "auto | software (next login)" ;;
-        MASTHEAD) echo "up to 24 characters; a final X is a stamp" ;;
+        MASTHEAD) echo "1-24 characters, a final X stamped" ;;
         WALLPAPER_DARK|WALLPAPER_LIGHT) echo "a name from riso wall list" ;;
         CASES|SHOTS|VIDEOS) echo "a folder: /path or ~/path" ;;
         *) echo "?" ;;
@@ -389,16 +390,22 @@ cmd_get() {
 
 cmd_settings() {
     title SETTINGS "$(tilde "$SETTINGS")"
+    # What each can be in a third column, or under the value where the terminal
+    # is too narrow for three.
+    columns 1; _under=$(printf '%*s' 45 "")
+    [ "$_cols" -ge 72 ] || _under=$(printf '%*s' 20 "")
     for _k in $SETTING_KEYS; do
         # One you changed stands out, with what it was.
         _v=$(setting "$_k"); _was=$(default_of "$_k"); _ink=
         if [ "$_v" = "$_was" ]; then _was=; else _ink=$c_b$c_cyan; fi
-        printf '   %s%-16s%s %s%-24s%s %s%s%s\n' "$c_d" "$_k" "$c_x" "$_ink" "$(tilde "$_v")" "$c_x" \
-            "$c_d" "$(hint_values "$_k")${_was:+ $dot default $_was}" "$c_x"
+        _v=$(tilde "$_v")
+        # A long value too takes its line for itself.
+        if [ ${#_under} -eq 45 ] && [ ${#_v} -le 24 ]; then _gap=$(printf '%*s' $((25 - ${#_v})) "")
+        else _gap=$NL$_under; fi
+        printf '   %s%-16s%s %s%s%s%s%s%s%s\n' "$c_d" "$_k" "$c_x" "$_ink" "$_v" "$c_x" "$_gap" \
+            "$c_d" "$(folded "$(hint_values "$_k")${_was:+ $dot default $_was}" "$_under")" "$c_x"
     done
-    say
-    row change "riso set KEY VALUE"
-    say
+    printf '\n   %s%-16s%s riso set KEY VALUE\n\n' "$c_d" change "$c_x"
 }
 
 # ------------------------------------------------------------------ shell IPC
@@ -1022,7 +1029,7 @@ cmd_target() {
         hosts) shift; target_hosts "$@"; return ;;
         env) target_env; return ;;
         timer) shift; target_timer "$@"; return ;;
-        -h|--help|help) help_target; return ;;
+        -h|--help|help) cmd_help target; return ;;
     esac
 
     valid_host "$1" || die "not an address or a command: $1 (riso target help)"
@@ -1233,33 +1240,17 @@ target_hosts() {
 # its own: this program under another name, a link the installer makes.
 # `riso flags` is the same.
 
-help_flags() {
-    cat <<END
-flags [BOX|FOLDER|FILE...]      what user.txt and root.txt hold
-    none named: the two where you are, else the box's, else the target's
-flags user|root                 that one alone, to pipe on
-END
-}
 usage_flags() {
-    cat <<END
-usage: flags [user|root] [BOX|FOLDER|FILE...]
-
-The flags in root.txt and user.txt, as cat would show
-them, each under its name. Of several lines it shows the
-one that is a flag, or none: then use cat.
-
-With nothing named it takes the two where you are,
-whatever is in them. One that is not there, or empty,
-comes from the rest of the box you are in; outside the
-boxes, with neither there, both come from the target's.
-The status is 1 when there is nothing to show, or a file
-cannot be read.
-
-  flags                      the two where you are
-  flags root.txt user.txt    these files
-  flags inkblot              a box, or a folder and below
-  flags user                 that one alone, to pipe on
-END
+    title FLAGS "user.txt and root.txt, as cat would show them"
+    use "flags" "the two where you are"
+    use "flags user|root" "that one alone, to pipe on"
+    use "flags inkblot" "a box, or a folder and all below it"
+    use "flags root.txt user.txt" "these files"
+    say
+    para "With nothing named it takes the two where you are, whatever is in them. One that is not there, or empty, comes from the rest of the box you are in; outside the boxes, with neither there, both come from the target's."
+    say
+    para "Of a file with several lines it shows the one that is a flag, or none: then use cat. The status is 1 when there is nothing to show, or a file cannot be read."
+    say
 }
 
 # user or root, for a path that ends in one of the two names.
@@ -1715,7 +1706,20 @@ cmd_notes() {
 # ---------------------------------------------------------------- hack the box
 # The machines, starting them, flags: a terminal app in Python (riso-htb,
 # next to this file), standard library only.
+usage_htb() {
+    title "HACK THE BOX" "the machines: start them, submit flags"
+    use "riso htb" "in this terminal"
+    use "riso htb --window" "in a floating terminal of its own"
+    use "riso htb --forget" "remove the saved token"
+    say
+    para "A machine that comes up becomes the target, and a flag it accepts stamps USER or ROOT OWNED on the screen."
+    say
+    para "It signs in with an App Token: app.hackthebox.com > Profile > Settings > App Tokens. The first start asks for it and keeps it in $(tilde "$RCONF/htb-token"), readable by you only; one in \$HTB_TOKEN goes before it. Neither the token nor a flag is ever shown."
+    say
+}
+
 cmd_htb() {
+    case ${1:-} in -h|--help|help) usage_htb; return ;; esac
     have python3 || die "riso htb needs python3"
     _h=$(dirname -- "$(readlink -f -- "$0")")/riso-htb
     [ -f "$_h" ] || _h=$RDATA/bin/riso-htb
@@ -2601,11 +2605,12 @@ cmd_restart() {
 # ------------------------------------------------------------------- doctor
 cmd_doctor() {
     _bad=; _checks=0
-    _ok()   { _checks=$((_checks + 1)); printf '   %s%s%s %-13s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$1" "$2"; }
+    columns 1; _under=$(printf '%*s' 19 "")
+    _ok()   { _checks=$((_checks + 1)); printf '   %s%s%s %-13s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$1" "$(folded "$2" "$_under")"; }
     _no()   { _checks=$((_checks + 1))
               case ", $_bad, " in *", $1, "*) ;; *) _bad="${_bad:+$_bad, }$1" ;; esac
-              printf '   %s%s%s %s%-13s%s %s\n' "$c_red$c_b" "$cross" "$c_x" "$c_b" "$1" "$c_x" "$2"; }
-    _meh()  { printf '   %s%s %-13s %s%s\n' "$c_d" "$dot" "$1" "$2" "$c_x"; }
+              printf '   %s%s%s %s%-13s%s %s\n' "$c_red$c_b" "$cross" "$c_x" "$c_b" "$1" "$c_x" "$(folded "$2" "$_under")"; }
+    _meh()  { printf '   %s%s %-13s %s%s\n' "$c_d" "$dot" "$1" "$(folded "$2" "$_under")" "$c_x"; }
     title DOCTOR "Risograph $VERSION"
     for _c in sway qs foot grim slurp wl-copy jq swaylock; do
         if have "$_c"; then _ok "$_c" "$(tilde "$(command -v "$_c")")"; else _no "$_c" "missing"; fi
@@ -2614,7 +2619,8 @@ cmd_doctor() {
         have "$_c" && _ok "$_c" "optional" || _meh "$_c" "optional, not installed"
     done
     if have qs; then
-        _qv=$(qs --version 2>/dev/null | head -n 1 | cut -c1-60)
+        # Without the revision and who built it.
+        _qv=$(qs --version 2>/dev/null | head -n 1 | cut -c1-60); _qv=${_qv%% (*}
         case $_qv in
             *" 0."[012]"."*) _no quickshell "$_qv: Risograph needs 0.3 or later" ;;
             *) _ok quickshell "$_qv" ;;
@@ -2630,7 +2636,7 @@ cmd_doctor() {
             [ -f "$_p/platforms/$_f" ] && { _qw=$_p/platforms/$_f; break 2; }
         done
     done
-    if [ -n "$_qw" ]; then _ok qt-wayland "$_qw"
+    if [ -n "$_qw" ]; then _ok qt-wayland "${_qw##*/}"
     else _no qt-wayland "Qt's Wayland plugin is missing: sudo apt install qt6-wayland"; fi
     if _fv=$(foot_version); then
         _fvs=$((_fv / 10000)).$((_fv / 100 % 100)).$((_fv % 100))
@@ -2684,7 +2690,9 @@ cmd_doctor() {
             _meh log "$(printf '%s\n' "$_errs" | wc -l | tr -d ' ') error lines in $(tilde "$_log")"
         else
             _no log "$(tilde "$_log") says:"
-            printf '%s\n' "$_errs" | sed 's/^/                   /'
+            printf '%s\n' "$_errs" | while IFS= read -r _l; do
+                printf '%s%s\n' "$_under" "$(folded "$_l" "$_under")"
+            done
         fi
     fi
     [ -f /etc/pam.d/login ] && _ok pam "/etc/pam.d/login" || _no pam "no /etc/pam.d/login: the lock screen cannot check passwords"
@@ -2696,49 +2704,84 @@ cmd_doctor() {
 }
 
 # --------------------------------------------------------------------- help
+# A command and what it does, the second in a column of its own: beside the
+# command, or on the line under one too long for that. In a terminal with no
+# room for two columns it goes under every command.
+use() { # command meaning
+    columns 1
+    if [ "$_cols" -lt 72 ]; then
+        [ -z "$1" ] || printf '   %s\n' "$1"
+        printf '     %s%s%s\n' "$c_d" "$(folded "$2" "     ")" "$c_x"
+        return
+    fi
+    _pad="                                    "
+    if [ ${#1} -gt 31 ]; then printf '   %s\n%s' "$1" "$_pad"; else printf '   %-33s' "$1"; fi
+    printf '%s%s%s\n' "$c_d" "$(folded "$2" "$_pad")" "$c_x"
+}
+part() { printf '   %s%s%s\n' "$c_red$c_b" "$1" "$c_x"; }
+# A few sentences, in lines no longer than reads well.
+para() {
+    columns 1; [ "$_cols" -le 75 ] || _cols=75
+    printf '   %s\n' "$(folded "$1" "   ")"
+}
+
 help_target() {
-    cat <<EOF
-riso target IP [NAME] [PLATFORM] [LEVEL]    set the box; the rest in any order
-    PLATFORM: htb thm pg ctf     LEVEL: easy medium hard insane
-riso target                     show it, with LHOST and the clock
-riso target own user|root       capture a flag (undo clears both)
-riso target hosts [NAME...]     add it to /etc/hosts (NAME.htb, NAME.thm)
-riso target hosts remove        take it out again
-riso target timer [reset]       time on the box
-riso target env                 export lines: eval "\$(riso target env)"
-riso target clear               no box
-riso target back [NAME]         the box before, with its clock and flags
-EOF
+    use "riso target IP [NAME] [PLATFORM] [LEVEL]" "set the box; the words in any order"
+    use "" "PLATFORM: htb, thm, pg or ctf"
+    use "" "LEVEL: easy, medium, hard or insane"
+    use "riso target" "show it, with LHOST and the clock"
+    use "riso target own user|root" "capture a flag (undo clears both)"
+    use "riso target hosts [NAME...]" "add it to /etc/hosts (NAME.htb, NAME.thm)"
+    use "riso target hosts remove" "take it out again"
+    use "riso target timer [reset]" "the time on the box"
+    use "riso target env" "export lines: eval \"\$(riso target env)\""
+    use "riso target clear" "no box"
+    use "riso target back [NAME]" "the box before, with its clock and flags"
 }
 
 cmd_help() {
-    if [ "${1:-}" = target ]; then help_target; return; fi
+    if [ "${1:-}" = target ]; then
+        title TARGET "the box you are on"
+        help_target
+        say
+        return
+    fi
     title RISO "Risograph $VERSION, the CTF desktop"
-    cat <<EOF
-${c_b}box${c_x}
-$(help_target | sed 's/^/  /')
-  riso case                       the box's folder (cd "\$(riso case)")
-  riso notes                      open its notes.md (a writeup skeleton)
-$(help_flags | sed 's/^/  /')
-  riso htb [--window|--forget]    Hack The Box: machines, start them, flags
-
-${c_b}capture${c_x}
-  riso shot [region|window|screen|all]   saved to the box's shots/, copied
-  riso rec [start [screen|region]|stop|toggle|status]   wf-recorder, x264
-
-${c_b}look${c_x}
-  riso theme [dark|light|toggle]
-  riso wall [NAME|next|prev|list]
-  riso set KEY VALUE | riso get KEY | riso settings
-
-${c_b}session${c_x}
-  riso term [--home] [-- CMD]     terminal in the box's folder
-  riso open browser|burp|files    riso copy [lhost|rhost|LABEL VALUE]
-  riso lock | riso dnd [on|off] | riso restart | riso doctor
-  riso vol [up|down|mute|mic] | riso bright [up|down]
-  riso display [list|auto|1920x1080]
-
-EOF
+    part BOX
+    help_target
+    use "riso case" "its folder: cd \"\$(riso case)\""
+    use "riso notes" "its notes.md, a writeup skeleton"
+    use "riso htb [--window|--forget]" "Hack The Box: machines, start them, flags"
+    use "flags [BOX|FOLDER|FILE...]" "what user.txt and root.txt hold"
+    use "" "none named: the two here, else the box's"
+    use "flags user|root" "that one alone, to pipe on"
+    use "extractPorts [FILE|-]" "the open ports of an nmap scan, copied"
+    say
+    part CAPTURE
+    use "riso shot [region|window|screen|all]" "a picture, into the box's shots/ and copied"
+    use "riso rec [toggle|stop|status]" "record the screen (wf-recorder, x264)"
+    use "riso rec start [screen|region]" "all of it, or a part you draw"
+    say
+    part LOOK
+    use "riso theme [dark|light|toggle]" "the shell, sway, GTK and terminals"
+    use "riso wall [NAME|next|prev|list]" "the wallpaper of this theme"
+    use "riso settings" "all the settings, and what each can be"
+    use "riso set KEY VALUE" "change one"
+    use "riso get KEY" "print one"
+    say
+    part SESSION
+    use "riso term [--home] [-- CMD]" "a terminal in the box's folder"
+    use "riso open browser|burp|files" "start it; files in the box's folder"
+    use "riso copy [lhost|rhost]" "an address to the clipboard"
+    use "riso copy LABEL VALUE" "any text, with its name on the screen"
+    use "riso dnd [on|off]" "quiet: hold notifications"
+    use "riso vol [up|down|mute|mic]" "the volume, the microphone"
+    use "riso bright [up|down]" "the brightness of a laptop"
+    use "riso display [list|auto|WxH]" "the size of the screen"
+    use "riso lock" "lock the screen"
+    use "riso restart" "start the bar and the panels again"
+    use "riso doctor" "check the desktop"
+    say
 }
 
 # ---------------------------------------------------------------------- main

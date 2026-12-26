@@ -104,7 +104,7 @@ def one(seed):
         got = (p.returncode, p.stdout, p.stderr)
     else:
         got = [re.sub("^(HOST|PORTS|TCP|UDP|SCTP|ALL|next) +", r"\1 ", line[3:].lstrip()) for line in p.stdout.splitlines()
-               if line.startswith("   ") and not line.startswith("   !")]
+               if line.startswith("   ") and not line.startswith(("   !", "   EXTRACT PORTS "))]
         got = [re.sub(r"-oN \S*?(6?) ", r"-oN OUT\1 ", line) if "-oN" in line else line for line in got]
         good = p.returncode == 0 and got == want
     if not good:
