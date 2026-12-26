@@ -174,7 +174,7 @@ backup and keeps your settings.
    instead. `flags` fails when it has nothing to show, or a file cannot be
    read.
 
-   The **Flags** button of the target panel and "Show the flags" in the
+   **Show**, under Flags in the target panel, and "Show the flags" in the
    launcher open the target's. `riso flags` is the same command, for a shell
    where `flags` is an alias or a function of your own.
 
