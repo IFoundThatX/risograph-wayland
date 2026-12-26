@@ -978,7 +978,7 @@ cmd_target() {
     # shellcheck disable=SC2086 # a name has no blank in it
     set -- $_names
     _or=
-    [ $# -gt 1 ] || _or=" (if it is the box's name: riso target clear first)"
+    [ $# -gt 1 ] || _or=" (if not: riso target clear first)"
     if [ $# -gt 1 ] || { [ "$G_IP" = "$_old_ip" ] && [ -n "$_old_name" ]; }; then
         for _a in "$@"; do
             [ "$(slugify "$_a")" != "$(slugify "$_old_name")" ] || continue
