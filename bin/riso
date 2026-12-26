@@ -88,16 +88,16 @@ title() { # stamp [text]
 # value that does not even fit alone gets a line of its own, to stay whole for
 # the eye and the mouse; one in dim ink is a message, and is folded.
 row() { # label value [note] [ink]
-    _val=$2; _note=${3:+  $c_d$3$c_x}; columns 1
+    _rv=$2; _rn=${3:+  $c_d$3$c_x}; columns 1
     # The length first, colours and all: mostly even that fits.
-    if [ $((13 + ${#2} + ${#_note})) -gt "$_cols" ] && [ $((11 + $(width "$2$_note"))) -gt "$_cols" ]; then
+    if [ $((13 + ${#2} + ${#_rn})) -gt "$_cols" ] && [ $((11 + $(width "$2$_rn"))) -gt "$_cols" ]; then
         _pad="           "
-        [ -z "$_note" ] || _note="$NL$_pad$c_d$(folded "$3" "$_pad")$c_x"
+        [ -z "$_rn" ] || _rn="$NL$_pad$c_d$(folded "$3" "$_pad")$c_x"
         if [ $((11 + $(width "$2"))) -le "$_cols" ]; then :
-        elif [ "${4:-}" = "$c_d" ]; then _val=$(folded "$2" "$_pad")
-        else _val=$NL$2; fi
+        elif [ "${4:-}" = "$c_d" ]; then _rv=$(folded "$2" "$_pad")
+        else _rv=$NL$2; fi
     fi
-    printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$_val" "$c_x" "$_note"
+    printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$_rv" "$c_x" "$_rn"
 }
 ticked() { columns 1; printf '   %s%s%s %s\n' "$c_cyan$c_b" "$tick" "$c_x" "$(folded "$1" "     ")"; }
 told() { columns 1; printf '   %s!%s %s\n' "$c_yel$c_b" "$c_x" "$(folded "$1" "     ")"; }
