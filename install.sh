@@ -1,13 +1,6 @@
 #!/bin/sh
-# Risograph installer: sway + the Risograph shell, for a Kali (or Debian)
-# VM used for CTF work and videos.
-#
-#   ./install.sh                 everything, asking before sudo steps
-#   ./install.sh --yes           no questions
-#   ./install.sh --no-packages   do not run apt (install the list yourself)
-#   ./install.sh --no-session    no login-screen entry (start with `riso start`)
-#   ./install.sh --no-prompt     leave ~/.bashrc and ~/.zshrc alone
-#   ./install.sh --no-tmux       leave the tmux config alone
+# Risograph installer: sway + the Risograph shell, for a Parrot, Kali or
+# Debian VM used for CTF work and videos. --help lists its options.
 #
 # Every file it replaces is copied first to
 # ~/.local/state/risograph/backup-<time>/, with a rollback.sh there that
@@ -16,22 +9,11 @@
 set -eu
 
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-YES=0 PACKAGES=1 SESSION=1 PROMPT=1 TMUX=1
-for arg in "$@"; do
-    case $arg in
-        -y|--yes) YES=1 ;;
-        --no-packages) PACKAGES=0 ;;
-        --no-session) SESSION=0 ;;
-        --no-prompt) PROMPT=0 ;;
-        --no-tmux) TMUX=0 ;;
-        -h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0 ;;
-        *) echo "install.sh: unknown option $arg (--help)" >&2; exit 2 ;;
-    esac
-done
 
 # ------------------------------------------------------------------ output
 # As riso prints: a stamp, parts and rows that begin in one column, and words
 # too many for the terminal go on under their own start. A path stays whole.
+# The rollback prints with the same lines: they are copied into it as they are.
 COLS=0
 if [ -t 1 ]; then
     B=$(printf '\033[1m') D=$(printf '\033[2m') R=$(printf '\033[31m') C=$(printf '\033[36m')
@@ -49,11 +31,46 @@ folded() { # text column
     if [ "${COLS:-0}" -le "$2" ] || [ $((${#1} + $2)) -le "$COLS" ]; then printf '%s' "$1"; return; fi
     printf '%s\n' "$1" | fold -s -w $((COLS - $2)) | sed "s/ *\$//; 2,\$s/^/$(printf '%*s' "$2" "")/"
 }
+title() { printf '\n  %s RISOGRAPH %s  %s%s%s\n' "$INK" "$X" "$D" "$*" "$X"; }
 step() { printf '\n   %s%s%s\n' "$R$B" "$*" "$X"; }
 info() { printf '   %s%s %s%s\n' "$D" "$DOT" "$(folded "$*" 5)" "$X"; }
 ok()   { printf '   %s%s%s %s\n' "$C$B" "$TICK" "$X" "$(folded "$*" 5)"; }
 warn() { printf '   %s!%s %s\n' "$Y$B" "$X" "$(folded "$*" 5)"; }
 row()  { printf '   %s%-8s%s%s\n' "$D" "$1" "$X" "$(folded "$2" 11)"; }
+
+# ----------------------------------------------------------------- options
+use() { # option meaning
+    if [ "${COLS:-0}" = 0 ] || [ "$COLS" -ge 72 ]; then printf '   %-33s%s%s%s\n' "$1" "$D" "$(folded "$2" 36)" "$X"
+    else printf '   %s\n     %s%s%s\n' "$1" "$D" "$(folded "$2" 5)" "$X"; fi
+}
+usage() {
+    title "$VERSION, the installer"
+    printf '\n'
+    use "./install.sh" "everything, asking before sudo steps"
+    use "./install.sh --yes" "no questions"
+    use "./install.sh --no-packages" "leave apt alone (install the list yourself)"
+    use "./install.sh --no-session" "no login-screen entry (riso start starts it)"
+    use "./install.sh --no-prompt" "leave ~/.bashrc and ~/.zshrc alone"
+    use "./install.sh --no-tmux" "leave the tmux config alone"
+    # Sentences, in lines no longer than reads well.
+    if [ "${COLS:-0}" = 0 ] || [ "$COLS" -gt 75 ]; then COLS=75; fi
+    printf '\n   %s\n\n' "$(folded "Every file it replaces is copied first to ~/.local/state/risograph/backup-<time>/, and rollback.sh there puts things back. Run it again to upgrade: it keeps your settings and adds to the same backup." 3)"
+}
+VERSION=$(sed -n 's/^VERSION=//p' "$REPO/bin/riso" 2>/dev/null) || VERSION=
+YES=0 PACKAGES=1 SESSION=1 PROMPT=1 TMUX=1
+for arg in "$@"; do
+    case $arg in
+        -y|--yes) YES=1 ;;
+        --no-packages) PACKAGES=0 ;;
+        --no-session) SESSION=0 ;;
+        --no-prompt) PROMPT=0 ;;
+        --no-tmux) TMUX=0 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "install.sh: unknown option $arg (--help)" >&2; exit 2 ;;
+    esac
+done
+
+# ----------------------------------------------------------------- helpers
 die()  { printf '%sinstall.sh:%s %s\n' "$R" "$X" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 ask() {
@@ -94,9 +111,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 UPGRADE=0
 [ -f "$RDATA/VERSION" ] && UPGRADE=1
 
-_new="a new install"
-[ "$UPGRADE" = 0 ] || _new="over the one that is there"
-printf '\n  %s RISOGRAPH %s  %s%s, %s%s\n' "$INK" "$X" "$D" "$(sed -n 's/^VERSION=//p' "$REPO/bin/riso")" "$_new" "$X"
+if [ "$UPGRADE" = 0 ]; then title "$VERSION, a new install"; else title "$VERSION, over the one that is there"; fi
 
 # ---------------------------------------------------------------- packages
 # What Risograph cannot run without: sway, the shell, and its terminal.
@@ -244,31 +259,33 @@ S="$STATE/risograph"
 RC="$CONF/risograph"
 RISO="$RDATA/bin/riso"
 H="$HOME"
+
 EOF
+sed -n '/^COLS=0$/,/^row() /p' "$REPO/install.sh" >> "$BACKUP/rollback.sh"
 cat >> "$BACKUP/rollback.sh" <<'EOF'
 t() { case $1 in "$H"/*) printf '~/%s' "${1#"$H"/}" ;; *) printf '%s' "$1" ;; esac; }
 
 undo() { # backup folder
-    B=$1
+    K=$1
     # Files Risograph replaced: the copies go back, a link as a link. Through
     # a new file and a rename: a copy onto the path would write through
     # Risograph's link into its own folder, which goes below.
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        grep -qxF "$f" "$B/blocks" 2>/dev/null && continue    # only its block goes, below
-        c=$B/files/${f#"$H"/}
+        grep -qxF "$f" "$K/blocks" 2>/dev/null && continue    # only its block goes, below
+        c=$K/files/${f#"$H"/}
         [ -e "$c" ] || [ -L "$c" ] || continue
         if cp -P -p "$c" "$f.risograph-undo" && mv -f "$f.risograph-undo" "$f"; then
-            echo "restored $(t "$f")"
+            ok "restored $(t "$f")"
         else
             rm -f "$f.risograph-undo"
-            echo "could not restore $(t "$f"): its copy is $(t "$c")"
+            warn "could not restore $(t "$f"): its copy is $(t "$c")"
         fi
-    done < "$B/saved"
+    done < "$K/saved"
     # Files Risograph added a block to: the block goes and your later edits
     # stay (the copy from before the install is still in files/). In a file
     # that is a link, the block is in the file it links to.
-    if [ -f "$B/blocks" ]; then
+    if [ -f "$K/blocks" ]; then
         while IFS= read -r f; do
             [ -f "$f" ] || continue
             # Only what stands between both marks: with the end one gone, the
@@ -288,45 +305,45 @@ undo() { # backup folder
                 }
             }' "$f" || continue
             if grep -q '^# >>> risograph >>>$' "$f"; then
-                echo "left the block in $(t "$f"): its end mark is gone"
+                warn "left the block in $(t "$f"): its end mark is gone"
             else
-                echo "cleaned $(t "$f")"
+                ok "cleaned $(t "$f")"
             fi
             # A file whose last line had no newline got one before the block:
             # with nothing else changed, it goes too.
-            c=$B/files/${f#"$H"/}
+            c=$K/files/${f#"$H"/}
             if [ -f "$c" ] && { cat "$c"; echo; } | cmp -s - "$f"; then cat "$c" > "$f"; fi
-        done < "$B/blocks"
+        done < "$K/blocks"
     fi
     # Newest first: a file goes before the folder it was made in.
-    sed -n '1!G;h;$p' "$B/created" | while IFS= read -r f; do
+    sed -n '1!G;h;$p' "$K/created" | while IFS= read -r f; do
         case $f in
             '') ;;
-            sudo:*) sudo rm -f "${f#sudo:}" && echo "removed ${f#sudo:}" ;;
+            sudo:*) sudo rm -f "${f#sudo:}" && ok "removed ${f#sudo:}" ;;
             # a folder you may have put things in: only if it is empty
-            rmdir:*) rmdir "${f#rmdir:}" 2>/dev/null && echo "removed $(t "${f#rmdir:}")" ;;
+            rmdir:*) rmdir "${f#rmdir:}" 2>/dev/null && ok "removed $(t "${f#rmdir:}")" ;;
             # a file made for you to edit: only as it was made
             ifsame:*)
                 f=${f#ifsame:}
-                if cmp -s "$f" "$B/made/${f#"$H"/}"; then rm -f "$f" && echo "removed $(t "$f")"
-                elif [ -e "$f" ]; then echo "kept $(t "$f"): you changed it"; fi ;;
+                if cmp -s "$f" "$K/made/${f#"$H"/}"; then rm -f "$f" && ok "removed $(t "$f")"
+                elif [ -e "$f" ]; then info "kept $(t "$f"): you changed it"; fi ;;
             *)
                 # a file made to hold a block: only if nothing else went in
-                if [ -s "$f" ] && grep -qxF "$f" "$B/blocks" 2>/dev/null; then
-                    echo "kept $(t "$f"): it has lines of yours"
+                if [ -s "$f" ] && grep -qxF "$f" "$K/blocks" 2>/dev/null; then
+                    info "kept $(t "$f"): it has lines of yours"
                 elif [ -e "$f" ] || [ -L "$f" ]; then
-                    rm -rf "$f" && echo "removed $(t "$f")"
+                    rm -rf "$f" && ok "removed $(t "$f")"
                 fi ;;
         esac
     done
     # The GTK theme, font, cursor and colour scheme from before.
-    if [ -s "$B/gsettings" ] && command -v gsettings >/dev/null 2>&1; then
+    if [ -s "$K/gsettings" ] && command -v gsettings >/dev/null 2>&1; then
         while read -r k v; do
             gsettings set org.gnome.desktop.interface "$k" "$v" 2>/dev/null
-        done < "$B/gsettings"
-        echo "put back the GTK theme, font and cursor"
+        done < "$K/gsettings"
+        ok "put back the GTK theme, font and cursor"
     fi
-    date > "$B/undone"
+    date > "$K/undone"
 }
 
 live() { # the backups not undone yet, oldest first
@@ -338,23 +355,26 @@ if [ -z "$(live)" ]; then
     echo "Risograph was already undone."
     exit 0
 fi
+title "taking it out"
+step "FILES"
 # The box riso target hosts put there goes while riso is still here to take
 # it out, and only it.
 if [ -x "$RISO" ] && grep -qxF '# >>> risograph target >>>' /etc/hosts 2>/dev/null; then
-    echo "taking the box out of /etc/hosts"
+    info "taking the box out of /etc/hosts"
     "$RISO" target hosts remove >/dev/null    # it says so when it cannot
 fi
 # Newest first. An install.sh before this one made a backup on each run
 # that changed something; the oldest holds the originals.
 live | sed -n '1!G;h;$p' | while IFS= read -r d; do undo "$d"; done
 fc-cache -f >/dev/null 2>&1
-echo "Risograph is out. Log out and pick your old session."
-echo "Kept: your case folders, and the box you were on ($(t "$S"))."
+step "DONE"
+row then "log out and pick your old session"
+row kept "your case folders, and the box you were on in $(t "$S")"
 left=$(ls -Ap "$RC" 2>/dev/null | tr '\n' ' ')
 if [ -n "$left" ]; then
-    echo "Kept $(t "$RC"), which still holds: $left"
+    row kept "$(t "$RC"), which still holds ${left% }"
     if [ -e "$RC/htb-token" ]; then
-        echo "  htb-token is your Hack The Box API token: delete it when you are done with it."
+        row "" "htb-token is your Hack The Box API token: delete it when you are done with it"
     fi
 fi
 EOF
