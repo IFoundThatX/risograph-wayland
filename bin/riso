@@ -653,10 +653,10 @@ load_target() {
     done
 }
 
-# The boxes left behind, a line each: when it was left, then what the target
-# file had, between bars. Each box once, the last left last, nine in all;
-# `riso target back` goes back to one. A box is known by its folder's name, or
-# by its address when it has none.
+# The boxes left behind, a line each, between bars: when it was left, what the
+# target file had, and for one that was hardly on, when it is forgotten. Each
+# box once, the last left last, nine in all; `riso target back` goes back to
+# one. A box is known by its folder's name, or by its address when it has none.
 AWK_BOX='
     BEGIN { FS = "|" }
     function box(name, ip) {
@@ -664,38 +664,58 @@ AWK_BOX='
         return name != "" ? name : ip
     }
     # A line that riso wrote: the file may have been edited by hand.
-    function sound() { return NF == 8 && $2 != "" && $1 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $7 $8 ~ /^[0-9]*$/ }
+    function sound() { return NF == 9 && $2 != "" && $1 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $7 $8 $9 ~ /^[0-9]*$/ }
 '
 # The line of the box left last, or of the one with that name or address.
 left_box() { # [name or address]
-    [ -r "$BOXES" ] && want=${1:-} awk "$AWK_BOX"'
+    [ -r "$BOXES" ] && want=${1:-} awk -v now="$(date +%s)" "$AWK_BOX"'
         BEGIN { want = ENVIRON["want"] }
-        sound() && (want == "" || want == $2 || box($3, "") == box(want, "/")) { last = $0 }
+        sound() && (want == "" ? $9 == "" || now < $9 : want == $2 || box($3, "") == box(want, "/")) { last = $0 }
         END { if (last == "") exit 1; print last }' "$BOXES" 2>/dev/null
+}
+forget_box() { # its line
+    gone=$1 awk '$0 != ENVIRON["gone"]' "$BOXES" | write_atomic "$BOXES"
 }
 
 # Before the target file changes: the box in it is kept when its clock or the
-# time of a flag would go. Not one set less than five minutes ago without a
-# flag: that was the slip. LEFT_BOX says which one was kept, for what is said
-# after, and LEFT_NAME the word `riso target back` needs, if any.
+# time of a flag would go. One set less than five minutes ago, without a flag,
+# may be a slip in the name: it is there to go back to for five minutes, never
+# in the place of a longer clock of that box, and not when only its clock is
+# reset. LEFT_BOX says which one was kept, for what is said after, and
+# LEFT_NAME the word `riso target back` needs, if any.
 LEFT_BOX=; LEFT_NAME=
 keep_box() { # [clear]; without it, what takes its place is in G_*
-    if [ "${1:-}" = clear ]; then _kb_s=; _kb_u=; _kb_r=
-    else _kb_s=$G_STARTED; _kb_u=$G_OWN_USER; _kb_r=$G_OWN_ROOT; fi
+    if [ "${1:-}" = clear ]; then _kb_box=; _kb_ip=; _kb_s=; _kb_u=; _kb_r=
+    else
+        _kb_box=$(slugify "${G_NAME:-$G_IP}"); _kb_ip=$G_IP
+        _kb_s=$G_STARTED; _kb_u=$G_OWN_USER; _kb_r=$G_OWN_ROOT
+    fi
     LEFT_BOX=$(
         load_target
         [ -n "$G_IP" ] && [ -n "$G_STARTED" ] || exit 0
-        if [ "$_kb_s" = "$G_STARTED" ] &&
+        # The box goes on: by its name, or named only now.
+        _on=
+        if [ "$_kb_box" = "$(slugify "${G_NAME:-$G_IP}")" ] || { [ -z "$G_NAME" ] && [ "$_kb_ip" = "$G_IP" ]; }; then _on=1; fi
+        if [ -n "$_on" ] && [ "$_kb_s" = "$G_STARTED" ] &&
             { [ -z "$G_OWN_USER" ] || [ "$_kb_u" = "$G_OWN_USER" ]; } &&
             { [ -z "$G_OWN_ROOT" ] || [ "$_kb_r" = "$G_OWN_ROOT" ]; }; then exit 0; fi
-        _now=$(date +%s); _on=$((_now - G_STARTED))
-        [ "$_on" -ge 300 ] || [ "$_on" -lt 0 ] || [ -n "$G_OWN_USER$G_OWN_ROOT" ] || exit 0
-        {
-            [ ! -r "$BOXES" ] || awk -v name="$G_NAME" -v ip="$G_IP" "$AWK_BOX"'
-                sound() && box($3, $2) != box(name, ip)' "$BOXES" | tail -n 8
-            printf '%s\n' "$_now|$G_IP|$G_NAME|$G_PLATFORM|$G_LEVEL|$G_STARTED|$G_OWN_USER|$G_OWN_ROOT"
-        } | write_atomic "$BOXES" || exit 0
-        printf '%s, %s on it' "${G_NAME:-$G_IP}" "$(elapsed "$_on")"
+        _now=$(date +%s); _clock=$((_now - G_STARTED)); _until=
+        if [ "$_clock" -ge 0 ] && [ "$_clock" -lt 300 ] && [ -z "$G_OWN_USER$G_OWN_ROOT" ]; then
+            [ -z "$_on" ] || exit 0
+            _until=$((_now + 300))
+        fi
+        _this="$_now|$G_IP|$G_NAME|$G_PLATFORM|$G_LEVEL|$G_STARTED|$G_OWN_USER|$G_OWN_ROOT|$_until"
+        _kept=$(cat "$BOXES" 2>/dev/null | this=$_this awk -v now="$_now" "$AWK_BOX"'
+            BEGIN { $0 = this = ENVIRON["this"]; mine = box($3, $2); slip = $9 }
+            !sound() || ($9 != "" && now >= $9) { next }
+            box($3, $2) != mine { print; next }
+            slip != "" && $9 == "" { this = $0 }
+            END { print this }' | tail -n 9)
+        printf '%s\n' "$_kept" | write_atomic "$BOXES" || exit 0
+        IFS='|' read -r _left _ip _was _ _ _since _ <<END
+$(printf '%s\n' "$_kept" | tail -n 1)
+END
+        printf '%s, %s on it' "${_was:-$_ip}" "$(elapsed $((_left - _since)))"
     )
 }
 
@@ -985,12 +1005,17 @@ cmd_target() {
     fi
     save_target
     # A box you were on before starts over too: its old clock is offered
-    # rather than the one of the box just left.
+    # rather than the one of the box just left. Not one of a few minutes: that
+    # one goes, or the panel would offer this same box.
     if [ -n "$_again" ]; then
-        IFS='|' read -r _left _ip _was _ _ _since _ <<END
+        IFS='|' read -r _left _ip _was _ _ _since _ _ _until <<END
 $_again
 END
-        LEFT_NAME=${_was:-$_ip}; LEFT_BOX="$(elapsed $((_left - _since))) on it before"
+        if [ -z "$_until" ]; then
+            LEFT_NAME=${_was:-$_ip}; LEFT_BOX="$(elapsed $((_left - _since))) on it before"
+        elif [ "$(slugify "${_was:-$_ip}")" = "$(slugify "${G_NAME:-$G_IP}")" ]; then
+            forget_box "$_again"
+        fi
     fi
     show_target
     ensure_case
@@ -1007,7 +1032,7 @@ target_back() { # [name or address]
     _tb=$(left_box "${1:-}") || die "no earlier box${1:+ called $(plain "$1")} to go back to"
     load_target
     _here=$(slugify "${G_NAME:-$G_IP}")
-    IFS='|' read -r _left G_IP G_NAME G_PLATFORM G_LEVEL G_STARTED G_OWN_USER G_OWN_ROOT <<END
+    IFS='|' read -r _left G_IP G_NAME G_PLATFORM G_LEVEL G_STARTED G_OWN_USER G_OWN_ROOT _ <<END
 $_tb
 END
     # The time away does not count. After own undo or timer reset it was the
@@ -1019,7 +1044,7 @@ END
         [ -z "$G_OWN_ROOT" ] || G_OWN_ROOT=$((G_OWN_ROOT + _away))
     fi
     save_target
-    gone=$_tb awk '$0 != ENVIRON["gone"]' "$BOXES" | write_atomic "$BOXES"
+    forget_box "$_tb"
     show_target
     ensure_case
 }

@@ -205,7 +205,7 @@ Sheet {
                 text: "BACK TO " + (Target.beforeSame ? Target.beforeClock : Target.before.toUpperCase())
                 icon: "history"
                 most: doing.width - setBtn.width - doing.spacing - (clearBtn.visible ? clearBtn.width + doing.spacing : 0)
-                onClicked: root.act(["target", "back"], true)
+                onClicked: root.act(["target", "back", Target.before], true)
             }
         }
 

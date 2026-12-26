@@ -19,9 +19,12 @@ Singleton {
 
     // The box left last, which `riso target back` returns to: its name, or
     // its address when it had none, and its clock. After a timer reset it is
-    // this same box, and only the clock tells them apart.
-    property string before: ""
-    property string beforeClock: ""
+    // this same box, and only the clock tells them apart. One that was hardly
+    // on is forgotten after a while: riso writes when.
+    property var boxes: []
+    readonly property var last: boxes.filter(f => f[8] === "" || Time.epoch < f[8]).pop() || []
+    readonly property string before: last[2] || last[1] || ""
+    readonly property string beforeClock: before ? duration(last[0] - last[5]) : ""
     readonly property bool beforeSame: before !== "" && slug(before) === slug(title)
 
     readonly property bool active: ip !== ""
@@ -100,11 +103,7 @@ Singleton {
     }
     StateFile {
         path: Paths.state + "/boxes"
-        onRead: text => {
-            // When it was left, then what the target file had.
-            const f = text.trim().split("\n").pop().split("|");
-            root.beforeClock = f.length === 8 ? root.duration(f[0] - f[5]) : "";
-            root.before = f.length === 8 ? f[2] || f[1] : "";
-        }
+        // When it was left, what the target file had, and when it is forgotten.
+        onRead: text => root.boxes = text.split("\n").map(line => line.split("|")).filter(f => f.length === 9)
     }
 }

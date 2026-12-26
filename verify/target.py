@@ -350,14 +350,27 @@ def known(state):
     return slug(state["NAME"]) or state["IP"]
 
 
+def there(box, now):
+    return not box["UNTIL"] or now < box["UNTIL"]
+
+
+def same(old, new):
+    """The box goes on: by its name, or named only now."""
+    return known(old) == known(new) or (not old["NAME"] and old["IP"] == new["IP"])
+
+
 def leave(boxes, old, new, now):
     """The boxes to go back to, once `new` takes the place of `old`, and
-    whether `old` is now one of them."""
-    if old is None or (new and all(old[k] in ("", new[k]) for k in ("STARTED", "OWN_USER", "OWN_ROOT"))):
+    whether the way back to it is told."""
+    if old is None or (new and same(old, new) and all(old[k] in ("", new[k]) for k in ("STARTED", "OWN_USER", "OWN_ROOT"))):
         return boxes, False
+    mine = dict(old, LEFT=now, UNTIL=0)
     if 0 <= now - int(old["STARTED"]) < 300 and not old["OWN_USER"] + old["OWN_ROOT"]:
-        return boxes, False                                 # the slip itself
-    return ([b for b in boxes if known(b) != known(old)] + [dict(old, LEFT=now)])[-9:], True
+        if new and same(old, new):
+            return boxes, False                             # only its clock was reset, at once
+        # A slip: for five minutes, and never in the place of a longer clock.
+        mine = next((b for b in boxes if known(b) == known(old) and not b["UNTIL"]), dict(mine, UNTIL=now + 300))
+    return ([b for b in boxes if known(b) != known(old) and there(b, now)] + [mine])[-9:], True
 
 
 def back():
@@ -374,7 +387,7 @@ def back():
             # Every fifth walk goes through more boxes than are kept.
             plan = ["10.10.11.%d %s" % (i + 1, n) for i, n in enumerate(many)] + ["back " + n for n in many] if seed % 5 == 0 else []
             for step in range(len(plan) or 30):
-                now += r.choice((4000,) if plan else (5, 5, 100, 299, 300, 4000, 90000, -7200))
+                now += r.choice((4000,) if plan else (0, 0, 5, 5, 100, 299, 300, 4000, 90000, -7200))
                 home.now(now)
                 command = plan[step] if plan else r.choice((
                     "%s %s %s" % (r.choice(hosts), r.choice(names), r.choice(("", "htb", "hard"))), "own user", "own root", "own undo", "timer reset", "clear",
@@ -384,7 +397,7 @@ def back():
                 first, *rest = command.split()
                 again = False
                 if first == "back":
-                    found = [b for b in boxes if not rest or rest[0] == b["IP"] or slug(rest[0]) == slug(b["NAME"])]
+                    found = [b for b in boxes if (rest[0] == b["IP"] or slug(rest[0]) == slug(b["NAME"]) if rest else there(b, now))]
                     if not found:
                         new, status, kept = old, 1, False
                     else:
@@ -399,12 +412,17 @@ def back():
                     # Hare is one slip from hard: no other box at this address.
                     if old and old["NAME"] and slug(old["NAME"]) != "hare" and command.startswith(old["IP"] + " Hare"):
                         new, status = old, 1
-                    again = status == 0 and new is not None and first not in ("own", "timer") and (old is None or new["STARTED"] != old["STARTED"]) \
-                        and new["STARTED"] == str(now) and any(known(b) == known(new) or (not new["NAME"] and b["IP"] == new["IP"]) for b in boxes)
+                    before = []
+                    if status == 0 and first not in ("own", "timer", "clear") and (old is None or not same(old, new)):
+                        before = [b for b in boxes if known(b) == known(new) or (not new["NAME"] and b["IP"] == new["IP"])][-1:]
+                    # It was on before: its long clock is offered, a slip's goes.
+                    again = bool(before) and not before[0]["UNTIL"]
                     if status == 0:
                         boxes, kept = leave(boxes, old, new, now)
                     else:
                         kept = False
+                    if before and not again and known(before[0]) == known(new):
+                        boxes = [b for b in boxes if b is not before[0]]
                 was = home.stamp()
                 rc, out, err = home.riso("target", *command.split())
                 if not check(rc == status and home.read() == text_of(new, home), "walk %d, step %d: %s" % (seed, step, command), (log[-6:], rc, err, home.read(), text_of(new, home))):

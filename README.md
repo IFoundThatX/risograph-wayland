@@ -111,7 +111,8 @@ backup and keeps your settings.
    cleared, costs nothing: `riso target back` (the panel and the launcher
    have it too) returns to the one before, its clock going on from where you
    left it, with the times of its flags. `riso target back inkblot` picks
-   one of the last nine.
+   one of the last nine. One you were on for less than five minutes, without
+   a flag, is taken for a slip and forgotten five minutes later.
 2. `SUPER Enter` opens a terminal in `~/ctf/inkblot`, which holds `content/`,
    `nmap/`, `exploits/` and `scripts/`. `$RHOST`, `$LHOST`, `$TARGET` and
    `$CASE` are set in it, and in every terminal already open at the next
