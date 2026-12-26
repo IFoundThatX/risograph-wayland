@@ -3,11 +3,13 @@
 
     python3 verify/flags.py exact    the flag it prints is the one in the file,
                                      and the file is the right one
+    python3 verify/flags.py names    a file by name is read when it is called
+                                     user.txt or root.txt, and no other word
     python3 verify/flags.py same     `riso flags` is the same command
     python3 verify/flags.py clean    nothing a terminal would act on is printed,
                                      and nothing in the box changes
     python3 verify/flags.py ends     it ends within 5 seconds, whatever is there
-    python3 verify/flags.py          all four
+    python3 verify/flags.py          all five
 
 RISO_SH names the shell that runs riso (dash on Debian and Parrot); sh is the
 default. Standard library only."""
@@ -272,66 +274,6 @@ def loose(case):
         check((rc, out, err) == want, "no target, " + what, (rc, out, err))
 
 
-# Files by name, as cat takes them. From ~/lab: what is typed, the folder in
-# the first line, the rows in their order, what it says on stderr.
-FILES = [
-    ("root.txt user.txt", "~/lab", ["ROOT", B + "  root.txt", "USER", A + "  user.txt"], ""),
-    ("user.txt root.txt", "~/lab", ["USER", A + "  user.txt", "ROOT", B + "  root.txt"], ""),
-    ("user.txt", "~/lab", ["USER", A + "  user.txt"], ""), ("./root.txt", "~/lab", ["ROOT", B + "  root.txt"], ""),
-    ("../lab/user.txt", "~/lab", ["USER", A + "  user.txt"], ""), ("loot/USER.TXT", "~/lab/loot", ["USER", C + "  USER.TXT"], ""),
-    ("loot/USER.TXT root.txt", "~/lab", ["USER", C + "  loot/USER.TXT", "ROOT", B + "  root.txt"], ""),
-    ("user.txt loot/USER.TXT", "~/lab", ["USER", A + "  user.txt", "USER", C + "  loot/USER.TXT"], ""),
-    ("{home}/lab/root.txt {home}/ctf/inkblot/content/user.txt", "~", ["ROOT", B + "  lab/root.txt", "USER", B + "  ctf/inkblot/content/user.txt"], ""),
-    ("{home}/ctf/inkblot/content/user.txt", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
-    ("link/user.txt", "~/lab/link", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
-    ("gone/user.txt root.txt", "~/lab", ["ROOT", B + "  root.txt"], "gone/user.txt is not there"),
-    ("gone/user.txt", None, [], "gone/user.txt is not there"), ("shut/user.txt", None, [], "shut/user.txt is not readable"),
-    ("sealed/user.txt user.txt", "~/lab", ["USER", A + "  user.txt"], "sealed/user.txt is not readable"),
-    ("pipe/user.txt", None, [], "pipe/user.txt is no file"), ("nowhere/user.txt", None, [], "nowhere/user.txt is a link that leads nowhere"),
-    ("list/user.txt", "~/lab/list", ["USER", "not a flag by its looks  user.txt"], None), ("list/root.txt", "~/lab/list", ["ROOT", "empty  root.txt"], None),
-    ("notes.txt", None, [], "notes.txt is not called user.txt or root.txt"), ("user.txt notes.txt", None, [], "notes.txt is not called user.txt or root.txt"),
-    ("user.txt inkblot", None, [], "a box or files, not both (flags --help)"), ("user root.txt", None, [], "no user.txt among those files"),
-    ("inkblot other", None, [], "one box at a time (flags --help)"), ("--all", None, [], "unknown option: --all (flags --help)"),
-]
-
-
-def lab(box):
-    """A folder with everything that can be named in it."""
-    for path, data in (("user.txt", A), ("root.txt", B), ("loot/USER.TXT", C), ("sealed/user.txt", C), ("shut/user.txt", C),
-                       ("list/user.txt", "admin\nguest\n"), ("list/root.txt", ""), ("notes.txt", A)):
-        box.put("../../lab/" + path, data)
-    box.put("content/user.txt", B)
-    top = os.path.join(box.home, "lab")
-    for d in ("pipe", "nowhere"):
-        os.mkdir(os.path.join(top, d))
-    os.mkfifo(os.path.join(top, "pipe", "user.txt"))
-    os.symlink("/mnt/gone/user.txt", os.path.join(top, "nowhere", "user.txt"))
-    os.symlink(os.path.join(box.dir, "content"), os.path.join(top, "link"))
-    os.chmod(os.path.join(top, "sealed", "user.txt"), 0)
-    os.chmod(os.path.join(top, "shut"), 0)
-    return top
-
-
-def named(case):
-    typed, title, want, says = case
-    if os.getuid() == 0 and re.search("sealed|shut", typed):
-        return
-    with Box() as box:
-        top = lab(box)
-        args = typed.format(home=box.home).split()
-        rc, out, err = box.flags(*args, cwd=top)
-        text = out.decode()
-        got = [word for row in re.findall(r"^   (BOX|USER|ROOT) +(.*)$", text, re.M) for word in row]
-        both = {"USER", "ROOT"} <= {want[i] for i in range(0, len(want), 2)}
-        check(rc == (0 if says == "" else 1) and err.decode() == ("flags: %s\n" % says if says else "") and got == want
-              and (text.split("\n")[1].split() == ["FLAGS", title] if title else not out)
-              and ("both flags" in text) == both and "!" not in text, "files by name: flags " + typed, (rc, out, err))
-        # Alone, as ever.
-        if typed == "loot/USER.TXT root.txt":
-            rc, out, err = box.flags("user", *args, cwd=top)
-            check((rc, out, err) == (0, C.encode() + b"\n", b""), "one flag of files by name", (rc, out, err))
-
-
 def held(case):
     name, text, flag, sure = case
     with Box() as box:
@@ -438,6 +380,33 @@ def links():
         os.symlink("root.txt", os.path.join(box.dir, "ring"))
         rc, out, err = box.flags("root")
         check(rc == 1 and err == b"flags: ~/ctf/inkblot/root.txt is a link that leads nowhere\n", "a link in a ring", (rc, out, err))
+    # A box's folder that is a link, from where it really is: it is the
+    # target's, not a folder beside it.
+    with Box() as box:
+        far = os.path.join(box.home, "far", "inkblot")
+        os.makedirs(os.path.dirname(far))
+        os.rename(box.dir, far)
+        os.symlink(far, box.dir)
+        box.put("user.txt", A)
+        for cwd in (far, box.dir):
+            rc, out, err = box.flags(cwd=cwd)
+            check((rc, rows(out).get("BOX"), rows(out).get("USER"), b"!" in out, err) == (0, "inkblot  HARD  Hack The Box", A + "  user.txt", False, b""),
+                  "a box that is a link, from " + cwd[len(box.home):], (rc, out, err))
+
+
+def gone():
+    # Typed in a folder that was deleted: the target's, and nothing of riso's
+    # on stderr but what the shell itself says as it starts.
+    with Box() as box:
+        box.put("content/user.txt", A)
+        for target, want in (("inkblot", (0, A.encode() + b"\n", [])), (None, (1, b"", [b"flags: no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"]))):
+            box.target(None) if target is None else None
+            os.mkdir(os.path.join(box.home, "gone"))
+            p = subprocess.run(["sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", os.path.join(box.home, "gone"), SH, box.command, "user"],
+                               env=box.env(box.home), stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+            said = p.stderr.split(b"\n")[:-1]
+            check((p.returncode, p.stdout, [line for line in said if b"getcwd" not in line]) == want and len(said) - len(want[2]) <= 1,
+                  "in a folder that is gone, with target %s" % target, (p.returncode, p.stdout, p.stderr))
 
 
 def after():
@@ -477,6 +446,7 @@ def narrow():
             check(" ".join(lines).split() == wide.split(), "a terminal of %d columns: the same words" % columns, lines)
             check(not [line for line in lines if len(line) > columns and re.match("   [A-Z]+ +[^ ]+  ", line)], "a terminal of %d columns: a row breaks" % columns, lines)
             check(("   USER    %s  content/user.txt · owned in 12m" % A in lines) == (columns >= 76), "a terminal of %d columns: below only when it must" % columns, lines)
+            check([line for line in lines if re.match("   BOX +inkblot +HARD +Hack The Box$", line)], "a terminal of %d columns: colours take no room" % columns, lines)
 
 
 def made():
@@ -621,12 +591,83 @@ def anywhere(i):
 
 def exact():
     # The part that fails is the last one to run.
-    for part in (lambda: each(held, HELD), lambda: each(planted, PLANTED), lambda: each(loose, LOOSE), lambda: each(named, FILES), whose, links, after, narrow,
+    for part in (lambda: each(held, HELD), lambda: each(planted, PLANTED), lambda: each(loose, LOOSE), whose, links, gone, after, narrow,
                  lambda: each(several, range(2 * int(os.environ.get("BOXES", "60")))),
                  lambda: each(anywhere, range(5 * int(os.environ.get("BOXES", "60")))), made):
         part()
         if faults:
             return
+
+
+# ------------------------------------------------------------------- names
+# Files by name, as cat takes them. From ~/lab: what is typed, the folder in
+# the first line, the rows in their order, what it says on stderr.
+FILES = [
+    ("root.txt user.txt", "~/lab", ["ROOT", B + "  root.txt", "USER", A + "  user.txt"], ""),
+    ("user.txt root.txt", "~/lab", ["USER", A + "  user.txt", "ROOT", B + "  root.txt"], ""),
+    ("user.txt", "~/lab", ["USER", A + "  user.txt"], ""), ("./root.txt", "~/lab", ["ROOT", B + "  root.txt"], ""),
+    ("../lab/user.txt", "~/lab", ["USER", A + "  user.txt"], ""), ("loot/USER.TXT", "~/lab/loot", ["USER", C + "  USER.TXT"], ""),
+    ("loot/USER.TXT root.txt", "~/lab", ["USER", C + "  loot/USER.TXT", "ROOT", B + "  root.txt"], ""),
+    ("user.txt loot/USER.TXT", "~/lab", ["USER", A + "  user.txt", "USER", C + "  loot/USER.TXT"], ""),
+    ("{home}/lab/root.txt {home}/ctf/inkblot/content/user.txt", "~", ["ROOT", B + "  lab/root.txt", "USER", B + "  ctf/inkblot/content/user.txt"], ""),
+    ("{home}/ctf/inkblot/content/user.txt", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
+    ("link/user.txt", "~/lab/link", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
+    ("gone/user.txt root.txt", "~/lab", ["ROOT", B + "  root.txt"], "gone/user.txt is not there"),
+    ("gone/user.txt", None, [], "gone/user.txt is not there"), ("shut/user.txt", None, [], "shut/user.txt is not readable"),
+    ("sealed/user.txt user.txt", "~/lab", ["USER", A + "  user.txt"], "sealed/user.txt is not readable"),
+    ("folder/user.txt", "~/lab/folder/user.txt", ["USER", A + "  user.txt", "ROOT", "not here"], ""),
+    ("{home}/ctf/inkblot", "~/ctf/inkblot", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  content/user.txt", "ROOT", "not yet"], ""),
+    ("pipe/user.txt", None, [], "pipe/user.txt is no file"), ("nowhere/user.txt", None, [], "nowhere/user.txt is a link that leads nowhere"),
+    ("list/user.txt", "~/lab/list", ["USER", "not a flag by its looks  user.txt"], None), ("list/root.txt", "~/lab/list", ["ROOT", "empty  root.txt"], None),
+    ("notes.txt", None, [], "notes.txt is not called user.txt or root.txt"), ("user.txt notes.txt", None, [], "notes.txt is not called user.txt or root.txt"),
+    ("user.txt inkblot", None, [], "a box or files, not both (flags --help)"), ("user root.txt", None, [], "no user.txt among those files"),
+    ("inkblot other", None, [], "one box at a time (flags --help)"), ("--all", None, [], "unknown option: --all (flags --help)"),
+]
+
+
+def lab(box):
+    """A folder with everything that can be named in it."""
+    for path, data in (("user.txt", A), ("root.txt", B), ("loot/USER.TXT", C), ("sealed/user.txt", C), ("shut/user.txt", C),
+                       ("list/user.txt", "admin\nguest\n"), ("list/root.txt", ""), ("notes.txt", A), ("folder/user.txt/user.txt", A)):
+        box.put("../../lab/" + path, data)
+    box.put("content/user.txt", B)
+    top = os.path.join(box.home, "lab")
+    for d in ("pipe", "nowhere"):
+        os.mkdir(os.path.join(top, d))
+    os.mkfifo(os.path.join(top, "pipe", "user.txt"))
+    os.symlink("/mnt/gone/user.txt", os.path.join(top, "nowhere", "user.txt"))
+    os.symlink(os.path.join(box.dir, "content"), os.path.join(top, "link"))
+    os.chmod(os.path.join(top, "sealed", "user.txt"), 0)
+    os.chmod(os.path.join(top, "shut"), 0)
+    return top
+
+
+def named(case):
+    typed, title, want, says = case
+    if os.getuid() == 0 and re.search("sealed|shut", typed):
+        return
+    with Box() as box:
+        top = lab(box)
+        args = typed.format(home=box.home).split()
+        rc, out, err = box.flags(*args, cwd=top)
+        text = out.decode()
+        got = [word for row in re.findall(r"^   (BOX|USER|ROOT) +(.*)$", text, re.M) for word in row]
+        both = {"USER", "ROOT"} <= {want[i] for i in range(0, len(want), 2) if not want[i + 1].startswith("not ")}
+        after_ = "next" in rows(out)
+        check(rc == (0 if says == "" else 1) and err.decode() == ("flags: %s\n" % says if says else "") and got == want
+              and (text.split("\n")[1].split() == ["FLAGS", title] if title else not out)
+              and ("both flags" in text) == both and after_ == ("BOX" in want) and "!" not in text, "files by name: flags " + typed, (rc, out, err))
+        # Alone, as ever.
+        if typed == "loot/USER.TXT root.txt":
+            rc, out, err = box.flags("user", *args, cwd=top)
+            check((rc, out, err) == (0, C.encode() + b"\n", b""), "one flag of files by name", (rc, out, err))
+        if typed == "gone/user.txt root.txt":
+            rc, out, err = box.flags("root", *args, cwd=top)
+            check((rc, out, err) == (1, B.encode() + b"\n", b"flags: gone/user.txt is not there\n"), "one flag, beside a file that is not there", (rc, out, err))
+
+
+def names():
+    each(named, FILES)
 
 
 # -------------------------------------------------------------------- same
@@ -649,8 +690,6 @@ def same():
             check(mine == (rc, out, re.sub(rb"^riso: ", b"flags: ", err, flags=re.M)), "riso flags %s, from ~/%s" % (" ".join(args), where), (mine, (rc, out, err)))
             check(b"riso flags" not in mine[1] + mine[2] and b"riso:" not in mine[2], "flags calls itself riso: %s" % args, mine)
     each(one, lines)
-
-
 
 
 # ------------------------------------------------------------------- clean
@@ -792,7 +831,7 @@ def ends():
 
 
 if __name__ == "__main__":
-    parts = {"exact": exact, "same": same, "clean": clean, "ends": ends}
+    parts = {"exact": exact, "names": names, "same": same, "clean": clean, "ends": ends}
     chosen = [a for a in sys.argv[1:] if a in parts] or list(parts)
     for part in chosen:
         before = len(faults)

@@ -1424,9 +1424,9 @@ flags_look() { # [seconds, when that is all the time there is]
         elif [ "$_boxes" -ef "$F_DIR" ]; then set --; _looks="1 1"
         else set -- -samefile "$_boxes" -prune -o; fi
         case $(cd -- "$_boxes" 2>/dev/null && pwd -P)/ in
-            "$(cd -- "$F_DIR" && pwd -P)"/*) F_MISSED="the boxes are left out: $F_CMD BOX" ;;
+            "$(cd -- "$F_DIR" 2>/dev/null && pwd -P)"/*) F_MISSED="the boxes are left out: $F_CMD BOX" ;;
         esac
-        _all=$(cd -- "$F_DIR" && _cut=0 && IFS=: && for _look in $_looks; do
+        _all=$(cd -- "$F_DIR" 2>/dev/null && _cut=0 && IFS=: && for _look in $_looks; do
             LC_ALL=C timeout "${_look% *}" find -L . -maxdepth "${_look#* }" -name '.?*' -prune -o "$@" \
                 \( -type f -o -type l \) \( -iname user.txt -o -iname root.txt \) -print 2>&1
             [ $? -ne 124 ] || _cut=1
@@ -1605,7 +1605,8 @@ cmd_flags() { # [user|root] [box, folder or files]
             fi
             row "$(upper "$_f")" "$F_FLAG" "$F_NOTE${_when:+ $dot $_when}" "$_ink"
         else
-            [ -n "$F_FILE" ] || [ -z "$F_HERE" ] || F_NOTE="not here"
+            # A box has its flags one day; any other folder has them or not.
+            [ -n "$F_FILE" ] || { [ -n "$_box" ] && [ -z "$F_HERE" ]; } || F_NOTE="not here"
             [ -z "$_when" ] || [ -n "$F_FILE" ] || F_NOTE="not saved"
             row "$(upper "$_f")" "$F_NOTE" "$(plain "${F_FILE#./}")${_when:+${F_FILE:+ $dot }$_when}" "$c_d"
             case $F_NOTE:$_in/$F_FILE in
