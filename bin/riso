@@ -1684,12 +1684,12 @@ $_rows
 END
     case $_same$_sure in 1*) _next= ;; *user*root*|*root*user*) _sure=both; F_MISSED= ;; esac
     flags_tell
-    if [ "$_sure" = both ] || [ -n "$_same$F_MISSED$F_TELL$_next" ]; then say; fi
+    if [ "$_sure" = both ] || [ -n "$_same$F_MISSED$F_TELL" ]; then say; fi
     [ "$_sure" != both ] || ticked "both flags"
     [ -z "$_same" ] || told "$F_SAME"
     [ -z "$F_MISSED" ] || told "$F_MISSED"
     [ -z "$F_TELL" ] || told "$F_TELL"
-    [ -z "$_next" ] || row next "$_next"
+    [ -z "$_next" ] || { say; row next "$_next"; }
     say
     [ "$_shown" -gt 0 ] && [ -z "$F_LOST" ]
 }
