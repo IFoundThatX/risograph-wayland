@@ -350,7 +350,7 @@ They live in `~/.config/risograph/settings`.
 ## When something is off
 
 - **No bar, no desk.** If the shell cannot start, the wallpaper comes up
-  with a red bar on top that says why, with buttons to try again, open a
+  with a line on top that says why, with red buttons to try again, open a
   terminal or read the log; `SUPER Enter` opens a terminal as always.
 - `riso doctor` checks the packages (Quickshell's version, Qt's Wayland
   plugin), fonts, themes, wallpaper, settings, the running shell and PAM,
@@ -376,7 +376,7 @@ python3 verify/ports.py      # extractPorts lists each open port once
 python3 verify/rollback.py   # the rollback leaves your own lines alone
 python3 verify/spacing.py    # every gap in the shell is one of the scale's
 python3 verify/centred.py    # labels and icons in the middle, rows on two lines
-python3 verify/printed.py    # one left edge and one column of names, at any width
+python3 verify/printed.py    # one left edge and one column of names, tmux's foot
 ```
 
 `centred.py` draws the shell's parts, its panels, the desk card, the messages
