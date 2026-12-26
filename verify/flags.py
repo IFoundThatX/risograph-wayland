@@ -620,6 +620,7 @@ FILES = [
     ("user.txt loot/USER.TXT", "~/lab", ["USER", A + "  user.txt", "USER", C + "  loot/USER.TXT"], ""),
     ("{home}/lab/root.txt {home}/ctf/inkblot/content/user.txt", "~", ["ROOT", B + "  lab/root.txt", "USER", B + "  ctf/inkblot/content/user.txt"], ""),
     ("{home}/ctf/inkblot/content/user.txt", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
+    ("{home}/ctf/other/loot/user.txt", "~/ctf/other/loot", ["BOX", "other", "USER", C + "  user.txt"], ""),
     ("link/user.txt", "~/lab/link", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
     ("gone/user.txt root.txt", "~/lab", ["ROOT", B + "  root.txt"], "gone/user.txt is not there"),
     ("gone/user.txt", None, [], "gone/user.txt is not there"), ("shut/user.txt", None, [], "shut/user.txt is not readable"),
@@ -641,6 +642,7 @@ def lab(box):
                        ("list/user.txt", "admin\nguest\n"), ("list/root.txt", ""), ("notes.txt", A), ("folder/user.txt/user.txt", A)):
         box.put("../../lab/" + path, data)
     box.put("content/user.txt", B)
+    box.put("../other/loot/user.txt", C)
     top = os.path.join(box.home, "lab")
     for d in ("pipe", "nowhere"):
         os.mkdir(os.path.join(top, d))
@@ -663,10 +665,10 @@ def named(case):
         text = out.decode()
         got = [word for row in re.findall(r"^   (BOX|USER|ROOT) +(.*)$", text, re.M) for word in row]
         both = {"USER", "ROOT"} <= {want[i] for i in range(0, len(want), 2) if not want[i + 1].startswith("not ")}
-        after_ = "next" in rows(out)
+        after_ = "next" in rows(out)            # the target's, and no other's
         check(rc == (0 if says == "" else 1) and err.decode() == ("flags: %s\n" % says if says else "") and got == want
               and (text.split("\n")[1].split() == ["FLAGS", title] if title else not out)
-              and ("both flags" in text) == both and after_ == ("BOX" in want) and "!" not in text, "files by name: flags " + typed, (rc, out, err))
+              and ("both flags" in text) == both and after_ == ("inkblot  HARD  Hack The Box" in want) and "!" not in text, "files by name: flags " + typed, (rc, out, err))
         # Alone, as ever.
         if typed == "loot/USER.TXT root.txt":
             rc, out, err = box.flags("user", *args, cwd=top)
@@ -691,8 +693,7 @@ def same():
         args, where = line
         with Box() as box:
             lab(box)
-            for d in ("empty", "ctf/other"):
-                os.makedirs(os.path.join(box.home, d))
+            os.makedirs(os.path.join(box.home, "empty"))
             args = [a.format(home=box.home) for a in args]
             mine = box.flags(*args, cwd=os.path.join(box.home, where))
             rc, out, err = box.flags("flags", *args, cwd=os.path.join(box.home, where), by=[RISO])
