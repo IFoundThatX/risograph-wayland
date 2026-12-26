@@ -225,12 +225,17 @@ Item {
             width: Math.max(masthead.width, rule + hints.implicitWidth + 2 * inset + Theme.border)
             height: hints.implicitHeight + 2 * (inset + Theme.border)
 
-            Rectangle {
+            // The left end of a whole rounded one: see ui/Head.
+            Item {
                 width: start.rule
                 height: start.height
-                color: Theme.yellow
-                topLeftRadius: Theme.radius
-                bottomLeftRadius: Theme.radius
+                clip: true
+                Rectangle {
+                    width: 2 * Theme.radius
+                    height: parent.height
+                    radius: Theme.radius
+                    color: Theme.yellow
+                }
             }
             Column {
                 id: hints

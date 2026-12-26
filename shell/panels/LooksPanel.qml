@@ -107,15 +107,11 @@ Sheet {
 
                         // A tiny desktop: the bar with the red tile, the box in
                         // its middle, and two windows side by side.
-                        Rectangle {
+                        Head {
                             id: miniBar
-                            x: Theme.border
-                            y: Theme.border
-                            width: parent.width - 2 * x
                             height: 18
                             color: swatch.pal.CARD
-                            topLeftRadius: Theme.radius - Theme.border
-                            topRightRadius: Theme.radius - Theme.border
+                            edge: swatch.edge
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: swatch.pal.LINE }
                             Rectangle { x: 14; y: 4; width: 8; height: 8; radius: 2; color: swatch.pal.RED }
                             Rectangle { x: 26; y: 6; width: 28; height: 4; radius: 2; color: swatch.pal.FG }

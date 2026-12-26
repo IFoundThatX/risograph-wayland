@@ -64,15 +64,10 @@ Raised {
     HoverHandler { id: hover }
 
     // ── The strip ─────────────────────────────────────────────────────────
-    Rectangle {
+    Head {
         id: head
-        x: Theme.border
-        y: Theme.border
-        width: parent.width - 2 * Theme.border
         height: from.cap + 2 * Theme.apart + Theme.border
         color: root.strip
-        topLeftRadius: Theme.radius - Theme.border
-        topRightRadius: Theme.radius - Theme.border
         clip: true
 
         Halftone {
