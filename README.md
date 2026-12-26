@@ -51,6 +51,8 @@ its address, its name and how long you have been at it.
   while one runs; tmux passes that title on and gets a status bar to match.
   `riso` and `flags` complete with Tab in bash and zsh.
 
+![Six screens in both themes: the target panel, the launcher, looks, the key sheet, the lock and the ROOT OWNED stamp](docs/panels.jpg)
+
 ## Install
 
 On Kali, Parrot 7 or Debian 13, as your user (not root):
@@ -314,6 +316,13 @@ They live in `~/.config/risograph/settings`.
   monitor, keep their own. `riso display 2560x1440` sets any other (a
   virtual GPU takes any mode) and keeps it for the next login;
   `riso display auto` picks the best again.
+- **Larger type.** Only the desk's card grows with the screen; the bar, the
+  panels and the terminals keep their size, and a larger screen shows more.
+  To have all of it larger, on a 4K monitor or for a video that is watched
+  small, write `output * scale 1.5` (or `2`) into
+  `~/.config/sway/config.d/00-yours.conf` and log in again: letters and
+  frames stay sharp. The panels need 1280x720 after the division, which a
+  screen of 2560x1440 still has at 2.
 - **Guest tools.** `spice-vdagent`, `VBoxClient` or `vmware-user` start with
   the session when installed, for the shared clipboard. Xwayland is on for
   them, and for the X11 tools a CTF needs.
@@ -369,9 +378,9 @@ python3 verify/centred.py    # labels and icons in the middle, rows on two lines
 python3 verify/printed.py    # one left edge and one column of names, at any width
 ```
 
-`centred.py` draws the shell's parts, its panels, the desk card and a notice
-without a screen, and measures them by the ink that is seen. The bar as a
-whole, the messages, the owned stamp and the lock need a session: those were
+`centred.py` draws the shell's parts, its panels, the desk card, the messages
+and a notice without a screen, and measures them by the ink that is seen. The
+bar as a whole, the owned stamp and the lock need a session: those were
 measured on virtual screens from 1280x720 to 2560x1440, in both themes.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
