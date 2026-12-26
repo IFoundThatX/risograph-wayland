@@ -1223,7 +1223,7 @@ box_of() { # folder
     _bo_in=$(folder CASES)
     for _bo_c in "${_bo_in%/}" "$(CDPATH= cd -- "$_bo_in" 2>/dev/null && pwd -P)"; do
         [ -n "$_bo_c" ] || continue
-        for _bo in "$1" "$(CDPATH= cd -- "$1" 2>/dev/null && pwd -P)"; do
+        for _bo in "$1" "$({ CDPATH= cd -- "$1" && pwd -P; } 2>/dev/null)"; do
             case $_bo in "$_bo_c"/[!.]*)
                 _bo=${_bo#"$_bo_c"/}; _bo=${_bo%/}/
                 B_DIR=${_bo_in%/}/${_bo%%/*}; B_IN=./${_bo#*/}
@@ -1247,7 +1247,8 @@ flags_dir() { # [box or folder]
     elif box_of "$PWD"; then
         F_DIR=$B_DIR; F_NEAR=$B_IN
     else
-        F_DIR=$PWD; F_HERE=1
+        _fd_pwd=${PWD:-.}       # empty in a folder that is gone
+        F_DIR=$_fd_pwd; F_HERE=1
         flags_look
         if flags_held; then return; fi
         _fd_here=$F_FOUND
@@ -1261,7 +1262,7 @@ flags_dir() { # [box or folder]
                 die "no user.txt or root.txt here, and no target with a name ($F_CMD BOX, or a folder)"
             die "no user.txt or root.txt here, and $(plain "$(tilde "$F_DIR")") is not there (riso case makes it)"
         fi
-        F_DIR=$PWD; F_HERE=1; F_NOR=; F_MISSED=; F_FOUND=$_fd_here
+        F_DIR=$_fd_pwd; F_HERE=1; F_NOR=; F_MISSED=; F_FOUND=$_fd_here
         return
     fi
     flags_open
