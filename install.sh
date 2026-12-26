@@ -481,13 +481,17 @@ done
 sed -n 's/^VERSION=/VERSION=/p' "$REPO/bin/riso" > "$RDATA/VERSION"
 ok "$(tilde "$RDATA")"
 
-# riso, and extractPorts for the nmap scans (a function of the same name in
-# the shell's rc file still wins over it). One of yours there, a file or a
-# link, is kept for the rollback.
-for b in riso extractPorts; do
-    save "$HOME/.local/bin/$b"
-    ln -sfn "$RDATA/bin/$b" "$HOME/.local/bin/$b"
-    ok "~/.local/bin/$b"
+# riso; extractPorts for the nmap scans; and flags for user.txt and root.txt,
+# which is riso under another name. An alias or a function of the same name in
+# the shell's rc file still wins. A file or a link of yours there is kept for
+# the rollback.
+for b in riso extractPorts flags; do
+    f=$HOME/.local/bin/$b; to=$b; yours=
+    [ "$b" != flags ] || to=riso
+    save "$f"
+    ! noted saved "$f" || yours=" (yours is kept for the rollback)"
+    ln -sfn "$RDATA/bin/$to" "$f"
+    ok "~/.local/bin/$b$yours"
 done
 
 FONTS=$DATA/fonts/risograph

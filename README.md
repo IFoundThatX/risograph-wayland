@@ -10,7 +10,7 @@ Everything on screen is about the box you are on. Set it once and the bar,
 the desk, the terminals, the prompt, tmux and the screenshot folder all know
 its address, its name and how long you have been at it.
 
-![Two terminals side by side: riso target and riso flags on the left, extractPorts on the right](docs/terminals.png)
+![Two terminals side by side: riso target and flags on the left, extractPorts on the right](docs/terminals.png)
 
 ## What is on screen
 
@@ -83,7 +83,7 @@ and the installer says so if apt has none new enough.
 | `--no-tmux` | leave the tmux config alone |
 
 What it writes: the program and its files in `~/.local/share/risograph`,
-`riso` and `extractPorts` in `~/.local/bin`, the fonts in
+`riso`, `extractPorts` and `flags` in `~/.local/bin`, the fonts in
 `~/.local/share/fonts/risograph`, `~/.config/sway/` (`config`, `risograph/`
 with the theme and the screen modes, and `config.d/00-yours.conf` to start
 your own), `~/.config/risograph/` (`settings`, and `wallpapers/` for your
@@ -133,8 +133,8 @@ backup and keeps your settings.
    holds notifications meanwhile.
 6. **User owned** and **Root owned** in the target panel stamp the screen and
    keep the time each flag took. Owning one again only replays the stamp.
-7. Save the flags as `user.txt` and `root.txt`, anywhere in the box's folder,
-   and `riso flags` shows both, dressed as `extractPorts` does its ports:
+7. Save the flags as `user.txt` and `root.txt`, and `flags` shows them as
+   `cat root.txt user.txt` would, dressed as `extractPorts` does its ports:
 
    ```text
     FLAGS   ~/ctf/inkblot
@@ -146,23 +146,28 @@ backup and keeps your settings.
       ✓ both flags
    ```
 
-   It shows the box whose folder you are in, else the target's; name another
-   box, or any folder, to see that one's. `riso flags user` or
-   `riso flags root` prints that flag alone, to pipe on.
+   It takes the two where you are. One that is not there comes from the rest
+   of the box you are in, wherever in it you saved it; outside the boxes,
+   with neither there, both come from the target's. The first line names the
+   folder, and a line says so when the target's box has flags of its own.
+
+   ```sh
+   flags root.txt user.txt    # these files
+   flags inkblot              # a box, or any folder, and what is below it
+   flags user                 # the user flag alone, to pipe on
+   ```
 
    A flag is a line of its own: 32, 40 or 64 hex digits, or `HTB{...}` and
    its like. What only may be one shows without the ink and says why: a hash
-   in a saved page, a word of no known form, or one of two that differ (a box
-   started again has new ones; the newest shows). Those are not printed
-   alone, and a sure one deeper in the folder comes first. Of a file with no
-   flag in it, nothing is shown.
-
-   Outside the folder of the boxes, a `user.txt` or `root.txt` where you are
-   counts when the target's box holds no flag, and a line says so.
+   in a saved page, or a word of no known form. So does a flag when another
+   file of the box holds a different one, as after a restart: the one where
+   you are shows, else the newest, and the other is named. None of these is
+   printed alone, and a sure one elsewhere in the box comes first. Of a file
+   with no flag in it, nothing is shown.
 
    The **Flags** button of the target panel and "Show the flags" in the
-   launcher open the same list. For a shorter command, put
-   `alias flags='riso flags'` in your `~/.bashrc` or `~/.zshrc`.
+   launcher open the target's. `riso flags` is the same command, for a shell
+   where `flags` is an alias or a function of your own.
 
 ## Keys
 
@@ -237,9 +242,9 @@ box
   riso target back [NAME]         the box before, with its clock and flags
   riso case                       the box's folder (cd "$(riso case)")
   riso notes                      open its notes.md (a writeup skeleton)
-  riso flags [BOX|FOLDER]         the flags in its user.txt and root.txt
-      none named: the box you are in, else the target, else this folder
-  riso flags user|root            that one alone, to pipe on
+  flags [BOX|FOLDER|FILE...]      what user.txt and root.txt hold
+      none named: the two where you are, else the box's, else the target's
+  flags user|root                 that one alone, to pipe on
   riso htb [--window|--forget]    Hack The Box: machines, start them, flags
 
 capture
@@ -336,7 +341,7 @@ What must not break has a check, run from the repository. Each makes its own
 boxes, scans or files in a temporary folder and touches nothing else:
 
 ```sh
-python3 verify/flags.py      # riso flags prints what the files hold
+python3 verify/flags.py      # flags prints what user.txt and root.txt hold
 python3 verify/target.py     # the box, its clock and /etc/hosts
 python3 verify/ports.py      # extractPorts lists each open port once
 python3 verify/rollback.py   # the rollback leaves your own lines alone

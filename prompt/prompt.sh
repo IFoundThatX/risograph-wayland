@@ -75,9 +75,9 @@ _riso_boxes() {
     command ls -1Lp "${in/#\~/$HOME}/" 2>/dev/null | sed -n 's|/$||p'
 }
 
-# Tab completion for riso, shared by both shells: given the words typed
-# after `riso` before the cursor, print what can come next, one per line (a
-# wallpaper's name may hold a space).
+# Tab completion for riso and for flags (which is `riso flags`), shared by
+# both shells: given the words typed after `riso` before the cursor, print
+# what can come next, one per line (a wallpaper's name may hold a space).
 _riso_subwords() {
     case $#:${1:-} in
         0:*) printf '%s\n' target case notes flags htb shot rec theme wall set get settings \
@@ -171,7 +171,14 @@ if [ -n "${ZSH_VERSION:-}" ]; then
     _riso_complete() {
         compadd -- ${(f)"$(_riso_subwords "${(@)words[2,CURRENT-1]}")"}
     }
-    (( $+functions[compdef] )) && compdef _riso_complete riso
+    # A file or a folder, too: when no box or word goes on like that.
+    _riso_flags_complete() {
+        compadd -- ${(f)"$(_riso_subwords flags "${(@)words[2,CURRENT-1]}")"} || _files
+    }
+    if (( $+functions[compdef] )); then
+        compdef _riso_complete riso
+        compdef _riso_flags_complete flags
+    fi
 else
     _riso_title() { printf '\033]2;%s\007' "${1//[[:cntrl:]]/ }"; }
 
@@ -246,13 +253,16 @@ else
     # Matched here, not by compgen -W, which would run a $(...) in a
     # wallpaper's name. %q escapes a space as the command line needs it.
     _riso_complete() {
-        local cur=${COMP_WORDS[COMP_CWORD]} w
+        local cur=${COMP_WORDS[COMP_CWORD]} w at=1
         COMPREPLY=()
+        [ "${1##*/}" != flags ] || { COMP_WORDS[0]=flags; at=0; }
         while IFS= read -r w; do
             [ -n "$w" ] || continue
             printf -v w %q "$w"
             [[ $w == "$cur"* ]] && COMPREPLY+=("$w")
-        done <<< "$(_riso_subwords "${COMP_WORDS[@]:1:COMP_CWORD-1}")"
+        done <<< "$(_riso_subwords "${COMP_WORDS[@]:at:COMP_CWORD-at}")"
     }
     complete -F _riso_complete riso 2>/dev/null
+    # A file or a folder, too: when no box or word goes on like that.
+    complete -o default -F _riso_complete flags 2>/dev/null
 fi
