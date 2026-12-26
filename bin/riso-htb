@@ -1137,8 +1137,9 @@ class Ui:
         # OS, the level, then the rating, user and root (or the release date),
         # and a cell of air at each end. Too narrow a pane for a name of 12
         # drops the rating, then the OS: the details show both.
-        for os_col, stars_col in ((True, True), (True, False), (False, False)):
-            cols = 14 + (9 if os_col else 0) + (16 if stars_col else 10)
+        dates = kind == "upcoming"
+        for os_col, stars_col in ((True, not dates), (True, False), (False, False)):
+            cols = 14 + (9 if os_col else 0) + (7 if stars_col else 0) + (10 if dates else 9)
             if width - cols >= 12:
                 break
         name_w = max(12, width - cols)
