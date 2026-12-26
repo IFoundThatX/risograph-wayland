@@ -283,6 +283,29 @@ def screens(wide):
     loader.exec_module(htb)
     htb.curses.doupdate, htb.curses.curs_set = lambda: None, lambda _n: None
     wrong, count = [], 0
+    # Before there is a list: no token yet, or the lists on their way.
+    for high, api, busy in ((h, a, b) for h in (12, 20, 40) for a, b in ((None, {}), (types.SimpleNamespace(user=None), {"whoami": "signing in"}))):
+        htb.vpn_up = lambda: True
+        o, screen = htb.Ui.__new__(htb.Ui), Screen(high, wide, htb.curses.error)
+        o.__dict__.update(scr=screen, c={}, flip=False, api=api, token="", tab=0, filter="", busy=busy, tick=0, modal=None, later=None, status=("", "info", 0), run=None, starting=None,
+                          sel=dict(active=0), top=dict(active=0), lists=dict(active=None, retired=None, upcoming=None), profiles={}, want_profile=(None, 0), profile_wait={}, source="")
+        if not api:
+            o.boot()
+        o.draw()
+        rows, count = ["".join(r) for r in screen.cells], count + 1
+
+        def no(what, y=4):
+            wrong.append("riso htb, %dx%d, %s: %s\n      |%s" % (wide, high, "no token" if not api else "loading", what, rows[y]))
+        if any("│" in r for r in rows):
+            no("a line between two panes that are not there")
+        for y in range(4, high - 2):
+            text = rows[y].rstrip()
+            if text and (text[0] != " " or text[1] == " " or len(text) > min(wide - 1, 73)):
+                no("a sentence out of its column or too long", y)
+        if not rows[4].strip():
+            no("nothing on the first row")
+        if not api and (not rows[high - 1].startswith(" App Token: ") or sum(r.count("App Tokens") for r in rows) != 1):
+            no("the prompt, or where to make a token, is not said once", high - 1)
     for vpn, high, tab, running, modal in ((v, h, t, r, m) for v in (True, False) for h in (12, 20, 40) for t in range(3) for r in (False, True) for m in (None, {"kind": "help"})):
         htb.vpn_up = lambda: vpn
         o, screen = htb.Ui.__new__(htb.Ui), Screen(high, wide, htb.curses.error)

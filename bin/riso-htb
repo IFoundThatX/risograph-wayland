@@ -118,8 +118,9 @@ class Htb:
             if status >= 500:
                 raise ApiError("Hack The Box is having trouble (HTTP %d): try again later" % status)
         except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as err:
+            # The words of an error, without its number: "Connection refused".
             reason = getattr(err, "reason", err)
-            raise ApiError("no answer from Hack The Box (%s)" % reason)
+            raise ApiError("no answer from Hack The Box (%s)" % (getattr(reason, "strerror", None) or reason))
         try:
             payload = json.loads(raw.decode("utf-8", "replace") or "{}")
         except ValueError:
@@ -576,8 +577,9 @@ class Ui:
             self.modal["lead"] = why
             self.dirty = True
             return
-        self.show({"kind": "token", "prompt": "App Token (" + TOKEN_PAGE + "):", "lead": why,
-                   "text": "", "hidden": True})
+        # Without a client the whole page says where to make one.
+        self.show({"kind": "token", "prompt": "App Token (" + TOKEN_PAGE + "):" if self.api else "App Token:",
+                   "lead": why, "text": "", "hidden": True})
 
     # Open a prompt. One being typed in is not wiped by a question that comes
     # from a result: that question waits for it to close.
@@ -1025,12 +1027,12 @@ class Ui:
         body_top, body_bottom = 4, h - 3
         self.list_rows = body_bottom - body_top
         helping = self.modal and self.modal["kind"] == "help"
-        # The details beside the list while they get room enough; a narrow
-        # window shows the list alone. The sheet of the keys has the body to
-        # itself: around it only ends of words would show.
+        # The details beside the list once there is one, while they get room
+        # enough; a narrow window shows the list alone. The sheet of the keys
+        # has the body to itself: around it only ends of words would show.
         if helping:
             pass
-        elif w - split - 3 >= 28:
+        elif self.api and self.lists.get(self.kind) and w - split - 3 >= 28:
             self.draw_list(body_top, 0, split - 1, self.list_rows)
             for y in range(body_top, body_bottom):
                 self.put(y, split, G["vrule"], self.a("dim"))
@@ -1108,10 +1110,11 @@ class Ui:
             lines = [("Hack The Box needs an App Token.", curses.A_BOLD), ("", 0),
                      ("Make one at app.hackthebox.com:", self.a("dim")),
                      ("Profile > Settings > App Tokens > Create.", self.a("dim")),
-                     ("", 0),
-                     ("Paste it below. It is kept in", self.a("dim")),
-                     ("~/.config/risograph/htb-token, readable", self.a("dim")),
-                     ("by you only, and never shown on screen.", self.a("dim"))]
+                     ("", 0)]
+            # No longer than reads well, as the sentences riso prints.
+            lines += [(line, self.a("dim")) for line in textwrap.wrap(
+                "Paste it below. It is kept in ~/.config/risograph/htb-token, readable by you only, "
+                "and never shown on screen.", min(72, width - 2), break_on_hyphens=False)]
             # Only what fits the body: the rows under it are the prompt's.
             for i, (text, attr) in enumerate(lines[:rows]):
                 self.put(top + i, left + 1, text, attr, width - 2)
