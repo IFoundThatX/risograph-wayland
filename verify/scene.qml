@@ -10,7 +10,8 @@ import qs.panels
 
 // What verify/centred.py measures: the shell's parts, its panels, the desk's
 // card and a notice, drawn one after the other without a screen. Of each it
-// leaves a picture and a list of what stands where. Never installed.
+// leaves a picture and a list of what stands where. Or, live, the bar and what
+// else is always there, going from state to state. Never installed.
 ShellRoot {
     id: root
 
@@ -80,6 +81,11 @@ ShellRoot {
             Status {}
         }
     }
+    // All of the bar, as wide as on a screen of so many pixels.
+    Component {
+        id: strip
+        Strip { property int room: 1280; width: room - 2 * Theme.edge; height: Theme.barHeight - Theme.borderLarge; tabs: root.tabs }
+    }
     // The box in less and less room, as the bar's ends leave it.
     Component {
         id: squeezed
@@ -118,6 +124,98 @@ ShellRoot {
         NoticeCard { width: 396; modelData: message }
     }
 
+    // ── Live ──────────────────────────────────────────────────────────────
+    // The bar on five screens, the box in rooms of its own and the desk's card
+    // go from one state to the next, as they do in use. A second set is made
+    // anew in each: what is on the screen must not depend on how it came there.
+    readonly property var wides: [1024, 1280, 1366, 1920, 2560]
+    readonly property var boxes: [["10.10.11.42", "inkblot", "htb", "hard"], ["chal.example-ctf.org", "gauntlet", "ctf", "hard"], ["dead:beef:0000:0000:0250:56ff:feb9:1234", "solidstateenterprise", "htb", "medium"],
+        ["2001:db8:1234:5678:9abc:def0:1234:5678", "superlongmachinename", "htb", "insane"], ["2001:db8:1234:5678:9abc:def0:1234:5678", "", "", ""], ["10.129.231.194", "The-Longest-Box-Name-That-Fits32", "thm", "easy"], ["", "", "", ""]]
+    readonly property var nets: [["192.168.1.48", "wlp0s20f3", false], ["10.10.14.7", "tun0", true], ["", "", false], ["10.0.2.15", "eth0", false]]
+    property var rooms: [0, 0, 0, 0, 0, 0]
+    property var tabs: []
+    property var told: []
+    property int seed: 7
+    function pick(n: int): int {
+        seed = seed * 16807 % 2147483647;
+        return seed % n;
+    }
+
+    Component {
+        id: alive
+        Column {
+            spacing: Theme.gutter
+            Repeater { model: root.wides; Strip { required property int modelData; width: modelData - 2 * Theme.edge; height: Theme.barHeight - Theme.borderLarge; tabs: root.tabs } }
+            Repeater { model: root.rooms.length; TargetChip { required property int index; room: root.rooms[index] } }
+            CaseCard { place: Qt.size(1280, 672) }
+        }
+    }
+
+    function workspaces(many: int, on: int, urgent: int): void {
+        tabs = Array.from({ length: many }, (x, i) => ({ name: String(i + 1), number: i + 1, active: i === on, urgent: i === urgent }));
+    }
+    // One step: every eighth another box, first with its flags and then
+    // without. In between the rooms go down 30 px at a time and up again, each
+    // from a place of its own, and one thing on the bar changes.
+    function step(n: int): void {
+        const flags = Math.floor(n / 56) % 2 === 0;
+        if (n % 8 === 0) box(...boxes[Math.floor(n / 8) % 7], flags, flags);
+        else if (n >= 112 && pick(3) === 0) box(...boxes[pick(7)], pick(2) === 0, pick(3) === 0);
+        rooms = rooms.map((room, k) => { const at = (n + 8 * k) % 46; return 790 - 30 * Math.min(at, 46 - at); });
+        switch (pick(5)) {
+        case 0:
+            Rec.started = Time.epoch - [5, 754, 4000][pick(3)];
+            Rec.pid = Rec.pid > 0 ? 0 : 1;
+            break;
+        case 1:
+            Notifs.waiting = [];
+            Settings.values = Object.assign({}, Settings.values, { DND: Settings.dnd ? "off" : "on" });
+            if (Settings.dnd) Notifs.waiting = Array.from({ length: [0, 3, 12, 120][pick(4)] }, (x, i) => ({ id: i }));
+            break;
+        case 2: {
+            const many = [1, 2, 5, 6, 10][pick(5)];
+            workspaces(many, pick(many), pick(3) ? -1 : pick(many));
+            break;
+        }
+        case 3:
+            Sway.mode = Sway.mode === "default" ? "resize" : "default";
+            break;
+        case 4: {
+            const [lhost, iface, vpn] = nets[pick(4)];
+            Object.assign(Net, { lhost: lhost, iface: iface, vpn: vpn });
+        }
+        }
+    }
+    // Rows and columns take their places just before a frame is drawn, and
+    // what follows from those just before the next.
+    function drawn(then: var): void { speck.grabToImage(() => speck.grabToImage(() => then())); }
+    // The same things, with the same words, on the same places.
+    function alike(a: var, b: var): bool {
+        return a.length === b.length && a.every((it, i) => it.t === b[i].t && it.text === b[i].text && it.hidden === b[i].hidden
+            && ["x", "y", "x2", "y2"].every(side => it[side] === b[i][side] || Math.abs(it[side] - b[i][side]) < 0.05));
+    }
+    function live(n: int): void {
+        if (n === 160) {
+            store.path = out + "/live.json";
+            store.setText(JSON.stringify(told));
+            return Qt.exit(0);
+        }
+        anew.active = false;
+        step(n);
+        drawn(() => {
+            anew.active = true;
+            drawn(() => {
+                const [here, fresh] = [loader, anew].map(from => {
+                    const kept = [];
+                    walk(from, -1, 1, kept, from);
+                    return kept;
+                });
+                told.push({ n: n, box: [Target.ip, Target.name, Target.level, Target.ownUser > 0, Target.ownRoot > 0], here: here, fresh: alike(here, fresh) ? null : fresh });
+                live(n + 1);
+            });
+        });
+    }
+
     // ── One after the other ───────────────────────────────────────────────
     function box(ip: string, name: string, platform: string, level: string, user: bool, rooted: bool): void {
         const now = Math.floor(Date.now() / 1000), start = ip === "" ? 0 : now - 4330;
@@ -125,17 +223,36 @@ ShellRoot {
     }
     function none(): void { box("", "", "", "", false, false); }
     function ink(): void { box("10.10.11.42", "inkblot", "htb", "hard", true, false); }
+    // The box before this one, left after ten minutes.
+    function left(name: string): void { Target.boxes = [[String(Target.started), "10.10.11.7", name, "htb", "easy", String(Target.started - 600), "", "", ""]]; }
+    // The first thing in a panel that has a property of that name.
+    function find(item: var, property: string): var {
+        if (item[property] !== undefined) return item[property];
+        for (let i = 0; i < item.children.length; i++) {
+            const found = find(item.children[i], property);
+            if (found) return found;
+        }
+        return null;
+    }
 
     Component.onCompleted: {
         Settings.values = Object.assign({}, Settings.defaults, { THEME: theme, MOTION: "off" });
+        if (Quickshell.env("SCENE_LIVE")) {
+            step(0);
+            loader.sourceComponent = alive;
+            return begin.start();
+        }
         Walls.list = ["bone-skull", "blackbird", "duel", "enso", "halftone-sun", "jolly-roger", "kanbara-snow", "lake-suwa", "red-sky", "samurai-cliff", "sunset-peaks"].map(n => ({ name: n, path: Quickshell.env("SCENE_GREY") }));
         const list = [["parts-buttons", buttons], ["parts-chips", chips], ["parts-keycaps", keycaps], ["parts-tiles", tiles], ["parts-fields", fields]];
         const panel = (name, file, set, after, room) => list.push(["panel-" + name, "panels/" + file + ".qml", set || none, after || null, room || 640]);
         panel("target-none", "TargetPanel");
         panel("target-box", "TargetPanel", ink);
         panel("target-rooted", "TargetPanel", () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
-        panel("target-error", "TargetPanel", ink, item => item.error = "An address first: 10.10.11.42 or box.htb");
-        panel("target-back", "TargetPanel", () => { ink(); Target.boxes = [[String(Target.started), "10.10.11.7", "blackfield", "htb", "easy", String(Target.started - 600), "", "", ""]]; });
+        panel("target-error", "TargetPanel", ink, item => { find(item, "input").text = ""; item.submit(); });
+        // Two words riso would take for a command and for an address.
+        panel("target-refused", "TargetPanel", ink, item => { find(item, "input").text = "clear the box"; item.submit(); });
+        panel("target-back", "TargetPanel", () => { ink(); left("blackfield"); });
+        panel("target-again", "TargetPanel", () => { ink(); left("Inkblot"); });
         panel("looks", "LooksPanel", () => Target.boxes = []);
         panel("looks-small", "LooksPanel", none, null, 520);
         panel("looks-mid", "LooksPanel", none, null, 688);
@@ -152,6 +269,7 @@ ShellRoot {
         panel("launcher", "Launcher", ink);
         panel("launcher-typed", "Launcher", ink, item => item.query = "copy");
         panel("launcher-nothing", "Launcher", ink, item => item.query = "no such thing");
+        panel("launcher-again", "Launcher", () => { ink(); left("inkblot"); }, item => item.query = "back");
         for (const [width, height] of screens) {
             const card = (name, set) => list.push(["card-" + name + "-" + height, "desk/CaseCard.qml", set, item => item.place = Qt.size(width, height - Theme.barHeight), 0, height]);
             card("none", none);
@@ -170,6 +288,16 @@ ShellRoot {
         list.push(["bar-none", bar, () => { none(); Settings.values = Object.assign({}, Settings.values, { DND: "on" }); }]);
         list.push(["notice", notice, none]);
         list.push(["notice-long", notice, () => { message.appName = "An application with a name that is longer than its strip"; message.summary = "A summary that goes on for longer than a line of the card and so takes two"; message.body = "And a body of some lines, as a chat would send: the port is open, the service answers, and nobody has looked at it since the box came out.\nA second one."; }]);
+        // The whole bar: quiet, then with all it can hold, the tabs closer
+        // together for that, and on a wide screen.
+        list.push(["bar-whole-first", strip, () => { none(); workspaces(1, 0, -1); }, null, 1280]);
+        list.push(["bar-whole-full", strip, () => {
+            box("10.10.11.42", "inkblot", "htb", "hard", true, true);
+            workspaces(10, 5, 2);
+            Object.assign(Rec, { started: Time.epoch - 754, pid: 1 });
+            Notifs.waiting = Array.from({ length: 12 }, (x, i) => ({ id: i }));
+        }, null, 1280]);
+        list.push(["bar-whole-wide", strip, () => { workspaces(10, 0, -1); Sway.mode = "resize"; }, null, 1920]);
         steps = list;
         next.start();
     }
@@ -190,8 +318,24 @@ ShellRoot {
                 y: 16
             }
         }
+        Loader {
+            id: anew
+            y: 1000
+            active: false
+            sourceComponent: alive
+        }
+        Rectangle {
+            id: speck
+            width: 1
+            height: 1
+        }
     }
 
+    Timer {
+        id: begin
+        interval: 30
+        onTriggered: root.live(0)
+    }
     Timer {
         id: next
         interval: 30
@@ -220,7 +364,7 @@ ShellRoot {
             stage.width = width;
             stage.height = height;
             const kept = [];
-            root.walk(loader, -1, 1, kept);
+            root.walk(loader, -1, 1, kept, stage);
             store.path = root.out + "/" + name + ".json";
             // Where a message stands on each of the screens.
             const lifts = item.lift ? root.screens.map(s => [s[1], item.lift(s[1])]) : [];
@@ -239,14 +383,27 @@ ShellRoot {
 
     // ── What stands where ─────────────────────────────────────────────────
     FontMetrics { id: face }
+    // How tall a capital is, asked once for each font.
+    property var heights: ({})
+    function capital(font: font): real {
+        const key = font.family + font.pixelSize + "/" + font.weight;
+        if (!(key in heights)) {
+            face.font = font;
+            heights[key] = num(face.tightBoundingRect("H").height);
+        }
+        return heights[key];
+    }
 
     function num(v: real): real { return Math.round(v * 1000) / 1000; }
-    function walk(item: var, parent: int, alpha: real, kept: var): void {
+    function walk(item: var, parent: int, alpha: real, kept: var, origin: var): void {
         for (let i = 0; i < item.children.length; i++) {
             const c = item.children[i];
-            if (!c.visible || c.opacity === 0) continue;
-            const p = c.mapToItem(stage, 0, 0), q = c.mapToItem(stage, c.width, c.height), s = c.mapToItem(stage, c.width, 0);
             const type = String(c).match(/^([A-Za-z0-9]+?)(_QML.*)?\(/);
+            if (!c.visible || c.opacity === 0) {
+                if (type && type[1] === "TargetChip") kept.push({ i: kept.length, p: parent, t: "", hidden: true, room: c.room });
+                continue;
+            }
+            const p = c.mapToItem(origin, 0, 0), q = c.mapToItem(origin, c.width, c.height), s = c.mapToItem(origin, c.width, 0);
             const r = { i: kept.length, p: parent, t: type ? type[1] : "", x: num(p.x), y: num(p.y), x2: num(q.x), y2: num(q.y), a: num(alpha * c.opacity) };
             // A turned one: where it would stand if it were straight.
             if (Math.abs(s.y - p.y) > 0.01) {
@@ -261,10 +418,9 @@ ShellRoot {
             if (c.elev !== undefined && c.fill !== undefined && c.shift !== undefined)
                 r.box = { border: c.border, radius: c.radius, shift: num(c.shift), elev: c.elev, solid: c.fill.a > 0.99 && c.opacity * alpha > 0.99 };
             if (c.text !== undefined && c.font !== undefined && c.contentWidth !== undefined && c.text !== "") {
-                face.font = c.font;
                 r.text = String(c.text);
                 r.size = c.font.pixelSize;
-                r.cap = num(face.tightBoundingRect("H").height);
+                r.cap = capital(c.font);
                 r.base = num(p.y + c.baselineOffset);
                 r.end = num(p.x + (c.leftPadding || 0) + c.contentWidth - c.font.letterSpacing);
                 r.lines = c.lineCount || 1;
@@ -273,7 +429,7 @@ ShellRoot {
                 if (c.name !== undefined && c.font.family === Theme.icons) r.icon = c.name;
             }
             kept.push(r);
-            walk(c, r.i, r.a, kept);
+            walk(c, r.i, r.a, kept, origin);
         }
     }
 }

@@ -9,7 +9,10 @@ written with the scale's names (hair, tight, near, apart, gutter, pad, edge) or
 a frame's or a shadow's, or it follows from other sizes, as what stands in the
 middle does. A number typed in is a fault, but for the few drawings on the list
 below. So is a radius for one corner only: without 3D, Qt cuts that corner out
-of the window (see ui/Head.qml). Standard library only."""
+of the window (see ui/Head.qml). And so is a size, a place or a condition that
+asks another part whether it is shown: Qt says no while what holds it is hidden,
+and the box was gone from the bar for that. Ask what it goes by. Standard library
+only."""
 import os, re, sys
 
 SHELL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shell")
@@ -17,6 +20,8 @@ SCALE = {"hair": 2, "tight": 4, "near": 8, "apart": 12, "gutter": 16, "pad": 20,
 FRAME = {"border", "borderLarge", "elevSmall", "elevMedium", "elevLarge", "column", "barHeight"}
 GAP = re.compile(r"(?<![\w.])((?:\w+\.)*(?:spacing|(?!letter)\w+Spacing|\w*[mM]argins?|\w*[pP]adding|pad[XY]?|\w*Pad|gap|\w*Gap|inset|\w*Inset|\w*Offset|x|y))\s*:\s*([^;{}\n]*)")
 CORNER = re.compile(r"\b(?:top|bottom)(?:Left|Right)Radius\b")
+ASKED = re.compile(r"\b\w+\.visible\b(?!\s*:)")
+SWAYS = ("services/Sway.qml", "n.visible")      # what sway says of a window
 # What has numbers of its own: a drawing, or something on its way in.
 OWN = [
     ("desk/Desk.qml", "anchors.verticalCenterOffset", "10", "the card comes up from there"),
@@ -83,6 +88,9 @@ def main():
             for at, line in enumerate(lines, 1):
                 if CORNER.search(line):
                     fail("%s:%d" % (path, at), "a radius for one corner: without 3D it is a hole in the window")
+                for m in ASKED.finditer(line):
+                    if (path, m[0]) != SWAYS:
+                        fail("%s:%d" % (path, at), "%s is no while what holds it is hidden: ask what it goes by" % m[0])
                 for m in GAP.finditer(line):
                     key, value = m[1], m[2].strip()
                     count += 1

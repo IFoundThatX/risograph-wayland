@@ -16,19 +16,23 @@
                                        size on a screen of 1280x720, the looks
                                        panel on one of 1024x600; a message stands
                                        clear of the desk's card on five screens;
-                                       with little room the bar's box gives up its
-                                       parts in their order
+                                       the bar holds together on five screens, and
+                                       with little room its box gives up its parts
+                                       in their order
     python3 verify/centred.py still    typing in the launcher, a flag taken or an
-                                       error does not move the panel
+                                       error, which the panel says in words of its
+                                       own, does not move the panel; the bar and
+                                       the desk's card, after 160 states one after
+                                       the other, look like new ones in each
     python3 verify/centred.py          all five
     python3 verify/centred.py FOLDER   the same, and the pictures stay there
 
-Quickshell draws the shell's parts, its panels, the bar's chips, the desk's card,
-the messages and a notice (verify/scene.qml) in a home made for it, without a
-screen, in both themes. The pictures are measured by the ink that is seen. The
-bar as a whole and the lock are windows and need a session: they are made of the
-same parts. Needs qs (Quickshell). Standard library only."""
-import collections, json, math, os, shutil, subprocess, sys, tempfile
+Quickshell draws the shell's parts, its panels, the bar, the desk's card, the
+messages and a notice (verify/scene.qml) in a home made for it, without a screen,
+in both themes. The pictures are measured by the ink that is seen. The lock needs
+a session: it is made of the same parts. Needs qs (Quickshell). Standard library
+only."""
+import collections, json, math, os, re, shutil, subprocess, sys, tempfile, types
 from multiprocessing import Pool
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,7 +50,7 @@ def fail(part, where, what):
 
 
 def draw(theme, out):
-    """The scene in one theme: a picture and a list for each step."""
+    """The scene in one theme: a picture and a list for each step. Or live, going from state to state."""
     with tempfile.TemporaryDirectory(prefix="riso-scene.") as top:
         home, data, run, stubs = (os.path.join(top, d) for d in ("home", "home/.local/share", "run", "bin"))
         kept = os.path.join(data, "risograph")
@@ -73,7 +77,7 @@ def draw(theme, out):
             os.chmod(path, 0o755)
         env = {"PATH": stubs + ":/usr/local/bin:/usr/bin:/bin", "HOME": home, "XDG_RUNTIME_DIR": run, "XDG_CACHE_HOME": top + "/cache",
                "XDG_CONFIG_HOME": home + "/.config", "XDG_DATA_HOME": data, "XDG_DATA_DIRS": data, "XDG_STATE_HOME": home + "/.local/state",
-               "LANG": "C.UTF-8", "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software", "SCENE_OUT": out, "SCENE_THEME": theme, "SCENE_GREY": top + "/grey.ppm"}
+               "LANG": "C.UTF-8", "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software", "SCENE_OUT": out, "SCENE_THEME": theme.replace("live", "dark"), "SCENE_LIVE": "1" if theme == "live" else "", "SCENE_GREY": top + "/grey.ppm"}
         p = subprocess.run(["qs", "-p", top + "/shell"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     log = p.stdout.decode(errors="replace")
     if p.returncode or "ERROR" in log:
@@ -269,9 +273,9 @@ def caps(where, scene):
             fail("lines", where, "keycaps of %d letters are %s px wide" % (letters, " and ".join("%g" % w for w in sorted(widths))))
 
 
-def sharp(where, scene):
+def sharp(where, items):
     """A frame stands on whole pixels, or its lines blur."""
-    for it in scene["items"]:
+    for it in items:
         if "box" in it and it["box"]["border"] and not it.get("tilt"):
             off = [v for v in (it["x"], it["y"], it["x2"], it["y2"]) if abs(v - round(v)) > 0.02]
             counts["frames"] += 1
@@ -442,49 +446,130 @@ def apart(theme, scenes, lowest):
                 fail("whole", "%s %s" % (theme, name), "%s stands %.0f px under the card and %d over the screen's end" % (message["name"], tall - lift - message["high"] - end, lift))
 
 
-def gives(theme, scenes):
-    """The box in the bar in less and less room: what goes, in its order, and never more than it must."""
-    for name, scene in scenes.items():
-        if not name.startswith("bar-room-"):
+def gives(where, chips, flags=("user", "root")):
+    """The box on the bar in less and less room, each with what is in it: what goes, in its order, and never more than
+    it must. The one with the most room holds all."""
+    width = lambda it: it["x2"] - it["x"]
+    first, last = None, 0
+    for chip, inside in sorted(chips, key=lambda c: -c[0]["room"]):
+        tags = {i["text"]: t for t in inside if t["t"] == "Tag" for i in inside if i["p"] > t["i"] and "text" in i and i["x2"] <= t["x2"] and i["x"] >= t["x"]}
+        parts = {"difficulty": next((tags[t] for t in ("easy", "medium", "hard", "insane") if t in tags), None),
+                 "time": next((it for it in inside if it.get("icon") == "timer"), None),
+                 "name": next((it for it in inside if it.get("size") == 16 and "icon" not in it), None),
+                 "address": next((it for it in inside if it.get("size") == 14 and "icon" not in it), None)}
+        counts["rooms"] += 1
+        if first is None:
+            if chip.get("hidden"):
+                return fail("whole", where, "the box is gone in %g px" % chip["room"])
+            first = {name: width(it) for name, it in parts.items() if it}
+            stamp = first.get("difficulty", 0) + 8
+            # What stays to the last: the crosshair and the flags taken, with the air and the frame round them.
+            least = 28 + width(next(it for it in inside if it.get("icon") == "crosshair")) + sum(8 + width(tags[t]) for t in flags if t in tags)
+        if chip.get("hidden") or chip["room"] < least - 1:
+            if bool(chip.get("hidden")) != (chip["room"] < least - 1):
+                fail("whole", where, "the box is %s in %g px, and its flags need %g" % ("gone" if chip.get("hidden") else "there", chip["room"], least))
             continue
-        under, where, last = within(scene["items"]), "%s %s" % (theme, name), None
-        for chip in sorted((it for it in scene["items"] if "room" in it), key=lambda it: -it["room"]):
-            inside, wide = list(under(chip["i"])), chip["x2"] - chip["x"]
-            level = next((it for it in inside if it["t"] == "Tag" and any(i.get("text") == "medium" for i in under(it["i"]))), None)
-            title = next((it for it in inside if it.get("size") == 16 and "icon" not in it), None)
-            address = next((it for it in inside if it.get("size") == 14 and "icon" not in it), None)
-            timer = any(it.get("icon") == "timer" for it in inside)
-            counts["rooms"] += 1
-            if last is None:        # the first has room for all
-                whole, stamp = (address["x2"] - address["x"]), level["x2"] - level["x"] + 8
-                named, last = title["x2"] - title["x"] if title else 0, 0
-            if wide > chip["room"] + 1:
-                fail("whole", where, "%g px wide in %g" % (wide, chip["room"]))
-            if not all(any(i.get("text") == flag for i in inside) for flag in ("user", "root")):
-                fail("whole", where, "a flag taken is not there in %g px" % chip["room"])
-            # The parts go in this order: a part that is there has all after it.
-            there = {"difficulty": level, "time": timer, **({"name": title} if named else {}), "address": address}
-            if [bool(t) for t in there.values()] != sorted(bool(t) for t in there.values()):
-                fail("whole", where, "in %g px: only %s" % (chip["room"], ", ".join(n for n, t in there.items() if t)))
-            gone = sum(not t for t in there.values())
-            if gone < last:
-                fail("whole", where, "more parts in %g px than in more room" % chip["room"])
-            last = max(last, gone)
-            # The difficulty goes only when a short address would not make room for it, the time when a short name would not.
-            if not level and address and address["x2"] - address["x"] >= min(whole, 128) + stamp and (not named or title and title["x2"] - title["x"] >= named):
-                fail("whole", where, "the difficulty is gone in %g px, with %g for the address" % (chip["room"], address["x2"] - address["x"]))
-            for text in (title, address):
-                if text and text["x2"] - text["end"] > 1.5:
-                    fail("whole", where, "%.0f px of nothing after %s in %g" % (text["x2"] - text["end"], text["text"], chip["room"]))
-            if timer and title and title["x2"] - title["x"] < min(named, 96) - 1:
-                fail("whole", where, "a name of %g px in %g, with the time beside it" % (title["x2"] - title["x"], chip["room"]))
-        if last < 1:
-            fail("whole", where, "nothing went in %g px" % chip["room"])
+        name, address = parts["name"], parts["address"]
+        if width(chip) > chip["room"] + 1:
+            fail("whole", where, "%g px wide in %g" % (width(chip), chip["room"]))
+        if not all(flag in tags for flag in flags):
+            fail("whole", where, "a flag taken is not there in %g px" % chip["room"])
+        # The parts go in this order: a part that is there has all after it.
+        there = [bool(parts[p]) for p in first]
+        if there != sorted(there):
+            fail("whole", where, "in %g px: only %s" % (chip["room"], ", ".join(p for p in first if parts[p])))
+        if there.count(False) < last:
+            fail("whole", where, "more parts in %g px than in more room" % chip["room"])
+        last = max(last, there.count(False))
+        # The difficulty goes only when a short address would not make room for it, the time when a short name would not.
+        if "difficulty" in first and not parts["difficulty"] and address and width(address) >= min(first["address"], 128) + stamp and ("name" not in first or name and width(name) >= first["name"]):
+            fail("whole", where, "the difficulty is gone in %g px, with %g for the address" % (chip["room"], width(address)))
+        for text in (name, address):
+            if text and text["x2"] - text["end"] > 1.5:
+                fail("whole", where, "%.0f px of nothing after %s in %g" % (text["x2"] - text["end"], text["text"], chip["room"]))
+        # Cut at a letter, it can be so much shorter than its room.
+        if parts["time"] and name and width(name) < min(first["name"], 96) - (15 if name["text"].endswith("…") else 1):
+            fail("whole", where, "a name of %g px in %g, with the time beside it" % (width(name), chip["room"]))
+    if last < 1:
+        fail("whole", where, "nothing went in %g px" % chip["room"])
+
+
+def ends(bar, under):
+    """What stands on a bar from left to right; where the box is among it; how wide it and the two ends are, and the day
+    with its gap; whether the day is there, the name of LHOST's interface, and the air round the tabs."""
+    inside = list(under(bar["i"]))
+    chips = [it for it in inside if it["t"] in ("Logo", "BarChip", "Stamp", "Lhost", "TargetChip")]
+    held = {i["i"] for it in chips for i in under(it["i"])}
+    things = sorted(chips + [it for it in inside if "text" in it and it["i"] not in held], key=lambda it: it["x"])
+    at = next((n for n, it in enumerate(things) if it["t"] == "TargetChip"), None)
+    split = next(n for n, it in enumerate(things) if it["t"] == "Lhost")
+    dates, lhost = [it for it in things if "text" in it], [i["text"] for i in under(things[split]["i"]) if "text" in i and "icon" not in i]
+    figures = [it for it in things[:split] if it["t"] == "BarChip" and len(next(i["text"] for i in under(it["i"]) if "text" in i)) == 1]
+    return types.SimpleNamespace(
+        things=things, at=at, box=things[at]["x2"] - things[at]["x"] if at is not None else 0,
+        left=things[split - (2 if at is not None else 1)]["x2"] - bar["x"], right=bar["x2"] - things[split]["x"], day=dates[-1]["x"] - dates[0]["x"],
+        dated=len(dates) > 1, named=len(lhost) > 1, offline=lhost == ["offline"], airy=not figures or figures[0]["x2"] - figures[0]["x"] > 30)
+
+
+def strip(where, bar, there, full):
+    """The bar on one screen: a gutter between its things, none past its ends, and the box in the middle of the screen or
+    as near as the ends let it. An end gives way just when all of it would push the whole box aside: how wide they are,
+    tells the widest bar. The day goes first, then the interface's name; on the left the air round the tabs."""
+    things, at = there.things, there.at
+    counts["bars"] += 1
+    if things[0]["x"] < bar["x"] - 0.51 or things[-1]["x2"] > bar["x2"] + 0.51:
+        fail("whole", where, "it goes from %g to %g on a bar of %g to %g" % (things[0]["x"], things[-1]["x2"], bar["x"], bar["x2"]))
+    for a, b in zip(things, things[1:]):
+        # The tabs stand closer, and so do the day and the clock.
+        near = 4 if a["t"] == b["t"] == "BarChip" and a["p"] == b["p"] and b["x"] < (bar["x"] + bar["x2"]) / 2 else 12 if "text" in a and "text" in b else GUTTER
+        if b["x"] - a["x2"] < near - 0.51:
+            fail("whole", where, "%.1f px between %s and %s" % (b["x"] - a["x2"], a["t"], b["t"]))
+    half = (bar["x2"] - bar["x"] - full.box) / 2 - GUTTER
+    for what, seen_there, spare in (("the day", there.dated, half - full.right), ("the interface's name", there.named, half - full.right + full.day), ("the air round the tabs", there.airy, half - full.left)):
+        if abs(spare) > 1.5 and seen_there != (spare > 0) and not (what == "the interface's name" and there.offline):
+            fail("whole", where, "%s is %s, with %.0f px to spare" % (what, "there" if seen_there else "gone", spare))
+    if at is not None:
+        box, low, high = things[at], things[at - 1]["x2"] + GUTTER, things[at + 1]["x"] - GUTTER
+        wide = box["x2"] - box["x"]
+        want = min(max((bar["x"] + bar["x2"] - wide) / 2, low), max(low, high - wide))
+        if abs(box["x"] - want) > 0.51:
+            fail("lines", where, "the box begins at %g and not at %g, the middle or as near as its neighbours let it" % (box["x"], want))
+
+
+def live(out):
+    """The bar and the desk's card, as they come from one state to the next."""
+    with open(os.path.join(out, "live.json"), encoding="utf-8") as f:
+        steps = json.load(f)
+    boxes = collections.defaultdict(list)
+    for step in steps:
+        ip, name, level, user, rooted = step["box"]
+        items, where = step["here"], "state %d, %s" % (step["n"], " ".join(w for w in (ip, name, level, "user" * user, "root" * rooted) if w) or "no box")
+        counts["steps"] += 1
+        if step["fresh"]:
+            words = [collections.Counter(it["text"] for it in kept if "text" in it and "icon" not in it) for kept in (items, step["fresh"])]
+            off = next(((a, b) for a, b in zip(items, step["fresh"]) if a != b), (items[-1], step["fresh"][-1]))
+            fail("still", where, "not what a new one is: %s" % ("%s more, %s less" % tuple(", ".join(sorted((words[n] - words[1 - n]).elements())) or "nothing" for n in (0, 1)) if words[0] != words[1]
+                 else "%s at %g to %g, not %g to %g" % (off[0].get("text") or off[0]["t"], off[0].get("x", 0), off[0].get("x2", 0), off[1].get("x", 0), off[1].get("x2", 0))))
+        sharp(where, step["here"])
+        under = within(items)
+        bars = [(it, ends(it, under)) for it in items if it["t"] == "Strip"]
+        for bar, there in bars:
+            strip("%s, %d px" % (where, bar["x2"] + 32), bar, there, max(bars, key=lambda b: b[0]["x2"])[1])
+        for it in items:
+            if "room" in it and ip:
+                boxes[tuple(step["box"])].append((it, list(under(it["i"]))))
+    for (ip, name, level, user, rooted), chips in boxes.items():
+        gives("live %s %s" % (ip, name), chips, ("user",) * user + ("root",) * rooted)
+    if len(steps) < 160:
+        fail("", "live", "%d states of 160" % len(steps))
 
 
 def look(job):
     theme, out = job
     draw(theme, out)
+    if theme == "live":
+        live(out)
+        return faults, counts
     scenes, lowest = {}, {}
     for name in sorted(os.listdir(out)):
         if not name.endswith(".json"):
@@ -495,7 +580,7 @@ def look(job):
         counts["scenes"] += 1
         picture = Picture(os.path.join(out, name[:-5] + ".ppm"))
         middle(where, scene, picture)
-        sharp(where, scene)
+        sharp(where, scene["items"])
         corners(where, scene, picture)
         caps(where, scene)
         if name.startswith("panel-"):
@@ -512,9 +597,16 @@ def look(job):
         fail("", theme, "%d scenes of 60" % len(scenes))
         return faults, counts
     apart(theme, scenes, lowest)
-    gives(theme, scenes)
+    for name, scene in scenes.items():
+        if name.startswith("bar-room-"):
+            under = within(scene["items"])
+            gives("%s %s" % (theme, name), [(it, list(under(it["i"]))) for it in scene["items"] if "room" in it])
+    # What a scene shows, in the panel's own words. The launcher marks the letters that match.
+    for name, says in (("target-error", "An address first: 10.10.11.42 or box.htb"), ("target-refused", "Not an address: clear the box"), ("target-back", "blackfield"), ("target-again", "old clock"), ("launcher-again", "Back to the old clock")):
+        if not any(re.sub("<[^>]*>", "", it.get("text", "")) == says for it in scenes["panel-" + name]["items"]):
+            fail("still", "%s panel-%s" % (theme, name), "it does not say %s" % says)
     # A panel is placed by the height it says it has settled on.
-    for first, *others in (("target-box", "target-rooted", "target-error", "target-back"), ("launcher", "launcher-typed", "launcher-nothing")):
+    for first, *others in (("target-box", "target-rooted", "target-error", "target-refused", "target-back", "target-again"), ("launcher", "launcher-typed", "launcher-nothing", "launcher-again")):
         for name in others:
             a, b = scenes["panel-" + first]["settled"], scenes["panel-" + name]["settled"]
             counts["states"] += 1
@@ -529,10 +621,11 @@ def main():
         return 3
     wanted, keep = [a for a in sys.argv[1:] if a in PARTS] or list(PARTS), [a for a in sys.argv[1:] if a not in PARTS]
     with tempfile.TemporaryDirectory(prefix="riso-centred.") as top:
-        folders = [(theme, os.path.join(keep[0] if keep else top, theme)) for theme in ("dark", "light")]
+        jobs = ["dark", "light"] + ["live"] * bool({"lines", "sharp", "whole", "still"} & set(wanted))
+        folders = [(theme, os.path.join(keep[0] if keep else top, theme)) for theme in jobs]
         for _, folder in folders:
             os.makedirs(folder, exist_ok=True)
-        with Pool(2) as pool:
+        with Pool(3) as pool:
             for wrong, seen_there in pool.map(look, folders):
                 faults.extend(wrong)
                 counts.update(seen_there)
@@ -542,7 +635,7 @@ def main():
     if len(told) > 40:
         print("      and %d more" % (len(told) - 40))
     said = {"middle": "%d boxes with their contents in the middle" % counts["boxes"], "lines": "%d rows from line to line" % counts["rows"],
-            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message, %d rooms for the box" % (counts["places"], counts["rooms"]), "still": "%d states in their panel's place" % counts["states"]}
+            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message, %d bars, %d rooms for the box" % (counts["places"], counts["bars"], counts["rooms"]), "still": "%d states in their panel's place, %d one after the other" % (counts["states"], counts["steps"])}
     print("%s  %d scenes: %s" % ("FAIL" if told else "ok  ", counts["scenes"], ", ".join(said[p] for p in wanted)))
     return 1 if told else 0
 

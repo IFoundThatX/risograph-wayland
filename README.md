@@ -378,9 +378,11 @@ python3 verify/centred.py    # labels and icons in the middle, rows on two lines
 python3 verify/printed.py    # one left edge and one column of names, tmux's foot
 ```
 
-`centred.py` draws the shell's parts, its panels, the desk card, the messages
-and a notice without a screen, and measures them by the ink that is seen. The
-bar as a whole, the owned stamp and the lock need a session: those were
+`centred.py` draws the shell's parts, its panels, the bar, the desk card, the
+messages and a notice without a screen, and measures them by the ink that is
+seen. The bar and the desk card also go through 160 states one after the
+other, beside new ones made in each: how they look must not depend on what
+was there before. The owned stamp and the lock need a session: those were
 measured on virtual screens from 1280x720 to 2560x1440, in both themes.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
