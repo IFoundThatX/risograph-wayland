@@ -90,6 +90,21 @@ PanelWindow {
     WlrLayershell.namespace: "risograph-osd"
     WlrLayershell.layer: WlrLayer.Overlay
 
+    // A level keeps room for its widest sign and for 100%: the card and its
+    // cells stand still while the key is held.
+    Icon {
+        id: loud
+        visible: false
+        beside: true
+        name: "volume-2"
+        size: sign.size
+    }
+    TextMetrics {
+        id: full
+        font: big.font
+        text: "100%"
+    }
+
     Raised {
         id: card
         x: Theme.elevMedium
@@ -106,7 +121,9 @@ PanelWindow {
             spacing: Theme.gutter
 
             Icon {
+                id: sign
                 beside: true
+                width: root.kind === "volume" ? loud.width : to - from
                 anchors.verticalCenter: parent.verticalCenter
                 name: root.icon
                 size: 27
@@ -128,6 +145,7 @@ PanelWindow {
                     Label {
                         id: big
                         anchors.verticalCenter: parent.verticalCenter
+                        width: root.meter ? Math.ceil(full.advanceWidth) : implicitWidth
                         visible: text !== ""
                         text: root.big
                         color: Theme.dotYellow
