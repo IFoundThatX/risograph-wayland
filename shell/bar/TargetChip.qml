@@ -7,7 +7,7 @@ import qs.ui
 BarChip {
     id: root
 
-    // The width the bar can spare between its two ends (Bar.qml sets it).
+    // The width the bar can spare between its two ends (Strip.qml sets it).
     // When that is short the chip gives way instead of covering them: an IPv6
     // address loses its middle first, down to an IPv4's width, then the
     // difficulty goes, then a long name all but some ten letters, then the

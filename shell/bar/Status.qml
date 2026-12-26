@@ -9,7 +9,7 @@ Row {
     spacing: Theme.gutter
 
     // Whether the day is there, how much it takes, and how wide all this is
-    // with it: Bar.qml decides.
+    // with it: Strip.qml decides.
     property bool dated: true
     readonly property real dayRoom: day.width + time.spacing
     readonly property real whole: (Rec.recording ? rec.width + spacing : 0) + (Settings.dnd ? quiet.width + spacing : 0)

@@ -10,7 +10,7 @@ Row {
     id: root
 
     required property string output
-    // Less air around the numbers, and how wide all is without that: Bar.qml
+    // Less air around the numbers, and how wide all is without that: Strip.qml
     // decides.
     property bool tight: false
     readonly property real whole: {
@@ -21,7 +21,7 @@ Row {
 
     spacing: Theme.tight
 
-    readonly property var spaces: {
+    property var spaces: {
         const list = I3.workspaces.values.filter(w => w.monitor && w.monitor.name === root.output);
         return list.sort((a, b) => (a.number < 0 ? 1e6 : a.number) - (b.number < 0 ? 1e6 : b.number)
             || a.name.localeCompare(b.name));

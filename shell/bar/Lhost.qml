@@ -8,7 +8,7 @@ BarChip {
     id: root
 
     // Whether the interface's name is there, and how wide the chip is with it:
-    // Bar.qml decides.
+    // Strip.qml decides.
     property bool named: true
     readonly property real whole: around + sign.width + Theme.near + iface.width + (Net.online ? Theme.near + address.width : 0)
 
