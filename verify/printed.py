@@ -6,7 +6,8 @@ column for the names and one for what they mean.
                                        from 48 to 200 columns and in a pipe
     python3 verify/printed.py readme   the README lists what riso help does
     python3 verify/printed.py htb      the screen of riso htb, at every size
-    python3 verify/printed.py          all three
+    python3 verify/printed.py tmux     the foot of a full tmux
+    python3 verify/printed.py          all four
 
 A sheet opens and ends with one empty line. Its stamp's letters, the names, the
 commands and the sentences begin in column 3; a value in column 11 and what a
@@ -16,7 +17,7 @@ No line is wider than the terminal, but for a value that must stay whole.
 It runs the commands in a home made for them, with stand-ins for the desktop's
 programs. RISO_SH names the shell that runs them (dash on Debian and Parrot);
 sh is the default. Standard library only."""
-import fcntl, importlib.machinery, importlib.util, os, pty, re, shutil, struct, subprocess, sys, tempfile, termios, types
+import fcntl, importlib.machinery, importlib.util, os, pty, re, shutil, struct, subprocess, sys, tempfile, termios, time, types
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import Pool
 
@@ -337,8 +338,52 @@ def htb():
     return "%d screens of riso htb" % sum(n for _, n in done)
 
 
+# -------------------------------------------------------------------- tmux
+def tmux():
+    """The last line of a full pane, an empty one, the tabs. A tmux of its own
+    is the terminal, so its whole screen can be read."""
+    if not shutil.which("tmux"):
+        return fail("tmux is not installed") or ""
+    seen = 0
+    with tempfile.TemporaryDirectory(prefix="riso-tmux.") as top:
+        env = {"PATH": os.environ["PATH"], "HOME": top, "TMUX_TMPDIR": top, "TERM": "xterm-256color",
+               "LANG": "C.UTF-8", "SHELL": "/bin/sh"}
+        ours = REPO + "/config/tmux.conf"
+        write(top + "/outer.conf", "set -g status off\nset -g default-size 80x24\n")
+        write(top + "/pane", "#!/bin/sh\nseq 60\nprintf PROMPT\nexec sleep 60\n", 0o755)
+        write(top + "/once.conf", "source-file %s\n" % ours)
+        write(top + "/again.conf", "source-file %s\n" % ours * 3)
+        write(top + "/own.conf", "set -g status 3\nset -g status-format[2] mine\nset -g status-left-length 5\nsource-file %s\n" % ours)
+
+        def ask(server, *words):
+            return subprocess.run(["tmux", "-L", server, *words], env=env, capture_output=True, text=True, timeout=10).stdout
+
+        def foot(name, last, what):
+            """Waits for the screen to be as it should, two seconds at most."""
+            for _ in range(40):
+                lines = ask(name + "-out", "capture-pane", "-p").split("\n")[:24]
+                if len(lines) == 24 and lines[21] == "PROMPT" and not lines[22].strip() and re.match(last, lines[23]):
+                    return 1
+                time.sleep(0.05)
+            fail("tmux, %s: its foot is not the prompt, an empty line and %s" % (name, what), "\n      |".join(lines[-4:]))
+            return 0
+
+        for name in ("once", "again", "own"):
+            try:
+                ask(name + "-out", "-f", top + "/outer.conf", "new-session", "-d",
+                    "tmux -L %s -f %s/%s.conf new-session -s box %s/pane" % (name, top, name, top))
+                seen += foot(name, r" box    1 \S+ ", "the tabs")
+                client = ask(name, "list-clients", "-F", "#{client_name}").strip()
+                ask(name, "display-message", "-c", client, "-d", "5000", "said")
+                seen += foot(name, r"said( |$)", "the message")
+            finally:
+                ask(name, "kill-server")
+                ask(name + "-out", "kill-server")
+    return "the foot of tmux %d times" % seen
+
+
 def main():
-    parts = {"sheets": sheets, "readme": readme, "htb": htb}
+    parts = {"sheets": sheets, "readme": readme, "htb": htb, "tmux": tmux}
     wanted = sys.argv[1:] or list(parts)
     if any(w not in parts for w in wanted):
         sys.exit(__doc__)
