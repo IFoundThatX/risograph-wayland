@@ -147,13 +147,19 @@ backup and keeps your settings.
    ```
 
    It shows the box whose folder you are in, else the target's; name another
-   box, or any folder, to see that one's. The flag alone comes from
-   `riso flags user` or `riso flags root`.
+   box, or any folder, to see that one's. In a folder that is no box's, with
+   the two files in it, those count when the target's box holds no flag, and
+   a line says so. The flag alone comes from `riso flags user` or
+   `riso flags root`.
 
    A flag is a line of its own: 32, 40 or 64 hex digits, or `HTB{...}` and
    its like. What only may be one (a hash in a saved page, one of two in a
-   file) shows without the ink and says so, and is not printed alone. A file
-   with a sure flag comes before it, however deep in the folder.
+   file, a word of no known form) shows without the ink and says so. A file
+   with a sure flag comes before it, however deep in the folder; of a file
+   with none, nothing is shown. When two files hold different flags, as a box
+   started again leaves behind, the newest shows, with the name of the other.
+   Alone goes only a flag there is no doubt about: with two, or a "may be",
+   `riso flags user` prints none and says why.
 
    The **Flags** button of the target panel and "Show the flags" in the
    launcher open the same list. For a shorter command, put
@@ -233,6 +239,7 @@ box
   riso case                       the box's folder (cd "$(riso case)")
   riso notes                      open its notes.md (a writeup skeleton)
   riso flags [BOX|FOLDER]         the flags in its user.txt and root.txt
+      none named: the box you are in, else the target, else this folder
   riso flags user|root            that one alone, to pipe on
   riso htb [--window|--forget]    Hack The Box: machines, start them, flags
 
