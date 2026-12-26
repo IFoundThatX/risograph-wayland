@@ -474,7 +474,7 @@ load_theme() { # name: sets T_<KEY>
 # broken: what locks the screen or says what failed must not fail itself.
 current_theme() {
     load_theme "$(setting THEME)" 2>/dev/null ||
-        { T_BG='#191714'; T_CARD='#24211E'; T_FG='#E8E3D8'; T_RED='#F55E47'; T_CYAN='#39BCD0'; }
+        { T_BG='#191714'; T_CARD='#24211E'; T_FG='#E8E3D8'; T_RED='#F55E47'; T_CYAN='#39BCD0'; T_ON_RED='#191714'; }
 }
 
 # Render a template: {{KEY}} is the colour (#RRGGBB), {{KEY.raw}} the same
@@ -2378,7 +2378,7 @@ log_errors() { # file
     _le_q='s/[][\.*^$#]/\\&/g'   # the folders as literal sed patterns
     _le_shell=$(printf '%s' "$SHELL_DIR" | sed "$_le_q")
     _le_home=$(printf '%s' "$HOME" | sed "$_le_q")
-    LC_ALL=C sed -e 's/\x1b\[[0-9;]*m//g' -e "s#file://$_le_shell/##g" \
+    LC_ALL=C sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^ *//' -e "s#file://$_le_shell/##g" \
         -e "s#$_le_home\([^[:alnum:]._-]\)#~\1#g" -e "s#$_le_home\$#~#" "$1" |
         LC_ALL=C grep -avE '^== |pam\.subprocess: (Relaying pam message|Failed to authenticate)' |
         LC_ALL=C grep -aiE 'error|fatal|fail|could not|cannot|unable|not installed|unavailable|abort|segmentation' |
@@ -2568,15 +2568,21 @@ session_fallback() { # message [details]
     nag_close
     _me=$0
     case $_me in /*) ;; *) _me=$DATA_HOME/risograph/bin/riso ;; esac
+    # swaynag puts its buttons at the very top, whatever the bar's height. A
+    # border as wide as the air they need, in the bar's own colour, brings
+    # them to its middle and 16px from the end and from each other.
     {
         printf '%s\n' "${2:-The log has no error lines.}"
         printf '\nThe whole log: %s\n' "$(tilde "$RSTATE/shell.log")"
         printf 'From a terminal: riso doctor checks the install; riso restart tries again.\n'
     } | swaynag -t error -e top -y overlay -f "JetBrains Mono 10" -l \
             -m "RISOGRAPH   $1" \
-            --background "${T_BG#\#}" --border "${T_RED#\#}" \
+            --background "${T_BG#\#}" --text "${T_FG#\#}" --message-padding 16 \
             --border-bottom "${T_RED#\#}" --border-bottom-size 3 \
-            --button-background "${T_CARD#\#}" --text "${T_FG#\#}" --button-text "${T_FG#\#}" \
+            --button-background "${T_RED#\#}" --button-text "${T_ON_RED#\#}" \
+            --border "${T_BG#\#}" --button-border-size 8 --button-padding 7 \
+            --button-margin-right 9 --button-gap 1 --button-dismiss-gap 0 \
+            --details-background "${T_CARD#\#}" --details-border-size 0 \
             -L "Details" -s "Close" \
             -Z "Try again" "'$_me' restart" \
             -B "Terminal" "'$_me' term --home" \
@@ -2707,7 +2713,6 @@ cmd_doctor() {
             _meh log "$(printf '%s\n' "$_errs" | wc -l | tr -d ' ') error lines in $(tilde "$_log")"
         else
             _no log "$(tilde "$_log") says:"
-            # The shell's log has blanks before a level's name.
             printf '%s\n' "$_errs" | while read -r _l; do
                 printf '%s%s\n' "$_under" "$(folded "$_l" "$_under")"
             done
