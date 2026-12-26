@@ -128,11 +128,17 @@ ShellRoot {
         panel("target-error", "TargetPanel", ink, item => item.error = "An address first: 10.10.11.42 or box.htb");
         panel("target-back", "TargetPanel", () => { ink(); Target.boxes = [[String(Target.started), "10.10.11.7", "blackfield", "htb", "easy", String(Target.started - 600), "", "", ""]]; });
         panel("looks", "LooksPanel", () => Target.boxes = []);
+        panel("looks-small", "LooksPanel", none, null, 520);
         panel("looks-mid", "LooksPanel", none, null, 688);
         panel("looks-high", "LooksPanel", none, null, 1360);
         panel("keys", "KeysPanel");
+        // With groups of one's own: twelve, so many lines in each.
+        panel("keys-own", "KeysPanel", none, item => item.parse([3, 7, 5, 8, 6, 7, 5, 1, 1, 1, 1, 9].map((lines, g) =>
+            Array.from({ length: lines }, (x, i) => "## Group " + g + ": Thing " + i + "\nbindsym $mod+F" + g + i + " exec true\n").join("")).join("")), 1360);
         panel("power", "PowerPanel");
         panel("launcher", "Launcher", ink);
+        panel("launcher-typed", "Launcher", ink, item => item.query = "copy");
+        panel("launcher-nothing", "Launcher", ink, item => item.query = "no such thing");
         const card = (name, unit, room, set) => list.push(["card-" + name, "desk/CaseCard.qml", set, item => { item.unit = unit; item.room = room; }]);
         for (const [unit, room] of [[0.79, 1248], [0.85, 1334], [1.2, 1888], [1.4, 2528]]) {
             card("none-" + unit, unit, room, none);

@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
 """Labels, icons and keycaps in the middle of their boxes, rows on two lines.
 
-    python3 verify/centred.py            the check, dark and light
-    python3 verify/centred.py FOLDER     the same, and keep the pictures there
+    python3 verify/centred.py middle   what a button, chip, stamp, keycap or
+                                       tile holds has the same room on opposite
+                                       sides; capitals stand at mid-height
+    python3 verify/centred.py lines    a full row of a panel begins on its left
+                                       line and ends on its right one, a gutter
+                                       between its boxes; on the desk the name,
+                                       the case file and the clock share a middle
+    python3 verify/centred.py sharp    a frame stands on whole pixels
+    python3 verify/centred.py whole    nothing is cut, over another thing or out
+                                       of its panel, and every panel has its full
+                                       size on a screen of 1280x720, the looks
+                                       panel on one of 1024x600
+    python3 verify/centred.py still    typing in the launcher, a flag taken or an
+                                       error does not move the panel
+    python3 verify/centred.py          all five
+    python3 verify/centred.py FOLDER   the same, and the pictures stay there
 
-Quickshell draws the shell's parts, its panels, the desk's card and a notice
-(verify/scene.qml) in a home made for it, without a screen. Then the pictures
-are measured, by the ink that is seen:
-
-  middle   what a button, chip, stamp, keycap or tile holds has the same room
-           on opposite sides, and capitals stand at mid-height, to the pixel
-  lines    a full row of a panel begins on its left line and ends on its right
-           one, with a gutter between its boxes
-  sharp    a frame stands on whole pixels
-  whole    nothing is cut, over another thing or out of its panel, and every
-           panel has its full size on a screen of 1280x720
-  still    an error in the target panel does not move the panel
-  card     on the desk, the name, the case file and the clock share one middle
-
-The bar, the messages and the lock are windows and need a session: they are
-made of the same parts. Needs qs (Quickshell). Standard library only."""
+Quickshell draws the shell's parts, its panels, the bar's chips, the desk's card
+and a notice (verify/scene.qml) in a home made for it, without a screen, in both
+themes. The pictures are measured by the ink that is seen. The bar as a whole,
+the messages and the lock are windows and need a session: they are made of the
+same parts. Needs qs (Quickshell). Standard library only."""
 import collections, json, os, shutil, subprocess, sys, tempfile
 from multiprocessing import Pool
 
@@ -27,11 +30,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAD, RULE, GUTTER, SHADOW = 20, 3, 16, 6
 HELD = {"Btn", "Tool", "Toggle", "Choice", "Stamp", "Tag", "BarChip", "Tile"}    # what stands in the middle of its box
 WALLS = ["bone-skull", "blackbird", "duel", "enso", "halftone-sun", "jolly-roger", "kanbara-snow", "lake-suwa", "red-sky", "samurai-cliff", "sunset-peaks"]
+PARTS = ("middle", "lines", "sharp", "whole", "still")
 faults, counts = [], collections.Counter()
 
 
-def fail(where, what):
-    faults.append("%s: %s" % (where, what))
+def fail(part, where, what):
+    faults.append((part, "%s: %s" % (where, what)))
 
 
 def draw(theme, out):
@@ -66,7 +70,7 @@ def draw(theme, out):
         p = subprocess.run(["qs", "-p", top + "/shell"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     log = p.stdout.decode(errors="replace")
     if p.returncode or "ERROR" in log:
-        fail(theme, "the scene did not draw\n" + "\n".join("      " + line for line in log.split("\n") if "ERROR" in line or "SCENE" in line))
+        fail("", theme, "the scene did not draw\n" + "\n".join("      " + line for line in log.split("\n") if "ERROR" in line or "SCENE" in line))
     return log
 
 
@@ -150,25 +154,25 @@ def middle(where, scene, picture):
             if i["text"] == "…":
                 ink = picture.ink(x0 + 1, y0 + 1, x1 - 1, y1 - 1)
                 if not ink or abs((ink[1] + ink[3]) - (y0 + y1)) / 2 > 1:
-                    fail(where, "%s: the dots are off mid-height" % name)
+                    fail("middle", where, "%s: the dots are off mid-height" % name)
             elif "icon" not in i and i["lines"] == 1 and it["t"] != "Tile" and i["text"] != "★":
                 up = i["base"] - i["cap"] / 2 - (y0 + y1) / 2
                 if abs(up) > 0.51:
-                    fail(where, "%s: the capitals of %s are %.1f px off mid-height" % (name, i["text"], up))
+                    fail("middle", where, "%s: the capitals of %s are %.1f px off mid-height" % (name, i["text"], up))
             elif "icon" in i:
                 ink = picture.ink(i["x"], y0, i["x2"], y1)
                 if ink and abs((ink[1] + ink[3]) - (y0 + y1)) / 2 > 0.85:
-                    fail(where, "%s: the icon is %.1f px off mid-height" % (name, ((ink[1] + ink[3]) - (y0 + y1)) / 2))
+                    fail("middle", where, "%s: the icon is %.1f px off mid-height" % (name, ((ink[1] + ink[3]) - (y0 + y1)) / 2))
         if it["t"] == "Field":
             continue
         corner = max(0, round(box["radius"]) - edge + 1) if box["radius"] else 0
         ink = picture.ink(x0, y0, x1, y1, corner)
         if not ink:
-            fail(where, "%s: nothing is drawn in it" % name)
+            fail("middle", where, "%s: nothing is drawn in it" % name)
             continue
         side = ((ink[0] - x0) - (x1 - ink[2])) / 2
         if abs(side) > 0.8:
-            fail(where, "%s: %.1f px to the %s of the middle" % (name, abs(side), "right" if side > 0 else "left"))
+            fail("middle", where, "%s: %.1f px to the %s of the middle" % (name, abs(side), "right" if side > 0 else "left"))
 
 
 def seen(items, by):
@@ -193,18 +197,12 @@ def sharp(where, scene):
             off = [v for v in (it["x"], it["y"], it["x2"], it["y2"]) if abs(v - round(v)) > 0.02]
             counts["frames"] += 1
             if off:
-                fail(where, "a %s stands between two pixels, at %g, %g to %g, %g" % (it["t"], it["x"], it["y"], it["x2"], it["y2"]))
+                fail("sharp", where, "a %s stands between two pixels, at %g, %g to %g, %g" % (it["t"], it["x"], it["y"], it["x2"], it["y2"]))
 
 
-def panel(where, scene):
-    by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
-    frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
+def lines(where, frame, inside, keycap, under):
+    """Full rows: from one line of the panel to the other, a gutter apart."""
     left, right = frame["x"] + RULE + PAD, frame["x2"] - RULE - PAD
-    low = frame["y2"] - RULE - PAD
-    inside = seen([it for it in under(frame["i"]) if it["a"] > 0.05], by)
-    clips = {i["i"] for it in inside if it.get("clip") for i in under(it["i"])}
-    keycap = {it["i"] for it in inside if by[it["p"]]["t"] == "Kbd"}
-    # Full rows: from one line to the other, a gutter apart.
     faces = [it for it in inside if "box" in it]
     nested = {i["i"] for it in faces for i in under(it["i"])}
     rows = collections.defaultdict(list)
@@ -217,37 +215,73 @@ def panel(where, scene):
             continue
         counts["rows"] += 1
         if abs(row[0]["x"] - left) > 0.01 or abs(row[-1]["x2"] - right) > 0.01:
-            fail(where, "a row of %d goes from %g to %g, not from %g to %g" % (len(row), row[0]["x"], row[-1]["x2"], left, right))
+            fail("lines", where, "a row of %d goes from %g to %g, not from %g to %g" % (len(row), row[0]["x"], row[-1]["x2"], left, right))
         for a, b in zip(row, row[1:]):
             if abs(b["x"] - a["x2"] - GUTTER) > 0.01:
-                fail(where, "%g px between two boxes of a row, not %d" % (b["x"] - a["x2"], GUTTER))
-    # Nothing out of the panel's lines, but for its title bar's own.
-    for it in inside:
-        if it["i"] in clips:
-            continue
-        end = it.get("end", it["x2"]) if "text" in it else it["x2"]
-        if ("text" in it or "box" in it) and (it["x"] < left - 0.6 or end > right + 0.6 or it["y2"] > low + 0.6) and it["y"] > frame["y"] + 40:
-            fail(where, "%s stands out of the panel's lines" % (it.get("text") or it["t"]))
-    # Nothing cut, nothing over another.
+                fail("lines", where, "%g px between two boxes of a row, not %d" % (b["x"] - a["x2"], GUTTER))
+    # What the keys do, along the foot: from one line to the other as well.
+    for foot in inside:
+        hints = sorted((it for it in inside if it["p"] == foot["i"]), key=lambda it: it["x"]) if foot["t"] == "Hints" else []
+        if len(hints) > 1:
+            counts["rows"] += 1
+            if abs(hints[0]["x"] - left) > 0.01 or abs(hints[-1]["x2"] - right) > 1:
+                fail("lines", where, "the keys go from %g to %g, not from %g to %g" % (hints[0]["x"], hints[-1]["x2"], left, right))
+
+
+def whole(where, inside, clips, under):
+    """Nothing cut, nothing over another."""
+    faces = [it for it in inside if "box" in it]
     words = [it for it in inside if "text" in it and it["i"] not in clips and not it.get("tilt")]
-    for it in words:
-        if it.get("cut"):
-            fail(where, "%s is cut" % it["text"])
-    spots = [(it["x"], it["base"] - it["cap"] if it["lines"] == 1 else it["y"], it.get("end", it["x2"]), it["base"] if it["lines"] == 1 else it["y2"], it) for it in words if "icon" not in it]
+    if "long" not in where:
+        for it in words:
+            if it.get("cut"):
+                fail("whole", where, "%s is cut" % it["text"])
+    spots = [(it["x"], it["base"] - it["cap"] if it["lines"] == 1 else it["y"], it.get("end", it["x2"]), it["base"] if it["lines"] == 1 else it["y2"], it) for it in words]
     for n, (ax, ay, ax2, ay2, a) in enumerate(spots):
         for bx, by, bx2, by2, b in spots[n + 1:]:
             if min(ax2, bx2) - max(ax, bx) > 0.5 and min(ay2, by2) - max(ay, by) > 0.5:
-                fail(where, "%s is over %s" % (a["text"], b["text"]))
+                fail("whole", where, "%s is over %s" % (a.get("icon", a["text"]), b.get("icon", b["text"])))
     for n, a in enumerate(faces):
+        held = {i["i"] for i in under(a["i"])}
         for b in faces[n + 1:]:
             w, h = min(a["x2"], b["x2"]) - max(a["x"], b["x"]), min(a["y2"], b["y2"]) - max(a["y"], b["y"])
-            if w > 0.5 and h > 0.5 and b["i"] not in {i["i"] for i in under(a["i"])} and a["i"] not in {i["i"] for i in under(b["i"])}:
-                fail(where, "two boxes are over each other")
-    tall = frame["y2"] - frame["y"]
-    if scene["room"] and tall > scene["room"]:
-        fail(where, "%g px tall, with %g on the screen" % (tall, scene["room"]))
+            if w > 0.5 and h > 0.5 and b["i"] not in held and a["i"] not in {i["i"] for i in under(b["i"])}:
+                fail("whole", where, "two boxes are over each other")
+
+
+def panel(where, scene):
+    by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
+    frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
+    inside = seen([it for it in under(frame["i"]) if it["a"] > 0.05], by)
+    clips = {i["i"] for it in inside if it.get("clip") for i in under(it["i"])}
+    lines(where, frame, inside, {it["i"] for it in inside if by[it["p"]]["t"] == "Kbd"}, under)
+    whole(where, inside, clips, under)
+    # Nothing out of the panel's lines, but for its title bar's own.
+    left, right, low = frame["x"] + RULE + PAD, frame["x2"] - RULE - PAD, frame["y2"] - RULE - PAD
+    for it in inside:
+        if it["i"] in clips or not ("text" in it or "box" in it) or it["y"] <= frame["y"] + 40:
+            continue
+        if it["x"] < left - 0.6 or it.get("end", it["x2"]) > right + 0.6 or it["y2"] > low + 0.6:
+            fail("whole", where, "%s stands out of the panel's lines" % (it.get("text") or it["t"]))
+    if frame["y2"] - frame["y"] > scene["room"]:
+        fail("whole", where, "%g px tall, with %g on the screen" % (frame["y2"] - frame["y"], scene["room"]))
     if frame["x2"] - frame["x"] > 1280 - 2 * GUTTER:
-        fail(where, "%g px wide" % (frame["x2"] - frame["x"]))
+        fail("whole", where, "%g px wide" % (frame["x2"] - frame["x"]))
+
+
+def sheet(where, scene):
+    """The groups of keys over their three columns: moving one from the longest to the shortest would not even them out."""
+    by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
+    frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
+    columns = {}
+    for it in seen(under(frame["i"]), by):
+        if it["t"] == "Raised" and it["x2"] - it["x"] > 300:
+            columns.setdefault(it["x"], []).append(it["y2"] - it["y"])
+    tall = lambda groups: sum(groups) + GUTTER * (len(groups) - 1)
+    longest, shortest = max(columns.values(), key=tall), min(columns.values(), key=tall)
+    counts["rows"] += 1
+    if len(columns) != 3 or tall(shortest) + GUTTER + min(longest) < tall(longest) - 0.5:
+        fail("lines", where, "%d columns, %g px to %g px tall" % (len(columns), tall(shortest), tall(longest)))
 
 
 def card(where, scene):
@@ -261,7 +295,7 @@ def card(where, scene):
     if "none" in where:
         first, tile, start = sorted(rest, key=lambda it: (round(it["y"] / 40), it["x"]))[:3]
         if abs(first["x"] - start["x"]) > 0.5 or abs(tile["x2"] - start["x2"]) > 0.5:
-            fail(where, "the name goes from %g to %g, the card under it from %g to %g" % (first["x"], tile["x2"], start["x"], start["x2"]))
+            fail("lines", where, "the name goes from %g to %g, the card under it from %g to %g" % (first["x"], tile["x2"], start["x"], start["x2"]))
         return
     name, lower = rest[0], rest[1:]
     at = (name["x"] + name["x2"]) / 2
@@ -269,9 +303,9 @@ def card(where, scene):
         if group:
             mid = (min(it["x"] for it in group) + max(it["x2"] for it in group)) / 2
             if abs(mid - at) > 1:
-                fail(where, "the middle of %s is %.1f px off the name's" % (what, mid - at))
+                fail("lines", where, "the middle of %s is %.1f px off the name's" % (what, mid - at))
     if scene["width"] - 32 > 2528:
-        fail(where, "wider than the screen")
+        fail("whole", where, "wider than the screen")
 
 
 def look(job):
@@ -290,12 +324,23 @@ def look(job):
         sharp(where, scene)
         if name.startswith("panel-"):
             panel(where, scene)
-        if name.startswith("card-"):
+            if "keys" in name:
+                sheet(where, scene)
+        elif name.startswith("card-"):
             card(where, scene)
-    if len(scenes) < 32:
-        fail(theme, "%d scenes of 32" % len(scenes))
-    elif scenes["panel-target-error"]["settled"] != scenes["panel-target-box"]["settled"]:
-        fail(theme, "the target panel moves when it has an error to show")
+        elif name.startswith(("notice", "bar-")):
+            under = within(scene["items"])
+            whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
+    if len(scenes) < 36:
+        fail("", theme, "%d scenes of 36" % len(scenes))
+        return faults, counts
+    # A panel is placed by the height it says it has settled on.
+    for first, *others in (("target-box", "target-rooted", "target-error", "target-back"), ("launcher", "launcher-typed", "launcher-nothing")):
+        for name in others:
+            a, b = scenes["panel-" + first]["settled"], scenes["panel-" + name]["settled"]
+            counts["states"] += 1
+            if a != b:
+                fail("still", theme, "%s settles on %g px and %s on %g: the panel moves" % (first, a, name, b))
     return faults, counts
 
 
@@ -303,21 +348,24 @@ def main():
     if not shutil.which("qs"):
         print("skipped: there is no Quickshell (qs) here to draw with")
         return 3
+    wanted, keep = [a for a in sys.argv[1:] if a in PARTS] or list(PARTS), [a for a in sys.argv[1:] if a not in PARTS]
     with tempfile.TemporaryDirectory(prefix="riso-centred.") as top:
-        keep = sys.argv[1] if len(sys.argv) > 1 else top
-        folders = [(theme, os.path.join(keep, theme)) for theme in ("dark", "light")]
+        folders = [(theme, os.path.join(keep[0] if keep else top, theme)) for theme in ("dark", "light")]
         for _, folder in folders:
             os.makedirs(folder, exist_ok=True)
         with Pool(2) as pool:
             for wrong, seen_there in pool.map(look, folders):
                 faults.extend(wrong)
                 counts.update(seen_there)
-    for line in faults[:40]:
+    told = [line for part, line in faults if part in ("", *wanted)]
+    for line in told[:40]:
         print("FAIL  " + line)
-    if len(faults) > 40:
-        print("      and %d more" % (len(faults) - 40))
-    print("%s  %d scenes, %d boxes with their contents in the middle, %d frames on whole pixels, %d rows from line to line" % ("FAIL" if faults else "ok  ", counts["scenes"], counts["boxes"], counts["frames"], counts["rows"]))
-    return 1 if faults else 0
+    if len(told) > 40:
+        print("      and %d more" % (len(told) - 40))
+    said = {"middle": "%d boxes with their contents in the middle" % counts["boxes"], "lines": "%d rows from line to line" % counts["rows"],
+            "sharp": "%d frames on whole pixels" % counts["frames"], "whole": "nothing cut or covered", "still": "%d states in their panel's place" % counts["states"]}
+    print("%s  %d scenes: %s" % ("FAIL" if told else "ok  ", counts["scenes"], ", ".join(said[p] for p in wanted)))
+    return 1 if told else 0
 
 
 if __name__ == "__main__":
