@@ -2755,8 +2755,7 @@ use() { # command meaning
         return
     fi
     _pad="                                    "
-    if [ ${#1} -gt 31 ]; then printf '   %s\n%s' "$1" "$_pad"; else printf '   %-33s' "$1"; fi
-    printf '%s%s%s\n' "$c_d" "$(folded "$2" "$_pad")" "$c_x"
+    printf '   %-33s%s%s%s\n' "$1" "$c_d" "$(folded "$2" "$_pad")" "$c_x"
 }
 part() { printf '   %s%s%s\n' "$c_red$c_b" "$1" "$c_x"; }
 # A few sentences, in lines no longer than reads well.
@@ -2766,9 +2765,9 @@ para() {
 }
 
 help_target() {
-    use "riso target IP [NAME] [PLATFORM] [LEVEL]" "set the box; the words in any order"
-    use "" "PLATFORM: htb, thm, pg or ctf"
-    use "" "LEVEL: easy, medium, hard or insane"
+    use "riso target IP [NAME] [WORDS]" "set the box; the words in any order"
+    use "" "platform: htb, thm, pg or ctf"
+    use "" "level: easy, medium, hard or insane"
     use "riso target" "show it, with LHOST and the clock"
     use "riso target own user|root" "capture a flag (undo clears both)"
     use "riso target hosts [NAME...]" "add it to /etc/hosts (NAME.htb, NAME.thm)"
@@ -2798,7 +2797,8 @@ cmd_help() {
     use "extractPorts [FILE|-]" "the open ports of an nmap scan, copied"
     say
     part CAPTURE
-    use "riso shot [region|window|screen|all]" "a picture, into the box's shots/ and copied"
+    use "riso shot [PART]" "a picture, into the box's shots/ and copied"
+    use "" "part: region, window, screen or all"
     use "riso rec [toggle|stop|status]" "record the screen (wf-recorder, x264)"
     use "riso rec start [screen|region]" "all of it, or a part you draw"
     say

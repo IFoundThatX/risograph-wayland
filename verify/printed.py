@@ -11,7 +11,8 @@ column for the names and one for what they mean.
 
 A sheet opens and ends with one empty line. Its stamp's letters, the names, the
 commands and the sentences begin in column 3; a value in column 11 and what a
-command does in column 36, or under it where the terminal has no room for both.
+command does in column 36 of the same line, or under it where the terminal has no
+room for both.
 No line is wider than the terminal, but for a value that must stay whole.
 
 It runs the commands in a home made for them, with stand-ins for the desktop's
@@ -182,10 +183,13 @@ def judge(command, columns, sheet, kind):
             fail("%s: blanks at the end of a line" % where, text + "|")
         if columns and len(text) > columns and text[:1] == " ":
             fail("%s: a line of %d columns" % (where, len(text)), text)
-    for text, stamped in list(zip(lines, stamps))[body:]:
+    for before, text, stamped in list(zip([""] + lines, lines, stamps))[body:]:
         if not text:
             continue
         begins = len(text) - len(text.lstrip())
+        # What a command does begins on the command's own line.
+        if begins == 36 and (before[34:36] != "  " or not before[36:].strip()):
+            fail("%s: a command is too long for its column" % where, before + "\n      |" + text)
         # What must stay whole and has no room beside its name begins at the
         # margin when it needs all of the line.
         if begins == 0 and columns and len(text) > columns - 3:

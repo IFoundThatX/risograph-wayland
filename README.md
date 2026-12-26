@@ -239,10 +239,9 @@ The command behind every key, and the one to use in scripts:
 
 ```text
 BOX
-riso target IP [NAME] [PLATFORM] [LEVEL]
-                                 set the box; the words in any order
-                                 PLATFORM: htb, thm, pg or ctf
-                                 LEVEL: easy, medium, hard or insane
+riso target IP [NAME] [WORDS]    set the box; the words in any order
+                                 platform: htb, thm, pg or ctf
+                                 level: easy, medium, hard or insane
 riso target                      show it, with LHOST and the clock
 riso target own user|root        capture a flag (undo clears both)
 riso target hosts [NAME...]      add it to /etc/hosts (NAME.htb, NAME.thm)
@@ -260,8 +259,8 @@ flags user|root                  that one alone, to pipe on
 extractPorts [FILE|-]            the open ports of an nmap scan, copied
 
 CAPTURE
-riso shot [region|window|screen|all]
-                                 a picture, into the box's shots/ and copied
+riso shot [PART]                 a picture, into the box's shots/ and copied
+                                 part: region, window, screen or all
 riso rec [toggle|stop|status]    record the screen (wf-recorder, x264)
 riso rec start [screen|region]   all of it, or a part you draw
 
