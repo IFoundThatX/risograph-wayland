@@ -474,7 +474,8 @@ load_theme() { # name: sets T_<KEY>
 # broken: what locks the screen or says what failed must not fail itself.
 current_theme() {
     load_theme "$(setting THEME)" 2>/dev/null ||
-        { T_BG='#191714'; T_CARD='#24211E'; T_FG='#E8E3D8'; T_RED='#F55E47'; T_CYAN='#39BCD0'; T_ON_RED='#191714'; }
+        { T_BG='#191714'; T_CARD='#24211E'; T_FG='#E8E3D8'; T_LINE='#696259'; T_RED='#F55E47'
+          T_CYAN='#39BCD0'; T_YELLOW='#F3C63F'; T_ON_RED='#191714'; }
 }
 
 # Render a template: {{KEY}} is the colour (#RRGGBB), {{KEY.raw}} the same
@@ -2278,10 +2279,23 @@ cmd_display() {
 }
 
 # ----------------------------------------------------------------- session
-# swaylock in the theme's background, when the shell cannot lock.
+# swaylock in the theme's colours, when the shell cannot lock. Its ring is
+# there from the start: an empty screen looks like a dead one. A swaylock that
+# does not know one of these words locks without them.
 swaylock_now() {
     current_theme
-    swaylock -f -c "${T_BG#\#}"
+    _sl_in=${T_CARD#\#} _sl_fg=${T_FG#\#} _sl_red=${T_RED#\#} _sl_yel=${T_YELLOW#\#}
+    swaylock -f -c "${T_BG#\#}" --font "JetBrains Mono" --font-size 14 \
+        --indicator-idle-visible --indicator-radius 60 --indicator-thickness 6 \
+        --line-uses-ring --separator-color 00000000 \
+        --ring-color "${T_LINE#\#}" --inside-color "$_sl_in" --text-color "$_sl_fg" \
+        --key-hl-color "$_sl_red" --bs-hl-color "$_sl_yel" \
+        --ring-clear-color "$_sl_yel" --inside-clear-color "$_sl_in" --text-clear-color "$_sl_fg" \
+        --ring-ver-color "${T_CYAN#\#}" --inside-ver-color "$_sl_in" --text-ver-color "$_sl_fg" \
+        --ring-wrong-color "$_sl_red" --inside-wrong-color "$_sl_in" --text-wrong-color "$_sl_fg" \
+        --ring-caps-lock-color "$_sl_yel" --inside-caps-lock-color "$_sl_in" --text-caps-lock-color "$_sl_fg" \
+        --caps-lock-key-hl-color "$_sl_red" --caps-lock-bs-hl-color "${T_LINE#\#}" 2>/dev/null ||
+        swaylock -f -c "${T_BG#\#}"
 }
 
 cmd_lock() {
