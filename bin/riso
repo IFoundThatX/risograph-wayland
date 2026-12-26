@@ -1214,6 +1214,8 @@ flags_dir() { # [box or folder]
         for _fd in user.txt root.txt; do
             [ -f "$_fd" ] || continue
             F_DIR=$PWD
+            # One it may not read could be a flag.
+            [ -r "$_fd" ] || { F_HERE=$PWD; break; }
             case $(flag_in "$_fd") in [12]*) F_HERE=$PWD; break ;; esac
         done
         if _fd=$(case_dir); then F_DIR=$_fd; else F_HERE=; fi

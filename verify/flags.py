@@ -174,6 +174,7 @@ LOOSE = [
     ("names", {}, None, "no user.txt in ~/ctf/inkblot"),
     ("names", None, None, "~/ctf/inkblot is not there (riso case makes it)"),
     ("", {}, None, "no user.txt in ~/ctf/inkblot (%s)" % ITS_OWN),
+    ("sealed", {"user.txt": A}, A, ITS_OWN), ("sealed", {}, None, "~/sealed/user.txt is not readable"),
 ]
 
 
@@ -182,11 +183,13 @@ def loose(case):
     # What may not be read: a folder, or the file that is named.
     files = dict(files) if files is not None else None
     shut = files and (files.pop("shut", "") or "shut/user.txt" in files and "shut")
-    if shut and os.getuid() == 0:
+    if (shut or where == "sealed") and os.getuid() == 0:
         return
     with Box() as box:
-        for path, data in (("lab/user.txt", C), ("lab/other/user.txt", C), ("names/user.txt", "admin\nguest\n"), ("user.txt", C)):
+        for path, data in (("lab/user.txt", C), ("lab/other/user.txt", C), ("names/user.txt", "admin\nguest\n"), ("user.txt", C),
+                           ("sealed/user.txt", C)):
             box.put("../../" + path, data)
+        os.chmod(os.path.join(box.home, "sealed", "user.txt"), 0)
         for path, data in (files or {}).items():
             box.put(path, data)
         if shut:
@@ -200,6 +203,7 @@ def loose(case):
         check((rc, out, err) == want, "whose flag, " + what, (rc, out, err))
         # The list is of the same folder, and says the same.
         rc, out, err = box.riso("flags", cwd=from_)
+        check(not err or err.startswith(b"riso: ") and err.count(b"\n") == 1, "the shell complains itself, " + what, err)
         if flag:
             home = "~/lab" if flag == C else "~/ctf/inkblot"
             check(rc == 0 and rows(out).get("USER", "").startswith(flag) and home in out.decode().split("\n")[1]
@@ -216,7 +220,8 @@ def loose(case):
         # Without a target, this folder is all there is.
         os.remove(os.path.join(box.home, "state", "risograph", "target"))
         rc, out, err = box.riso("flags", "user", cwd=from_)
-        want = (1, b"", b"riso: ~/names/user.txt is not a flag by its looks\n") if where == "names" else (0, C.encode() + b"\n", b"")
+        why = {"names": "not a flag by its looks", "sealed": "not readable"}.get(where)
+        want = (1, b"", b"riso: ~/%s/user.txt is %s\n" % (where.encode(), why.encode())) if why else (0, C.encode() + b"\n", b"")
         check((rc, out, err) == want, "no target, " + what, (rc, out, err))
 
 
