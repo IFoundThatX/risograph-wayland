@@ -36,7 +36,7 @@ Sheet {
         : "Into " + Paths.tilde(Settings.get("SHOTS")) + ", and copied"
     readonly property var actions: [
         { id: "a:target", name: "Set the target", sub: "Address, name, platform, difficulty", icon: "crosshair", keys: "box rhost ip machine", run: () => Ui.open("target") },
-        { id: "a:back", name: "Back to " + (Target.beforeSame ? Target.beforeClock : Target.before), sub: Target.before + ", " + Target.beforeClock + " on it" + (Target.last[6] ? ", with the times of its flags" : ""), icon: "history", keys: "box target last previous undo", when: () => Target.before !== "", run: () => Riso.run(["target", "back", Target.before]) },
+        { id: "a:back", name: "Back to " + (Target.beforeSame ? "the old clock" : Target.before), sub: Target.before + ", " + Target.beforeClock + " on it" + (Target.last[6] ? ", with the times of its flags" : ""), icon: "history", keys: "box target last previous undo", when: () => Target.before !== "", run: () => Riso.run(["target", "back", Target.before]) },
         { id: "a:user", name: "User owned", sub: "Mark the user flag on " + (Target.title || "the box"), icon: "flag", keys: "flag pwn", when: () => Target.active, run: () => Riso.run(["target", "own", "user"]) },
         { id: "a:root", name: "Root owned", sub: "Mark the root flag on " + (Target.title || "the box"), icon: "crown", keys: "flag pwn", when: () => Target.active, run: () => Riso.run(["target", "own", "root"]) },
         { id: "a:flags", name: "Show the flags", sub: "user.txt and root.txt in " + Paths.tilde(Target.caseDir), icon: "terminal", keys: "flag user root txt", when: () => Target.caseDir !== "", run: () => Riso.runHeld("riso flags " + Riso.folder(Target.caseDir)) },

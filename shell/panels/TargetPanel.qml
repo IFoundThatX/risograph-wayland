@@ -56,9 +56,11 @@ Sheet {
     // kind winning, and knows every spelling of a platform. The fields and
     // chips go first, so what is typed after the address wins over them.
     function submit(): void {
-        const words = ip.text.trim().split(/\s+/);
-        if (!words[0]) {
-            error = "An address first: 10.10.11.42 or box.htb";
+        const typed = ip.text.trim(), words = typed.split(/\s+/);
+        // Without a dot or a colon it is no address, and riso would take the
+        // word for one of its commands: clear is not a box.
+        if (!/[.:]/.test(words[0]) && words[0] !== "localhost") {
+            error = typed ? "Not an address: " + typed : "An address first: 10.10.11.42 or box.htb";
             ip.focusField();
             return;
         }
@@ -66,7 +68,8 @@ Sheet {
         const given = [name.text.trim().replace(/\s+/g, "-"), platform, level].filter(w => w !== "");
         Riso.ask(["target", words[0]].concat(given, words.slice(1)), (ok, out) => {
             if (ok) Ui.close();
-            else root.error = out || "riso target failed";
+            // The panel has a button for what riso names a command for.
+            else root.error = out ? (out[0].toUpperCase() + out.slice(1)).replace("riso target clear", "CLEAR") : "riso target failed";
         });
     }
 
@@ -185,11 +188,12 @@ Sheet {
                 onClicked: root.submit()
             }
             // The box left last, by a slip or not: its clock and its flags.
+            // When it is this same box, its clock is what one goes back to.
             Btn {
                 visible: doing.back
                 width: Theme.span(Target.active ? 1 : 2)
                 text: Target.active ? "Back" : "Back to"
-                note: Target.beforeSame ? Target.beforeClock : Target.before
+                note: Target.beforeSame ? "old clock" : Target.before
                 icon: "history"
                 onClicked: root.act(["target", "back", Target.before], true)
             }

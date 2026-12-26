@@ -1050,7 +1050,10 @@ cmd_target() {
         -h|--help|help) cmd_help target; return ;;
     esac
 
-    valid_host "$1" || die "not an address or a command: $1 (riso target help)"
+    valid_host "$1" || case $1 in
+        *[.:]*) die "not an address: $1" ;;
+        *) die "not an address or a command: $1 (riso target help)" ;;
+    esac
     load_target
     _old_ip=$G_IP; _old_name=$G_NAME
     G_IP=$1; shift
