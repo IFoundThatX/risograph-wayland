@@ -40,6 +40,7 @@ class Home:
     def __init__(self):
         self.dir = tempfile.mkdtemp(prefix="riso-target.")
         self.target = self.dir + "/state/risograph/target"
+        self.boxes = self.dir + "/state/risograph/boxes"
         self.hosts = self.dir + "/hosts"
         self.sudo = self.dir + "/sudo.log"
         os.makedirs(self.dir + "/bin")
@@ -73,10 +74,10 @@ class Home:
                            capture_output=True, text=True, errors="replace", timeout=20)
         return p.returncode, p.stdout, p.stderr
 
-    def read(self):
-        """The target file: its text, or None when there is none."""
+    def read(self, path=None):
+        """The target file, or another: its text, or None when there is none."""
         try:
-            with open(self.target) as f:
+            with open(path or self.target) as f:
                 return f.read()
         except FileNotFoundError:
             return None
@@ -373,6 +374,11 @@ def leave(boxes, old, new, now):
     return ([b for b in boxes if known(b) != known(old) and there(b, now)] + [mine])[-9:], True
 
 
+def listed(boxes):
+    """The file of the boxes left: the panel and the launcher read it too."""
+    return "".join("%d|%s|%s\n" % (b["LEFT"], "|".join(b[k] for k in KEYS if k != "CASE"), b["UNTIL"] or "") for b in boxes)
+
+
 def back():
     """Random walks over a few boxes, with minutes, hours or a clock set back
     between two commands. The model knows what each `back` must return."""
@@ -429,6 +435,8 @@ def back():
                     return
                 check(rc == 0 or home.stamp() == was, "walk %d, step %d: nothing changes" % (seed, step), log[-6:])
                 check(("riso target back" in out) == (kept or again), "walk %d, step %d: the way back is told" % (seed, step), (log[-6:], kept, again, out))
+                if not check((home.read(home.boxes) or "") == listed(boxes), "walk %d, step %d: the boxes left" % (seed, step), (log[-6:], home.read(home.boxes), listed(boxes))):
+                    return
                 old = new
     n, start = int(os.environ.get("WALKS", "50")), int(os.environ.get("FROM", "0"))
     with ThreadPoolExecutor(8) as pool:
