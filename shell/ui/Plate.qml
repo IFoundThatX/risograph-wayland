@@ -6,14 +6,15 @@ import qs.services
 // from the font's line box, so a name sits centred in its strip whatever
 // the font's ascent and descent, and the strip's edge lines up with what is
 // above and below it. Text too long for the room there is, is set smaller.
+// The paddings follow the size it is set in.
 Item {
     id: root
 
     property string text: ""
     property int size: 76
-    property real tracking: -2
-    property int padX: 24
-    property int padY: 18
+    property real tracking: -size * 0.027
+    property int padX: Math.round(size * 0.3)
+    property int padY: Math.round(size * 0.24)
     property color fill: Theme.card
     property color ink: Theme.fg
     property int elev: Theme.elevLarge
@@ -31,7 +32,7 @@ Item {
         text: root.text
         font.family: Theme.display
         font.pixelSize: root.size
-        font.weight: Font.Bold
+        font.weight: Theme.bold
         font.letterSpacing: root.tracking
     }
     TextMetrics {
@@ -53,7 +54,7 @@ Item {
             color: root.ink
             font.family: Theme.display
             font.pixelSize: root.fitted
-            font.weight: Font.Bold
+            font.weight: Theme.bold
             font.letterSpacing: root.tracking * root.fitted / root.size
         }
     }

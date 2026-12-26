@@ -2,19 +2,15 @@ import QtQuick
 import qs.services
 
 // .meta: the label line (dates, counts, captions). Mono, bold, capitals.
-Text {
-    property real size: 11.5
-    property real tracking: 0.04   // em
+Label {
     property bool caps: true       // durations and paths keep their case
 
+    size: Theme.sizeSmall
     color: Theme.mutedFg
     font.family: Theme.mono
-    font.pixelSize: Math.round(size)
-    font.weight: Font.Bold
     font.capitalization: caps ? Font.AllUppercase : Font.MixedCase
-    font.letterSpacing: size * tracking
+    // To the next whole pixel per letter (8 at 12px, 9 at 14px): every letter
+    // is then drawn alike, and as sharp.
+    font.letterSpacing: Math.ceil(Math.round(size) * 0.6) - Math.round(size) * 0.6
     elide: Text.ElideRight
-    // Labels carry text from outside (app names, PAM, file names): shown as
-    // written, never read as markup that could load a picture.
-    textFormat: Text.PlainText
 }

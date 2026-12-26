@@ -29,9 +29,9 @@ Row {
         Rectangle {
             id: dot
             anchors.verticalCenter: parent.verticalCenter
-            width: 8
-            height: 8
-            radius: rec.hovered ? 1 : 4
+            width: running.cap
+            height: width
+            radius: rec.hovered ? 1 : width / 2
             color: Theme.redInk
             SequentialAnimation on opacity {
                 running: Rec.recording && !rec.hovered
@@ -44,12 +44,11 @@ Row {
             }
         }
         Meta {
+            id: running
             anchors.verticalCenter: parent.verticalCenter
             text: "REC " + Rec.clock
             color: Theme.redInk
             caps: false
-            size: 12
-            tracking: 0
         }
     }
 
@@ -64,7 +63,6 @@ Row {
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             name: quiet.hovered ? "bell" : "bell-off"
-            size: 16
             color: quiet.hovered ? Theme.fg : Theme.mutedFg
         }
         Meta {
@@ -78,23 +76,20 @@ Row {
     Row {
         id: time
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 9
+        spacing: Theme.apart
 
-        // On the clock's baseline: the two fonts' line boxes differ.
         Meta {
             id: day
             visible: root.dated
             anchors.baseline: clock.baseline
             text: Time.day
         }
-        Text {
+        Label {
             id: clock
             anchors.verticalCenter: parent.verticalCenter
             text: Time.hhmm
-            color: Theme.fg
+            size: Theme.sizeTitle
             font.family: Theme.display
-            font.pixelSize: 18
-            font.weight: Font.Bold
             font.features: { "tnum": 1 }
         }
     }
@@ -108,8 +103,6 @@ Row {
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             name: "power"
-            size: 15
-            color: Theme.fg
         }
     }
 }

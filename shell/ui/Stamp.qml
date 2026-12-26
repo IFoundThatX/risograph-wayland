@@ -11,25 +11,27 @@ Raised {
     property bool star: false
     property color ink: Theme.fg
     property color dot: "transparent"    // the platform badge's colour dot
-    property real size: 12
+    property real size: Theme.sizeSmall
     property real iconSize: size + 1
-    property int padX: 8
+    property int padX: Theme.near
+    property int padY: Theme.tight
     property alias spacing: row.spacing
 
     elev: Theme.elevSmall
     radius: Theme.radiusSmall
-    implicitWidth: row.implicitWidth + 2 * padX
-    implicitHeight: Math.round(size * 1.95)
+    implicitWidth: Math.ceil(row.implicitWidth) + 2 * (Theme.border + padX)
+    implicitHeight: label.cap + 2 * (Theme.border + padY)
 
     Row {
         id: row
         anchors.centerIn: parent
-        spacing: 5
+        spacing: Theme.tight
 
+        // As tall as the capitals beside it.
         Rectangle {
             visible: root.dot.a > 0
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(root.size * 0.75)
+            width: label.cap
             height: width
             radius: width / 2
             color: root.dot
@@ -37,6 +39,7 @@ Raised {
             border.color: Theme.line
         }
         Icon {
+            beside: true
             visible: root.icon !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: root.icon
@@ -45,25 +48,22 @@ Raised {
         }
         // In the label's face and on its baseline: the default font's star
         // hangs below the capitals.
-        Text {
+        Label {
             visible: root.star
-            anchors.baseline: label.baseline
+            anchors.verticalCenter: parent.verticalCenter
             text: "★"
             opacity: 0.6
             color: root.ink
-            font.family: Theme.sans
-            font.pixelSize: Math.round(root.size)
+            size: root.size
         }
-        Text {
+        Label {
             id: label
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             color: root.ink
-            font.family: Theme.sans
-            font.pixelSize: Math.round(root.size)
-            font.weight: Font.Bold
+            size: root.size
             font.capitalization: Font.AllUppercase
-            font.letterSpacing: root.size * 0.025
+            font.letterSpacing: size * 0.025
         }
     }
 }

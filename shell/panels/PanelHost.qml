@@ -54,53 +54,59 @@ PanelWindow {
         focus: root.open
         Keys.onEscapePressed: Ui.close()
 
-        // Under the bar, a seventh of the way down when there is room; a panel
-        // taller or wider than the screen (the key sheet at 720p) is scaled
-        // down to fit rather than cut.
+        // In the middle of what the bar leaves, as the desk's card is. A panel
+        // taller or wider than the screen is scaled down to fit rather than
+        // cut.
         readonly property int topEdge: Theme.barHeight + Theme.edge
-        readonly property real fit: loader.height > 0 && loader.width > 0
-            ? Math.min(1, (height - topEdge - Theme.edge) / loader.height, (width - 2 * Theme.edge) / loader.width) : 1
-        readonly property int restY: Math.round(Math.max(topEdge,
-            Math.min(height * 0.14, height - Theme.edge - loader.height * fit)))
+        readonly property real room: height - topEdge - Theme.edge
+        readonly property real fit: stage.height > 0 && stage.width > 0
+            ? Math.min(1, room / stage.height, (width - 2 * Theme.edge) / stage.width) : 1
+        readonly property int restY: Math.round(Math.max(topEdge, (Theme.barHeight + height - stage.settled * fit) / 2))
 
-        Loader {
-            id: loader
+        // What is placed and turned is this and not the Loader itself: that
+        // takes its size anew each time it moves.
+        Item {
+            id: stage
             property real lift: 0
+            readonly property real settled: loader.item ? loader.item.settled : 0
             anchors.horizontalCenter: parent.horizontalCenter
             y: scope.restY + lift
+            width: loader.width
+            height: loader.height
             scale: scope.fit
             transformOrigin: Item.Top
-            active: root.showing !== ""
-            focus: true
-            source: root.showing === "" ? "" : {
-                launcher: "Launcher.qml",
-                target: "TargetPanel.qml",
-                power: "PowerPanel.qml",
-                looks: "LooksPanel.qml",
-                keys: "KeysPanel.qml"
-            }[root.showing]
-
             opacity: root.open ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            onOpacityChanged: if (opacity === 0 && !root.open) root.showing = ""
 
             // A click inside the panel stays in it.
-            MouseArea {
-                z: -1
-                anchors.fill: parent
-            }
+            MouseArea { anchors.fill: parent }
 
-            onLoaded: {
-                pop.restart();
-                item.forceActiveFocus();
+            Loader {
+                id: loader
+                active: root.showing !== ""
+                focus: true
+                source: root.showing === "" ? "" : {
+                    launcher: "Launcher.qml",
+                    target: "TargetPanel.qml",
+                    power: "PowerPanel.qml",
+                    looks: "LooksPanel.qml",
+                    keys: "KeysPanel.qml"
+                }[root.showing]
+
+                onLoaded: {
+                    item.room = Qt.binding(() => scope.room);
+                    pop.restart();
+                    item.forceActiveFocus();
+                }
             }
-            onOpacityChanged: if (opacity === 0 && !root.open) root.showing = ""
         }
 
         // The site's pop-in: up from 10px below, straightening a 1° tilt.
         ParallelAnimation {
             id: pop
             NumberAnimation {
-                target: loader
+                target: stage
                 property: "lift"
                 from: Theme.motion ? 10 : 0
                 to: 0
@@ -109,7 +115,7 @@ PanelWindow {
                 easing.bezierCurve: Theme.popCurve
             }
             NumberAnimation {
-                target: loader
+                target: stage
                 property: "rotation"
                 from: Theme.motion ? -1 : 0
                 to: 0

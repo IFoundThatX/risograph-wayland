@@ -9,7 +9,16 @@ Sheet {
     id: root
 
     label: "launch · apps, actions, > runs a command"
-    width: 672
+    settled: implicitHeight - Theme.elevLarge + (shown - Math.max(1, Math.min(shown, results.length))) * pitch
+
+    // Eight rows, as far apart as the parts in them. A row's icon stands
+    // under the field's, and its name under what is typed.
+    readonly property int shown: 8
+    readonly property int tileSize: 32
+    readonly property int rowHeight: tileSize + 2 * Theme.near
+    readonly property int pitch: rowHeight + Theme.near
+    readonly property int tileX: Theme.border + Theme.near
+    readonly property int textX: tileX + tileSize + Theme.apart
 
     property string query: ""
     property int current: 0
@@ -228,11 +237,11 @@ Sheet {
 
     onActiveFocusChanged: if (activeFocus) field.focusField()
 
-    // The rows' faces sit 4px inside them (the shadow takes 2 below), so
-    // the field, the rows and the keys are a gutter apart, face to face.
+    // A row's face stands in the middle of its pitch, so what is above and
+    // below the list is a gutter from the faces.
     Column {
         width: parent.width
-        spacing: Theme.gutter - 4
+        spacing: Theme.gutter - Theme.tight
 
         Field {
             id: field
@@ -240,6 +249,8 @@ Sheet {
             icon: root.runMode ? "terminal" : "search"
             placeholder: "Search apps and actions, or > to run a command"
             hint: "ESC"
+            iconX: root.tileX + Math.round((root.tileSize - 17) / 2)
+            textX: root.textX
             input.focus: true
             // The list's keys come first: the field reads Ctrl+K as delete
             // to the end of the line.
@@ -254,12 +265,12 @@ Sheet {
             id: list
             visible: count > 0
             width: parent.width + Theme.elevSmall
-            height: Math.min(8, count) * 54
+            height: Math.min(root.shown, count) * root.pitch
             clip: true
             model: root.results
             currentIndex: root.current
             boundsBehavior: Flickable.StopAtBounds
-            interactive: count > 8
+            interactive: count > root.shown
 
             delegate: Item {
                 id: row
@@ -269,12 +280,12 @@ Sheet {
                 readonly property bool selected: index === root.current
 
                 width: list.width - Theme.elevSmall
-                height: 54
+                height: root.pitch
 
                 Raised {
-                    anchors.fill: parent
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: 4
+                    y: Theme.tight
+                    width: parent.width
+                    height: root.rowHeight
                     elev: row.selected ? Theme.elevSmall : 0
                     border: row.selected ? Theme.border : 0
                     radius: Theme.radiusTile
@@ -293,10 +304,10 @@ Sheet {
 
                     Raised {
                         id: tile
-                        x: 9
+                        x: root.tileX
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 32
-                        height: 32
+                        width: root.tileSize
+                        height: root.tileSize
                         elev: 0
                         radius: Theme.radiusTile
                         border: row.modelData.entry ? 0 : Theme.border
@@ -315,32 +326,28 @@ Sheet {
                             anchors.centerIn: parent
                             visible: !appIcon.visible
                             name: row.modelData.icon || "app-window"
-                            size: 17
+                            size: 18
                             color: row.modelData.id === "run" ? Theme.dotYellow : (row.selected ? Theme.red : Theme.fg)
                         }
                     }
 
                     Column {
-                        anchors.left: tile.right
-                        anchors.leftMargin: 13
-                        anchors.right: kind.left
-                        anchors.rightMargin: 12
+                        x: root.textX
+                        width: kind.x - Theme.apart - x
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 1
+                        spacing: Theme.near
 
-                        Text {
+                        Label {
                             id: title
                             width: parent.width
                             readonly property string hit: root.marked(row.modelData.name, true)
                             text: hit || row.modelData.name
                             textFormat: hit ? Text.StyledText : Text.PlainText
                             elide: Text.ElideRight
-                            color: Theme.fg
                             font.family: row.modelData.id === "run" ? Theme.mono : Theme.sans
-                            font.pixelSize: 15
                             font.weight: Font.DemiBold
                         }
-                        Text {
+                        Label {
                             width: parent.width
                             visible: text !== ""
                             // Marked only when the name is not what matched.
@@ -349,17 +356,17 @@ Sheet {
                             textFormat: hit ? Text.StyledText : Text.PlainText
                             elide: Text.ElideRight
                             color: Theme.mutedFg
-                            font.family: Theme.sans
-                            font.pixelSize: 12
+                            size: Theme.sizeSmall
+                            font.weight: Font.Normal
                         }
                     }
 
                     Meta {
                         id: kind
                         anchors.right: parent.right
-                        anchors.rightMargin: 10      // in line with the field's ESC
+                        anchors.rightMargin: root.tileX      // in line with the field's ESC
                         anchors.verticalCenter: parent.verticalCenter
-                        size: 10
+                        size: Theme.sizeTiny
                         text: row.modelData.entry ? (row.modelData.entry.runInTerminal ? "terminal" : "app")
                             : (row.modelData.id === "run" ? "enter" : "action")
                         color: row.selected ? Theme.fg : Theme.mutedFg
@@ -369,26 +376,19 @@ Sheet {
         }
 
         // Where the first row would be.
-        Meta {
+        Item {
             visible: !list.visible
             width: parent.width
-            height: 54
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: root.runMode ? "Type a command" : "Nothing matches · > runs it as a command"
+            height: root.pitch
+            Meta {
+                anchors.centerIn: parent
+                text: root.runMode ? "Type a command" : "Nothing matches · > runs it as a command"
+            }
         }
 
-        // The keys, along the bottom like the site's caption line.
-        Row {
-            spacing: 18
-            Repeater {
-                model: [["↑ ↓", "move"], ["ENTER", "open"], [">", "run a command"], ["ESC", "close"]]
-                Kbd {
-                    required property var modelData
-                    text: modelData[0]
-                    caption: modelData[1]
-                }
-            }
+        Hints {
+            width: parent.width
+            model: [[["↑ ↓"], "move"], [["ENTER"], "open"], [[">"], "run a command"], [["ESC"], "close"]]
         }
     }
 

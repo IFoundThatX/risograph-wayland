@@ -19,7 +19,7 @@ Row {
         return sum - spacing;
     }
 
-    spacing: 4
+    spacing: Theme.tight
 
     readonly property var spaces: {
         const list = I3.workspaces.values.filter(w => w.monitor && w.monitor.name === root.output);
@@ -38,10 +38,10 @@ Row {
             readonly property bool current: modelData.active
             readonly property bool urgent: modelData.urgent && !current
 
-            readonly property real full: Math.max(implicitHeight, Math.ceil(label.implicitWidth) + 22)
+            readonly property real full: Math.max(implicitHeight, Math.ceil(label.implicitWidth) + 2 * (Theme.border + Theme.near))
 
             anchors.verticalCenter: parent.verticalCenter
-            implicitWidth: root.tight ? Math.ceil(label.implicitWidth) + 12 : full
+            implicitWidth: root.tight ? Math.ceil(label.implicitWidth) + 2 * (Theme.border + Theme.tight) : full
             lifted: false
             pressed: false
             elev: current ? Theme.elevSmall : 0
@@ -49,20 +49,17 @@ Row {
             fill: urgent ? Theme.red : (current || hovered ? Theme.accent : "transparent")
             onClicked: modelData.activate()
 
-            Text {
+            Label {
                 id: label
                 anchors.verticalCenter: parent.verticalCenter
                 text: tab.modelData.name
                 color: tab.urgent ? Theme.redInk : (tab.current ? Theme.fg : Theme.mutedFg)
+                size: Theme.sizeTitle
                 font.family: Theme.display
-                font.pixelSize: 15
-                font.weight: Font.Bold
-                // Centred by its ink, not by the font's box: a lone figure
-                // in a square tab shows it when the two differ (a 1 leans
-                // right), whatever the font's metrics or the Qt version.
+                // In the middle from side to side as well: a 1 leans right in
+                // its own width, and a lone figure in a square tab shows it.
                 transform: Translate {
                     x: Math.round(label.implicitWidth / 2 - (ink.tightBoundingRect.x + ink.tightBoundingRect.width / 2))
-                    y: Math.round(label.implicitHeight / 2 - (label.baselineOffset + ink.tightBoundingRect.y + ink.tightBoundingRect.height / 2))
                 }
                 TextMetrics {
                     id: ink

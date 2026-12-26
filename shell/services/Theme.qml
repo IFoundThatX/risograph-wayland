@@ -92,18 +92,42 @@ Singleton {
     readonly property string sans: "Inter Variable"
     readonly property string mono: "JetBrains Mono"
     readonly property string icons: "lucide"
+    // The fonts' own bold. From 700 on Qt thickens a variable font once more
+    // on top of it: the letters smear and crowd. One step below, it does not.
+    readonly property int bold: 699
+    // Five sizes, each with its work. Only what is set like a poster (the
+    // desk's card, the lock, the owned stamp) has sizes of its own.
+    readonly property int sizeTiny: 10       // keycaps, the kind of a row
+    readonly property int sizeSmall: 12      // labels, stamps, second lines
+    readonly property int sizeText: 14       // what is read, typed or pressed
+    readonly property int sizeTitle: 16      // names, the clock
+    readonly property int sizeLarge: 24      // the word of a message
+
+    // ── Space ─────────────────────────────────────────────────────────────
+    // One scale for every gap, margin and padding, counted from what is seen:
+    // from the letters (ui/Label.qml) and from the inside of a frame. The
+    // shadow of a raised thing is not counted. verify/spacing.py holds the
+    // shell to it.
+    readonly property int hair: 2            // a line and its underline
+    readonly property int tight: 4           // inside a keycap or a stamp
+    readonly property int near: 8            // an icon and its word
+    readonly property int apart: 12          // inside a button; a line and the next
+    readonly property int gutter: 16         // raised things side by side
+    readonly property int pad: 20            // inside a panel or a card
+    // The bar's ends, the windows' gaps (sway's gaps inner 16, outer 0), the
+    // panels and the notices keep `edge` from the edges of the screen.
+    readonly property int edge: 16
 
     // ── Shape ─────────────────────────────────────────────────────────────
     // The bar: the desk, the panels and the notices start under it.
     readonly property int barHeight: 48
-    // One measure for the space around things: the bar's ends, the windows'
-    // gaps (sway's gaps inner 16, outer 0) and the notices keep `edge` from
-    // the screen's edges; raised things sit `gutter` apart, face to face
-    // (the shadow is not counted); panels and cards pad their content by
-    // `pad`, from the inside of their border.
-    readonly property int edge: 16
-    readonly property int gutter: 16
-    readonly property int pad: 20
+    // Two heights for all that is pressed or typed in. Odd, as the letters
+    // and the icons in them are, so those stand in the middle to the pixel.
+    readonly property int control: 41        // fields, buttons
+    readonly property int controlSmall: 31   // the bar's chips, choices, small buttons
+    // The panels share one width, four columns a gutter apart: what opens
+    // after another stands in the same frame.
+    readonly property int column: 168
     readonly property int radius: 6          // --radius, 0.35rem
     readonly property int radiusSmall: 3     // stamps, keycaps
     readonly property int radiusTile: 4      // icon tiles, tabs
@@ -113,6 +137,11 @@ Singleton {
     readonly property int elevMedium: 4
     readonly property int elevLarge: 6
     readonly property real tilt: 1.4         // .rotate-slight
+
+    // How wide n of those columns are, with the gutters between them.
+    function span(n: real): real {
+        return n * column + (n - 1) * gutter;
+    }
 
     // ── Motion: the site's timings, or none ───────────────────────────────
     readonly property bool motion: Settings.motion

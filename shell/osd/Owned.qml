@@ -85,8 +85,9 @@ PanelWindow {
 
             Raised {
                 id: plate
-                width: words.implicitWidth + 64
-                height: words.implicitHeight + 40
+                readonly property int around: 2 * (border + Theme.pad + Theme.near)
+                width: words.implicitWidth + around
+                height: words.implicitHeight + around
                 elev: Theme.elevLarge
                 border: 5
                 radius: 8
@@ -97,24 +98,24 @@ PanelWindow {
                 Column {
                     id: words
                     anchors.centerIn: parent
-                    spacing: 2
+                    spacing: Theme.pad
 
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 16
+                        spacing: Theme.pad
                         Icon {
+                            beside: true
                             anchors.verticalCenter: parent.verticalCenter
                             name: root.what === "ROOT" ? "crown" : "flag"
-                            size: 58
+                            size: 59
                             color: root.ink
                         }
-                        Text {
+                        Label {
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.what + " OWNED"
                             color: root.ink
+                            size: 84
                             font.family: Theme.display
-                            font.pixelSize: 84
-                            font.weight: Font.Bold
                             font.letterSpacing: -1
                         }
                     }
@@ -124,7 +125,7 @@ PanelWindow {
                         text: Target.title.toUpperCase() + (root.took !== "" && !isNaN(root.took) ? " · IN " + Target.duration(Number(root.took)) : "")
                         color: Theme.stampInk
                         size: 20
-                        tracking: 0.1
+                        font.letterSpacing: Theme.hair
                     }
                 }
             }

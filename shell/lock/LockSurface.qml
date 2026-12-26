@@ -91,8 +91,8 @@ WlSessionLockSurface {
                 id: stamp
                 anchors.centerIn: parent
                 rotation: -parent.tilt
-                width: stampRow.implicitWidth + 44
-                height: 62
+                width: stampRow.implicitWidth + 2 * (border + Theme.pad)
+                height: word.cap + 2 * (border + Theme.gutter)
                 elev: Theme.elevMedium
                 border: Theme.borderLarge
                 radius: 5
@@ -104,21 +104,22 @@ WlSessionLockSurface {
                 Row {
                     id: stampRow
                     anchors.centerIn: parent
-                    spacing: 12
+                    spacing: Theme.apart
                     Icon {
+                        beside: true
                         anchors.verticalCenter: parent.verticalCenter
                         name: "lock"
-                        size: 26
+                        size: 27
                         color: Theme.stampInk
                     }
-                    Text {
+                    Label {
+                        id: word
                         anchors.verticalCenter: parent.verticalCenter
                         text: "CLASSIFIED"
                         color: Theme.stampInk
+                        size: 34
                         font.family: Theme.display
-                        font.pixelSize: 34
-                        font.weight: Font.Bold
-                        font.letterSpacing: 2
+                        font.letterSpacing: Theme.hair
                     }
                 }
             }
@@ -127,7 +128,7 @@ WlSessionLockSurface {
         Sheet {
             id: card
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 440
+            width: Theme.span(2) + 2 * inset
             // The persona, not the account: the video shows this.
             label: "locked · " + Settings.masthead
 
@@ -135,40 +136,22 @@ WlSessionLockSurface {
 
             Column {
                 width: parent.width
-                spacing: 18
+                spacing: Theme.pad
 
                 Column {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 4
-                    Text {
-                        id: clock
+                    spacing: Theme.gutter
+                    Label {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        // The line box's leading trimmed: the digits' tops sit
-                        // as far under the title bar as the footer's letters
-                        // sit over the bottom border.
-                        topPadding: Math.round(slot.slack - (clockFont.ascent + clockDigits.tightBoundingRect.y))
                         text: Time.hhmm
-                        color: Theme.fg
+                        size: 72
                         font.family: Theme.display
-                        font.pixelSize: 72
-                        font.weight: Font.Bold
                         font.letterSpacing: -2
                         font.features: { "tnum": 1 }
-
-                        FontMetrics {
-                            id: clockFont
-                            font: clock.font
-                        }
-                        TextMetrics {
-                            id: clockDigits
-                            font: clock.font
-                            text: "0123456789"
-                        }
                     }
                     Meta {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Time.longDate
-                        tracking: 0.1
                     }
                 }
 
@@ -187,15 +170,15 @@ WlSessionLockSurface {
 
                     Row {
                         id: blocks
-                        readonly property int block: 10
+                        readonly property int block: 11
                         x: field.input.x
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 5
+                        spacing: Theme.tight
                         Repeater {
                             model: Math.max(0, Math.min(root.lock.typed.length, Math.floor((field.input.width - caret.width) / (blocks.block + blocks.spacing))))
                             Rectangle {
                                 width: blocks.block
-                                height: 14
+                                height: 15
                                 radius: 2
                                 color: Theme.yellow
                                 border.width: 1.5
@@ -207,7 +190,7 @@ WlSessionLockSurface {
                             id: caret
                             visible: !root.lock.checking
                             width: 9
-                            height: 18
+                            height: 19
                         }
                     }
                     // Stamped across the field's edge, clear of the blocks
@@ -216,7 +199,6 @@ WlSessionLockSurface {
                         visible: root.capsOn
                         x: field.input.x + field.input.width - width
                         anchors.verticalCenter: parent.top
-                        anchors.verticalCenterOffset: -4
                         text: "Caps Lock"
                         icon: "arrow-up"
                         fill: Theme.yellow
@@ -224,9 +206,9 @@ WlSessionLockSurface {
                         rotation: Theme.tilt
                     }
                     // After the caret, not under it.
-                    Text {
+                    Label {
                         anchors.left: blocks.right
-                        anchors.leftMargin: 8
+                        anchors.leftMargin: Theme.near
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.lock.typed === ""
                         text: "Password"
@@ -238,19 +220,16 @@ WlSessionLockSurface {
                 Column {
                     id: footer
                     width: parent.width
-                    spacing: 8
+                    spacing: Theme.gutter
 
-                    // As tall as the refusal stamp with its shadow.
+                    // As tall as the letters that stand in it: a refusal is
+                    // stamped over them, and the card does not move for it.
                     Item {
-                        id: slot
-                        // From the footer's letters down to the slot's end.
-                        readonly property real slack: height - hint.y - hint.baselineOffset
                         width: parent.width
-                        height: refusal.height + Theme.elevSmall
+                        height: hint.height
 
                         Stamp {
-                            id: refusal
-                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.centerIn: parent
                             visible: root.lock.message !== ""
                             text: root.lock.message + (root.lock.fails > 1 ? " ×" + root.lock.fails : "")
                             icon: "circle-alert"
@@ -260,7 +239,6 @@ WlSessionLockSurface {
                         }
                         Meta {
                             id: hint
-                            anchors.centerIn: parent
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideMiddle

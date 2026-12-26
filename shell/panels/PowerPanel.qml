@@ -10,9 +10,7 @@ Sheet {
     id: root
 
     label: "session · " + Settings.masthead
-    width: items.length * tileSize + (items.length - 1) * Theme.gutter + 2 * inset
 
-    readonly property int tileSize: 132
     property int current: 0
 
     readonly property var items: [
@@ -55,8 +53,8 @@ Sheet {
                 required property int index
                 readonly property bool selected: root.current === index
 
-                width: root.tileSize
-                height: root.tileSize
+                width: Theme.column
+                height: words.height + 2 * (Theme.border + Theme.pad)
                 interactive: true
                 // The keyboard's pick has the fill and the cyan ring; only
                 // the pointer lifts a tile. Hover does not pick: the panel
@@ -67,21 +65,21 @@ Sheet {
                 onClicked: root.choose(index)
 
                 Column {
+                    id: words
                     anchors.centerIn: parent
-                    spacing: 10
+                    spacing: Theme.gutter
                     Icon {
                         anchors.horizontalCenter: parent.horizontalCenter
                         name: tile.modelData.icon
-                        size: 34
+                        size: 35
                         color: tile.selected && tile.modelData.danger ? Theme.redInk : Theme.fg
                     }
-                    Text {
+                    Label {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: tile.modelData.name
                         color: tile.selected && tile.modelData.danger ? Theme.redInk : Theme.fg
+                        size: Theme.sizeTitle
                         font.family: Theme.display
-                        font.pixelSize: 16
-                        font.weight: Font.Bold
                     }
                     Kbd {
                         anchors.horizontalCenter: parent.horizontalCenter

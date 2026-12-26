@@ -17,9 +17,9 @@ BarChip {
     // chip goes.
     property real room: Infinity
     // With all of its parts: the bar's ends give way for that much.
-    readonly property real whole: 2 * padX + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
+    readonly property real whole: around + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
 
-    readonly property real space: room - 2 * padX
+    readonly property real space: room - around
     readonly property real base: crosshair.width + row.spacing + address.implicitWidth
     // Each part's width counts whether it is shown or not, and whether it
     // fits is decided here, not read back from its `visible`: that turns
@@ -42,6 +42,11 @@ BarChip {
     visible: implicitWidth <= Math.ceil(room)
     onClicked: Ui.toggle("target")
 
+    // Lower than elsewhere: there is air between it and the chip's own frame.
+    component Tag: Stamp {
+        padY: Theme.hair
+    }
+
     // The name is elided here, not by its Text: an eliding Text keeps the
     // width it was given, which leaves a gap after the ellipsis. The whole
     // name is measured apart: the room left for it must not depend on how
@@ -63,16 +68,16 @@ BarChip {
         id: row
         visible: Target.active
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
+        spacing: Theme.near
 
         Icon {
             id: crosshair
+            beside: true
             anchors.verticalCenter: parent.verticalCenter
             name: "crosshair"
-            size: 16
             color: Theme.red
         }
-        Text {
+        Label {
             id: boxName
             anchors.verticalCenter: parent.verticalCenter
             visible: Target.name !== "" && root.nameRoom >= Math.min(uncut.advanceWidth, 32)
@@ -80,12 +85,10 @@ BarChip {
             // Never wider than the room it was fitted to: the rendered text can
             // come out a fraction of a pixel wider, and the chip would hide.
             width: Math.min(implicitWidth, Math.max(0, root.nameRoom))
-            color: Theme.fg
+            size: Theme.sizeTitle
             font.family: Theme.display
-            font.pixelSize: 15
-            font.weight: Font.Bold
         }
-        // On the name's baseline: the two fonts' line boxes differ.
+        // On the name's baseline: letters of two sizes.
         Meta {
             id: address
             readonly property real room: root.textRoom - (boxName.visible ? boxName.width + row.spacing : 0)
@@ -97,56 +100,50 @@ BarChip {
             elide: Text.ElideMiddle
             color: Theme.red
             caps: false
-            size: 14
-            tracking: 0
+            size: Theme.sizeText
         }
-        Stamp {
+        Tag {
             id: level
             anchors.verticalCenter: parent.verticalCenter
             visible: root.levelFits
             text: Target.level
             star: true
-            size: 10.5
             fill: Theme.levelColor(Target.level)
             ink: Theme.levelText(Target.level)
             rotation: -Theme.tilt
         }
         Row {
             id: timer
-            anchors.baseline: boxName.baseline
-            baselineOffset: clock.y + clock.baselineOffset
+            anchors.verticalCenter: parent.verticalCenter
             visible: root.timeFits
-            spacing: 4
+            spacing: Theme.tight
             Icon {
+                beside: true
                 anchors.verticalCenter: parent.verticalCenter
                 name: "timer"
-                size: 13
                 color: Theme.mutedFg
             }
             Meta {
-                id: clock
                 anchors.verticalCenter: parent.verticalCenter
                 text: Target.clock
                 caps: false
             }
         }
-        Stamp {
+        Tag {
             id: user
             anchors.verticalCenter: parent.verticalCenter
             visible: Target.ownUser > 0
             text: "user"
             icon: "check"
-            size: 10.5
             fill: Theme.cyan
             ink: Theme.stampInk
         }
-        Stamp {
+        Tag {
             id: rooted
             anchors.verticalCenter: parent.verticalCenter
             visible: Target.ownRoot > 0
             text: "root"
             icon: "crown"
-            size: 10.5
             fill: Theme.red
             ink: Theme.redInk
         }
@@ -156,12 +153,12 @@ BarChip {
         id: none
         visible: !Target.active
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
+        spacing: Theme.near
 
         Icon {
+            beside: true
             anchors.verticalCenter: parent.verticalCenter
             name: "crosshair"
-            size: 15
             color: Theme.mutedFg
         }
         Meta {
@@ -171,7 +168,6 @@ BarChip {
         Kbd {
             anchors.verticalCenter: parent.verticalCenter
             keys: ["SUPER", "T"]
-            size: 9.5
             quiet: true
         }
     }

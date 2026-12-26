@@ -94,59 +94,60 @@ PanelWindow {
         id: card
         x: Theme.elevMedium
         // Even, so the face centres on the screen to the pixel.
-        width: 2 * Math.ceil(Math.max(300, row.implicitWidth + 2 * Theme.pad) / 2)
-        height: 74
+        width: 2 * Math.ceil(Math.max(300, row.implicitWidth + 2 * (Theme.border + Theme.pad)) / 2)
+        height: words.implicitHeight + 2 * (Theme.border + Theme.pad)
         fill: Theme.ink
         opacity: root.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
         Row {
             id: row
-            anchors.verticalCenter: parent.verticalCenter
-            x: Math.round((parent.width - width) / 2)
-            spacing: 16
+            anchors.centerIn: parent
+            spacing: Theme.gutter
 
             Icon {
+                beside: true
                 anchors.verticalCenter: parent.verticalCenter
                 name: root.icon
-                size: 26
+                size: 27
                 color: Theme.dotYellow
             }
 
             Column {
+                id: words
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 5
+                spacing: Theme.apart
 
                 Meta {
                     text: root.title
                     color: Theme.paper
                     opacity: 0.8
-                    size: 11
-                    tracking: 0.1
                 }
                 Row {
-                    spacing: 14
-                    Text {
+                    spacing: Theme.gutter
+                    Label {
+                        id: big
                         anchors.verticalCenter: parent.verticalCenter
                         visible: text !== ""
                         text: root.big
                         color: Theme.dotYellow
+                        // The mono's capitals are taller: these are of one height.
+                        size: Theme.sizeLarge - (root.kind === "copied" ? 2 : 0)
                         font.family: root.kind === "copied" ? Theme.mono : Theme.display
-                        font.pixelSize: root.kind === "copied" ? 20 : 24
-                        font.weight: Font.Bold
                         font.features: { "tnum": 1 }
                     }
-                    // Twenty cells, filled yellow up to the level.
+                    // Twenty cells as tall as the figures, filled yellow up
+                    // to the level.
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.meter
-                        spacing: 3
+                        spacing: Theme.tight
                         Repeater {
                             model: 20
                             Rectangle {
                                 required property int index
-                                width: 7
-                                height: 16
+                                width: Theme.near
+                                height: big.cap
                                 radius: 1
                                 color: index < Math.round(root.level / 5) && root.label !== "MUTED" ? Theme.dotYellow : "transparent"
                                 border.width: 1.5

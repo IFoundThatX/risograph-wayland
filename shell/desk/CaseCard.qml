@@ -2,16 +2,21 @@ import QtQuick
 import qs.services
 import qs.ui
 
-// The title card an empty workspace shows: the box, its stamps and a case
-// file in a tilted terminal panel, with the time on the box in the site's
-// countdown cells. A video's opening shot. Without a target, the masthead
-// and where to start.
+// The title card an empty workspace shows: the box's stamps, its name and a
+// case file in a tilted terminal panel, with the time on the box in the
+// site's countdown cells beside it. A video's opening shot. Without a target,
+// the masthead and where to start.
 Item {
     id: root
 
-    // The width there is for the card, in its own pixels: a box known only by
-    // an IPv6 address has a name wider than a small screen.
+    // The width there is for the card: a box known only by an IPv6 address
+    // has a name wider than a small screen.
     property real room: Infinity
+    // How large it is set: 1 on a 1600x900 screen. The sizes follow in whole
+    // pixels; nothing is scaled as a picture, so its frames and letters are
+    // as sharp as everywhere else.
+    property real unit: 1
+    function u(v: real): int { return Math.round(v * unit); }
 
     implicitWidth: Target.active ? box.implicitWidth : intro.implicitWidth
     implicitHeight: Target.active ? box.implicitHeight : intro.implicitHeight
@@ -23,37 +28,41 @@ Item {
         spacing: Theme.gutter
 
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.gutter
             rotation: -Theme.tilt
             transform: Baseline {}
-            Stamp {
+
+            component Tag: Stamp {
+                size: root.u(15)
+                padX: root.u(Theme.near)
+                padY: root.u(6)
+                spacing: root.u(6)
+            }
+            Tag {
                 visible: Target.level !== ""
                 text: Target.level
                 star: true
-                size: 15
                 fill: Theme.levelColor(Target.level)
                 ink: Theme.levelText(Target.level)
             }
-            Stamp {
+            Tag {
                 visible: Target.platform !== ""
                 text: Target.platformName
                 dot: Theme.platformColor(Target.platform)
-                size: 15
             }
             // The flags as on the bar; root says both.
-            Stamp {
+            Tag {
                 visible: Target.ownUser > 0 && Target.ownRoot === 0
                 text: "user"
                 icon: "check"
-                size: 15
                 fill: Theme.cyan
                 ink: Theme.stampInk
             }
-            Stamp {
+            Tag {
                 visible: Target.ownRoot > 0
                 text: "rooted"
                 icon: "crown"
-                size: 15
                 fill: Theme.red
                 ink: Theme.redInk
             }
@@ -61,42 +70,45 @@ Item {
 
         // Legible over any wallpaper: the name on a card strip.
         Plate {
+            anchors.horizontalCenter: parent.horizontalCenter
             text: Target.name ? Target.name.charAt(0).toUpperCase() + Target.name.slice(1) : Target.ip
-            size: 92
-            tracking: -2.5
+            size: root.u(92)
             room: root.room
-            padX: 28
-            padY: 22
         }
 
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.gutter
 
             // The case file: the site's tilted terminal panel.
             Sheet {
                 id: tty
-                width: 520
+                readonly property int face: implicitHeight - Theme.elevLarge
+                width: root.u(520)
+                height: face
                 rotation: Theme.tilt
                 transform: Baseline {}
                 fill: Theme.ink
+                barSize: root.u(12)
                 label: "case file · " + Target.title
 
                 Column {
                     id: lines
-                    readonly property int keyWidth: 92
+                    readonly property int keyWidth: root.u(92)
                     function fell(when: real, after: string): string {
                         return when > 0 ? "owned" + (after ? " in " + after : "") : "not yet";
                     }
                     width: parent.width
-                    spacing: 9
+                    spacing: root.u(Theme.gutter)
 
-                    Text {
+                    Label {
                         text: "<font color='" + Theme.dotRed + "'>$</font> riso target"
                         textFormat: Text.StyledText
                         color: Theme.paper
                         opacity: 0.7
+                        size: root.u(15)
                         font.family: Theme.mono
-                        font.pixelSize: 15
+                        font.weight: Font.Normal
                     }
                     Repeater {
                         // USER in cyan and ROOT in red, as everywhere.
@@ -114,40 +126,38 @@ Item {
                                 width: lines.keyWidth
                                 text: modelData[0]
                                 color: Theme.yellow
-                                size: 15
-                                tracking: 0.08
+                                size: root.u(15)
                             }
                             // A long case path gives up its middle and keeps
                             // the ~ and the box's folder.
                             Meta {
+                                id: value
                                 width: Math.min(implicitWidth, lines.width - lines.keyWidth - (sub.visible ? sub.implicitWidth : 0))
                                 text: modelData[1]
                                 color: modelData[3]
                                 caps: false
-                                size: 15
-                                tracking: 0
+                                size: root.u(15)
                                 elide: Text.ElideMiddle
                             }
-                            Text {
+                            Label {
                                 id: sub
                                 visible: modelData[2] !== ""
-                                leftPadding: 12
+                                anchors.baseline: value.baseline
+                                leftPadding: root.u(Theme.apart)
                                 text: modelData[2]
                                 color: Theme.termText
+                                size: root.u(13)
                                 font.family: Theme.mono
-                                font.pixelSize: 13
-                                topPadding: 2
+                                font.weight: Font.Normal
                             }
                         }
                     }
                 }
             }
 
-            // Time on the box: countdown cells, alternately tilted, centred
-            // on the case file's face (the Sheet's height counts its shadow).
-            Row {
-                anchors.verticalCenter: tty.verticalCenter
-                anchors.verticalCenterOffset: -Theme.elevLarge / 2
+            // Time on the box: countdown cells, one over the other and
+            // together as tall as the case file, alternately tilted.
+            Column {
                 visible: Target.started > 0
                 spacing: Theme.gutter
                 Repeater {
@@ -160,41 +170,29 @@ Item {
                         required property int index
                         // As wide as its figures and a pad each side: from
                         // 100 hours on, three figures.
-                        width: Math.ceil(digits.implicitWidth) + 2 * Theme.pad
-                        height: 112
+                        width: Math.max(Math.ceil(digits.implicitWidth), Math.ceil(unitName.implicitWidth)) + 2 * (Theme.border + root.u(Theme.pad))
+                        height: Math.floor((tty.face - parent.spacing + index) / 2)
                         rotation: index % 2 ? Theme.tilt : -Theme.tilt
                         fill: Theme.ink
 
-                        // Centred by the ink, not the line boxes: the figures
-                        // have the font's air above them, the capitals under
-                        // them only the descent. Measured on a 0, so the
-                        // cell's contents keep still as the figures change.
-                        TextMetrics {
-                            id: figure
-                            text: "0"
-                            font: digits.font
-                        }
                         Column {
                             anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -Math.round((digits.baselineOffset + figure.tightBoundingRect.y - (unit.height - unit.baselineOffset)) / 2)
-                            spacing: 6
-                            Text {
+                            spacing: root.u(Theme.gutter)
+                            Label {
                                 id: digits
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData[0]
                                 color: Theme.dotYellow
+                                size: root.u(52)
                                 font.family: Theme.display
-                                font.pixelSize: 52
-                                font.weight: Font.Bold
                                 font.features: { "tnum": 1 }
                             }
                             Meta {
-                                id: unit
+                                id: unitName
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData[1]
                                 color: Theme.paper
-                                size: 11
-                                tracking: 0.1
+                                size: root.u(12)
                             }
                         }
                     }
@@ -212,7 +210,7 @@ Item {
         Brand {
             id: masthead
             plate: true
-            size: 76
+            size: root.u(76)
             room: root.room
         }
 
@@ -221,10 +219,11 @@ Item {
         Raised {
             id: start
             readonly property int rule: 6
+            readonly property int inset: root.u(Theme.pad)
             // The rule covers the left border; the other sides pad from the
             // inside of theirs.
-            width: Math.max(masthead.width, rule + hints.implicitWidth + 2 * Theme.pad + Theme.border)
-            height: hints.implicitHeight + 2 * (Theme.pad + Theme.border)
+            width: Math.max(masthead.width, rule + hints.implicitWidth + 2 * inset + Theme.border)
+            height: hints.implicitHeight + 2 * (inset + Theme.border)
 
             Rectangle {
                 width: start.rule
@@ -235,40 +234,43 @@ Item {
             }
             Column {
                 id: hints
-                x: start.rule + Theme.pad
-                y: Theme.border + Theme.pad
-                spacing: 12
-                // The keycaps line up in one column, as wide as the widest.
-                property real capsWidth: 0
+                x: start.rule + start.inset
+                y: Theme.border + start.inset
+                spacing: root.u(Theme.gutter)
 
                 Meta {
                     text: "No target yet"
+                    size: root.u(12)
                     color: Theme.fg
-                    bottomPadding: 2
                 }
-                Repeater {
-                    model: [
-                        [["SUPER", "T"], "set the box: address, name, difficulty"],
-                        [["SUPER", "ENTER"], "a terminal in its folder"],
-                        [["SUPER", "SPACE"], "launch anything"],
-                        [["SUPER", "F1"], "the key sheet"]
-                    ]
-                    Row {
-                        required property var modelData
-                        spacing: 18
-                        Kbd {
-                            width: hints.capsWidth
-                            keys: modelData[0]
-                            size: 11
-                            onImplicitWidthChanged: hints.capsWidth = Math.max(hints.capsWidth, implicitWidth)
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData[1]
-                            color: Theme.fg
-                            font.family: Theme.sans
-                            font.pixelSize: 15
-                            font.weight: Font.Medium
+                Column {
+                    id: starts
+                    spacing: root.u(Theme.apart)
+                    // The keycaps line up in one column, as wide as the widest.
+                    property real capsWidth: 0
+
+                    Repeater {
+                        model: [
+                            [["SUPER", "T"], "set the box: address, name, difficulty"],
+                            [["SUPER", "ENTER"], "a terminal in its folder"],
+                            [["SUPER", "SPACE"], "launch anything"],
+                            [["SUPER", "F1"], "the key sheet"]
+                        ]
+                        Row {
+                            required property var modelData
+                            spacing: root.u(Theme.pad)
+                            Kbd {
+                                width: starts.capsWidth
+                                keys: modelData[0]
+                                size: root.u(11)
+                                onImplicitWidthChanged: starts.capsWidth = Math.max(starts.capsWidth, implicitWidth)
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData[1]
+                                size: root.u(15)
+                                font.weight: Font.Medium
+                            }
                         }
                     }
                 }

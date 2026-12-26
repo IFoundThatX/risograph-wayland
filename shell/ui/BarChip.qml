@@ -7,21 +7,22 @@ import qs.services
 Raised {
     id: root
 
-    property int padX: 12
+    property int padX: Theme.apart
+    // From one side of the frame to the other, round its contents.
+    readonly property int around: 2 * (Theme.border + padX)
     default property alias items: row.data
 
     elev: Theme.elevSmall
     radius: Theme.radiusTile
     interactive: true
     fill: hovered ? Theme.accent : Theme.card
-    // Odd, so the face centres to the pixel in the bar above its rule; and
-    // whole pixels wide, so the chips beside it stay on the pixel grid.
-    implicitHeight: 31
-    implicitWidth: Math.max(implicitHeight, Math.ceil(row.implicitWidth) + 2 * padX)
+    implicitHeight: Theme.controlSmall
+    // Whole pixels wide, so the chips beside it stay on the pixel grid.
+    implicitWidth: Math.max(implicitHeight, Math.ceil(row.implicitWidth) + around)
 
     Row {
         id: row
         anchors.centerIn: parent
-        spacing: 8
+        spacing: Theme.near
     }
 }

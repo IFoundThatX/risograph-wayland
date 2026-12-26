@@ -2,7 +2,8 @@ import QtQuick
 import qs.services
 
 // .btn: capitals in a raised frame. "default" is the red primary button,
-// "outline" the card one; `small` is the 2px tier (h-9).
+// "outline" the card one; `small` is the 2px tier (h-9). As wide as its
+// label, or as wide as it is made: a label too long for that is cut.
 Raised {
     id: root
 
@@ -11,7 +12,6 @@ Raised {
     property string variant: "outline"
     property bool small: false
     property string key: ""      // a keycap hint after the label
-    property real most: 0        // no wider than this; 0: as wide as its text
     property bool caps: true     // false for a label with a time in it, as written
 
     interactive: true
@@ -20,9 +20,11 @@ Raised {
     elev: small ? Theme.elevSmall : Theme.elevMedium
     fill: variant === "default" ? Theme.red : (hovered ? Theme.accent : Theme.card)
     opacity: enabled ? 1 : 0.5
-    implicitHeight: small ? 32 : 38
-    readonly property int pad: small ? 22 : 30
-    implicitWidth: row.implicitWidth + pad
+    implicitHeight: small ? Theme.controlSmall : Theme.control
+    implicitWidth: Math.ceil(label.implicitWidth + beside) + around
+
+    readonly property int around: 2 * (Theme.border + (small ? Theme.apart : Theme.gutter))
+    readonly property real beside: (icon !== "" ? sign.width + row.spacing : 0) + (key !== "" ? cap.width + row.spacing : 0)
 
     Keys.onReturnPressed: if (enabled) clicked()
     Keys.onEnterPressed: if (enabled) clicked()
@@ -31,30 +33,28 @@ Raised {
     Row {
         id: row
         anchors.centerIn: parent
-        spacing: 7
+        spacing: Theme.near
 
         Icon {
             id: sign
+            beside: true
             visible: root.icon !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: root.icon
-            size: root.small ? 14 : 16
+            size: root.small ? 15 : 17
             color: label.color
         }
-        Text {
+        Label {
             id: label
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             visible: text !== ""
-            width: root.most > 0 ? Math.min(implicitWidth, root.most - root.pad
-                - (sign.visible ? sign.width + row.spacing : 0) - (cap.visible ? cap.width + row.spacing : 0)) : implicitWidth
+            width: Math.min(implicitWidth, root.width - root.around - root.beside)
             elide: Text.ElideRight
             color: root.variant === "default" ? Theme.redInk : Theme.fg
-            font.family: Theme.sans
-            font.pixelSize: root.small ? 12 : 14
-            font.weight: Font.Bold
+            size: root.small ? Theme.sizeSmall : Theme.sizeText
             font.capitalization: root.caps ? Font.AllUppercase : Font.MixedCase
-            font.letterSpacing: root.small ? 0.3 : 0.35
+            font.letterSpacing: size * 0.025
         }
         Kbd {
             id: cap

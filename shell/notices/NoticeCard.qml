@@ -23,11 +23,12 @@ Raised {
     readonly property var defaultAction: n.actions.find(a => a.identifier === "default") || null
     readonly property var buttons: n.actions.filter(a => a.identifier !== "default" && a.text)
 
-    // The panels' pad, from the inside of the border. Whole pixels tall, so
-    // the cards under it keep the gutter to the pixel.
+    // The panels' pad, from the inside of the border; under the message, the
+    // dashes in the middle of what they add. Whole pixels tall, so the cards
+    // under it keep the gutter to the pixel.
     readonly property int inset: Theme.border + Theme.pad
 
-    height: Math.ceil(body.y + body.height + inset)
+    height: Math.ceil(body.y + body.height + (timed ? 2 * Theme.gutter + foot.height + Theme.border : inset))
     elev: Theme.elevMedium
 
     // Pop in: the site's pop-in keyframes.
@@ -45,14 +46,14 @@ Raised {
     // Its time, in as many steps as there are dashes. The pointer on it, or
     // the app writing the notice anew, gives it all of it again.
     readonly property int life: Notifs.lifetime(n)
-    readonly property int steps: Math.max(1, Math.floor((width - 2 * inset + 6) / 10))
+    readonly property bool timed: life > 0 && Theme.motion
     property int gone: 0
     Timer {
-        interval: Math.max(1, Math.round(root.life / root.steps))
+        interval: Math.max(1, Math.round(root.life / foot.count))
         running: root.life > 0 && !hover.hovered
         repeat: true
         onRunningChanged: root.gone = 0
-        onTriggered: if (++root.gone >= root.steps) root.n.expire()
+        onTriggered: if (++root.gone >= foot.count) root.n.expire()
     }
     Connections {
         target: root.n
@@ -68,7 +69,7 @@ Raised {
         x: Theme.border
         y: Theme.border
         width: parent.width - 2 * Theme.border
-        height: 34
+        height: from.cap + 2 * Theme.apart + Theme.border
         color: root.strip
         topLeftRadius: Theme.radius - Theme.border
         topRightRadius: Theme.radius - Theme.border
@@ -82,43 +83,39 @@ Raised {
         }
         Icon {
             id: glyph
+            beside: true
             x: Theme.pad
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenter: from.verticalCenter
             name: root.critical ? "triangle-alert" : "bell"
-            size: 15
             color: root.stripInk
         }
         Meta {
+            id: from
+            y: Theme.apart
             anchors.left: glyph.right
-            anchors.leftMargin: 9
+            anchors.leftMargin: Theme.near
             anchors.right: time.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.rightMargin: Theme.apart
             text: root.n.appName || "Notice"
             color: root.stripInk
-            size: 12
-            tracking: 0.1
         }
         Meta {
             id: time
             anchors.right: close.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.rightMargin: Theme.near
+            anchors.verticalCenter: from.verticalCenter
             text: root.when
             color: root.stripInk
             opacity: 0.75
-            caps: false
-            size: 11
-            tracking: 0
         }
         MouseArea {
             id: close
             // The X's box ends where the message does.
             anchors.right: parent.right
             anchors.rightMargin: Theme.pad - (width - cross.width) / 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: 24
-            height: 24
+            anchors.verticalCenter: from.verticalCenter
+            width: 25
+            height: 25
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.n.dismiss()
@@ -126,7 +123,6 @@ Raised {
                 id: cross
                 anchors.centerIn: parent
                 name: "x"
-                size: 15
                 color: root.stripInk
                 opacity: close.containsMouse ? 1 : 0.7
             }
@@ -145,7 +141,8 @@ Raised {
         x: root.inset
         y: head.y + head.height + Theme.pad
         width: parent.width - 2 * root.inset
-        height: Math.max(words.height, pic.visible ? pic.height : 0) + (actions.visible ? actions.height + 12 : 0)
+        readonly property real told: Math.max(words.height, pic.visible ? pic.height : 0)
+        height: told + (actions.visible ? Theme.gutter + actions.height : 0)
 
         Raised {
             id: pic
@@ -169,37 +166,35 @@ Raised {
 
         Column {
             id: words
-            x: pic.visible ? pic.width + 14 : 0
+            // Beside a picture taller than they are, in the middle of it.
+            x: pic.visible ? pic.width + Theme.gutter : 0
+            y: Math.round((body.told - height) / 2)
             width: parent.width - x
-            spacing: 4
+            spacing: Theme.apart
 
-            Text {
+            Label {
                 width: parent.width
                 text: root.n.summary
-                textFormat: Text.PlainText    // as the body: shown as sent
-                color: Theme.fg
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                size: Theme.sizeTitle
                 font.family: Theme.display
-                font.pixelSize: 16
                 font.weight: Font.DemiBold
             }
-            Text {
+            Label {
                 width: parent.width
                 visible: text !== ""
                 // Plain text, as the server tells apps it takes: shown as
                 // sent, tags and all (a payload in a body is not cut), never
                 // run.
                 text: root.n.body
-                textFormat: Text.PlainText
                 color: Theme.mutedFg
                 wrapMode: Text.Wrap
                 maximumLineCount: 4
                 elide: Text.ElideRight
-                lineHeight: 1.15
-                font.family: Theme.sans
-                font.pixelSize: 13
+                lineHeight: 1.2
+                font.weight: Font.Normal
             }
         }
 
@@ -208,7 +203,7 @@ Raised {
             visible: root.buttons.length > 0
             anchors.bottom: parent.bottom
             width: parent.width
-            spacing: 8
+            spacing: Theme.apart
             Repeater {
                 model: root.buttons
                 Btn {
@@ -221,22 +216,17 @@ Raised {
         }
     }
 
-    // Along the foot, in the pad under the message: the panels' dashed rule.
-    // A critical notice stays until it is dismissed, and has none.
-    Row {
-        visible: root.life > 0 && Theme.motion
+    // Along the foot: the panels' dashed rule. A critical notice stays until
+    // it is dismissed, and has none.
+    Dashes {
+        id: foot
+        visible: root.timed
         x: root.inset
-        y: root.height - Theme.border - (Theme.pad + height) / 2
-        spacing: 6
-        Repeater {
-            model: root.steps
-            Rectangle {
-                required property int index
-                width: 4
-                height: 2
-                color: index < root.steps - root.gone ? (root.low ? Theme.mutedFg : root.strip) : Theme.alpha(Theme.line, 0.35)
-            }
-        }
+        y: body.y + body.height + Theme.gutter
+        width: body.width
+        lit: count - root.gone
+        ink: root.low ? Theme.mutedFg : root.strip
+        spent: Theme.alpha(Theme.line, 0.35)
     }
 
     // A click on the message: the app's default action, or away with it.

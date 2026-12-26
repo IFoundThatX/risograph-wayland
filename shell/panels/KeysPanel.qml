@@ -12,14 +12,13 @@ Sheet {
     label: "keys"
     // Wide enough that the longest lines stay beside their keys, and the
     // three columns come out in whole pixels; it still fits 1280.
-    width: 1242
+    readonly property int colWidth: 388
+    width: 3 * colWidth + 2 * Theme.gutter + 2 * inset
     // The path keeps its case: in the title's capitals it names a folder
     // that does not exist.
     barItems: Meta {
         text: "rebind in " + Paths.tilde(Paths.swayExtras)
         caps: false
-        size: 11
-        tracking: 0.08
         color: Theme.termText
     }
 
@@ -134,53 +133,95 @@ Sheet {
     }
     Component.onCompleted: parse(file.text())
 
-    // Three columns, filled in order; each group a small panel. The cards
-    // sit a gutter apart face to face; the last one's shadow runs into the
-    // sheet's pad, as the launcher's field does.
+    // ── Three columns ─────────────────────────────────────────────────────
+    // A group is a small panel: its name, and a line for each of its keys.
+    readonly property int groupPad: Theme.border + Theme.pad
+    readonly property int nameGap: Theme.apart
+    readonly property int lineGap: Theme.near
+    Meta { id: aName; visible: false }
+    Kbd { id: aKey; visible: false; text: "T" }
+
+    // How tall a column of groups stands, while none of its lines wraps.
+    function tall(column: var): int {
+        return column.reduce((sum, g) => sum + Theme.gutter + 2 * groupPad + aName.cap + nameGap - lineGap
+            + g.rows.length * (aKey.implicitHeight + lineGap), -Theme.gutter);
+    }
+
+    // The groups over the columns, in the file's order in each, in the way
+    // that leaves the longest the shortest, then the others the most even.
+    // All the ways are tried, with the first group in the first column; with
+    // more than nine groups (yours come after these seven) each goes to the
+    // shortest column.
+    function deal(list: var): var {
+        const n = list.length;
+        let best = [[], [], []], least = Infinity;
+        for (let way = 0; way < (n > 9 ? 0 : Math.pow(3, n - 1)); way++) {
+            const cols = [[], [], []];
+            for (let i = 0, rest = way; i < n; i++) {
+                cols[i === 0 ? 0 : rest % 3].push(list[i]);
+                if (i > 0) rest = Math.floor(rest / 3);
+            }
+            const h = cols.map(tall), uneven = 4 * Math.max(...h) - Math.min(...h);
+            if (uneven < least) {
+                least = uneven;
+                best = cols;
+            }
+        }
+        if (n > 9) for (const g of list) {
+            const h = best.map(tall);
+            best[h.indexOf(Math.min(...h))].push(g);
+        }
+        // The column of an earlier group stands before that of a later one.
+        const first = col => col.length > 0 ? list.indexOf(col[0]) : n;
+        return best.sort((a, b) => first(a) - first(b));
+    }
+
+    // Each line with the gap over it. A column a little shorter than the
+    // longest has its lines a pixel or two further apart, so that all three
+    // end together; a much shorter one is left as it is.
+    readonly property var columns: {
+        const cols = deal(groups), longest = Math.max(...cols.map(tall));
+        return cols.map(col => {
+            const lines = col.reduce((sum, g) => sum + g.rows.length, 0);
+            const spare = longest - tall(col) <= 2 * lines ? longest - tall(col) : 0;
+            let i = 0;
+            return col.map(g => ({ name: g.name, rows: g.rows.map((r, at) => {
+                const more = Math.floor((i + 1) * spare / lines) - Math.floor(i * spare / lines);
+                i++;
+                return { what: r.what, keys: r.keys, gap: (at === 0 ? nameGap : lineGap) + more };
+            }) }));
+        });
+    }
+
     Row {
-        id: cols
         spacing: Theme.gutter
-        readonly property real colWidth: Math.floor((parent.width - 2 * spacing) / 3)
 
         Repeater {
             model: 3
             Column {
                 id: col
                 required property int index
-                width: cols.colWidth
+                width: root.colWidth
                 spacing: Theme.gutter
 
                 Repeater {
-                    // Balance by rows: greedy, in order.
-                    model: {
-                        const heights = [0, 0, 0], buckets = [[], [], []];
-                        for (const g of root.groups) {
-                            const i = heights.indexOf(Math.min(...heights));
-                            buckets[i].push(g);
-                            heights[i] += g.rows.length + 2;
-                        }
-                        return buckets[col.index];
-                    }
+                    model: root.columns[col.index]
 
                     Raised {
                         id: group
                         required property var modelData
                         width: col.width
-                        height: rows.implicitHeight + 2 * rows.y
+                        height: rows.implicitHeight + 2 * root.groupPad
 
                         Column {
                             id: rows
-                            x: Theme.border + Theme.pad
-                            y: x
+                            x: root.groupPad
+                            y: root.groupPad
                             width: parent.width - 2 * x
-                            spacing: 8
 
                             Meta {
                                 text: group.modelData.name
                                 color: Theme.red
-                                size: 11
-                                tracking: 0.12
-                                bottomPadding: 3
                             }
                             Repeater {
                                 model: group.modelData.rows
@@ -188,10 +229,12 @@ Sheet {
                                     id: line
                                     required property var modelData
                                     width: rows.width
+                                    height: modelData.gap + inner.height
+
                                     // Long key sets go under their line rather
                                     // than squeeze it into a narrow column:
                                     // a line wraps only when it is long anyway.
-                                    readonly property real room: width - caps.width - 12
+                                    readonly property real room: width - caps.width - Theme.near
                                     readonly property bool stacked: natural.advanceWidth > room && room < width * 0.6
 
                                     TextMetrics {
@@ -199,24 +242,27 @@ Sheet {
                                         text: line.modelData.what
                                         font: what.font
                                     }
-                                    height: stacked ? what.implicitHeight + 5 + caps.height
-                                                    : Math.max(caps.height, what.implicitHeight)
-
-                                    Text {
-                                        id: what
-                                        y: line.stacked ? 0 : Math.round((line.height - implicitHeight) / 2)
-                                        width: line.stacked ? line.width : line.width - caps.width - 12
-                                        text: line.modelData.what
-                                        wrapMode: Text.Wrap
-                                        color: Theme.fg
-                                        font.family: Theme.sans
-                                        font.pixelSize: 13
-                                    }
-                                    Kbd {
-                                        id: caps
-                                        anchors.right: parent.right
-                                        y: line.stacked ? what.implicitHeight + 5 : Math.round((line.height - height) / 2)
-                                        keys: line.modelData.keys
+                                    Item {
+                                        id: inner
+                                        y: line.modelData.gap
+                                        width: parent.width
+                                        height: line.stacked ? what.height + Theme.near + caps.height
+                                                             : Math.max(caps.height, what.height)
+                                        Label {
+                                            id: what
+                                            y: line.stacked ? 0 : Math.round((parent.height - height) / 2)
+                                            width: line.stacked ? line.width : line.room
+                                            text: line.modelData.what
+                                            wrapMode: Text.Wrap
+                                            lineHeight: 1.2
+                                            font.weight: Font.Normal
+                                        }
+                                        Kbd {
+                                            id: caps
+                                            anchors.right: parent.right
+                                            y: line.stacked ? what.height + Theme.near : Math.round((parent.height - height) / 2)
+                                            keys: line.modelData.keys
+                                        }
                                     }
                                 }
                             }

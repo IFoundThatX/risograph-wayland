@@ -25,7 +25,8 @@ PanelWindow {
     }
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
-    readonly property int cardWidth: 380
+    // Two of the panels' columns, inside its pads.
+    readonly property int cardWidth: Theme.span(2) + 2 * (Theme.border + Theme.pad)
     implicitWidth: room + cardWidth + Theme.elevMedium + room
     readonly property real tall: column.implicitHeight + (more.visible ? Theme.gutter + more.height : 0)
     implicitHeight: Math.max(1, room + tall + Theme.elevMedium + room)

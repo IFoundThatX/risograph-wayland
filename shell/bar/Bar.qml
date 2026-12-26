@@ -37,13 +37,16 @@ PanelWindow {
         anchors.leftMargin: Theme.edge
         anchors.rightMargin: Theme.edge
 
-        // On a narrow screen, with a recording, Quiet and many workspaces, the
-        // ends give way before the box in the middle does: first the day,
-        // then the name of LHOST's interface, then the air around the
-        // workspaces' numbers. All three from widths that do not change when
-        // they go, or they would come and go in turns.
-        readonly property real lack: logo.width + spaces.whole + (mode.visible ? mode.width + Theme.gutter : 0)
-            + chip.whole + lhost.whole + status.whole + 4 * Theme.gutter - width
+        // The box stands in the middle of the screen, so each end has half of
+        // what the box leaves. On a narrow screen, with a recording, Quiet and
+        // many workspaces, an end that takes more gives way before the box
+        // moves aside: on the right first the day, then the name of LHOST's
+        // interface; on the left the air around the workspaces' numbers. All
+        // from widths that do not change when they go, or they would come and
+        // go in turns.
+        readonly property real half: (width - chip.whole) / 2 - Theme.gutter
+        readonly property real leftWhole: logo.width + Theme.gutter + spaces.whole + (mode.visible ? Theme.gutter + mode.width : 0)
+        readonly property real rightWhole: lhost.whole + Theme.gutter + status.whole
 
         Row {
             id: left
@@ -57,7 +60,7 @@ PanelWindow {
             Workspaces {
                 id: spaces
                 anchors.verticalCenter: parent.verticalCenter
-                tight: content.lack > status.dayRoom + lhost.nameRoom
+                tight: content.leftWhole > content.half
                 // None for a moment when the screen is unplugged.
                 output: root.modelData ? root.modelData.name : ""
             }
@@ -81,12 +84,12 @@ PanelWindow {
             Lhost {
                 id: lhost
                 anchors.verticalCenter: parent.verticalCenter
-                named: content.lack <= status.dayRoom
+                named: content.rightWhole - status.dayRoom <= content.half
             }
             Status {
                 id: status
                 anchors.verticalCenter: parent.verticalCenter
-                dated: content.lack <= 0
+                dated: content.rightWhole <= content.half
             }
         }
 
@@ -98,7 +101,7 @@ PanelWindow {
             readonly property real lo: left.width + Theme.gutter
             readonly property real hi: content.width - right.width - Theme.gutter - width
             room: content.width - left.width - right.width - 2 * Theme.gutter
-            x: Math.max(lo, Math.min((content.width - width) / 2, hi))
+            x: Math.round(Math.max(lo, Math.min((content.width - width) / 2, hi)))
         }
     }
 }

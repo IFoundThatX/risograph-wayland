@@ -10,11 +10,12 @@ Row {
 
     property string text: ""
     property var keys: []
-    property real size: 10
+    property real size: Theme.sizeTiny
     property bool quiet: false     // a faded hint, as the search field's ESC
     property string caption: ""
 
-    spacing: Theme.elevSmall + 4
+    // The same gap after a cap's shadow as inside its frame.
+    spacing: Theme.elevSmall + Theme.tight
 
     Repeater {
         model: root.keys.length > 0 ? root.keys : (root.text !== "" ? [root.text] : [])
@@ -24,24 +25,27 @@ Row {
             required property string modelData
             readonly property bool or: modelData === "|"
             readonly property bool faded: root.quiet || modelData === "…"
+            readonly property int around: 2 * (Theme.border + Theme.tight)
 
             anchors.verticalCenter: parent.verticalCenter
-            width: or ? label.implicitWidth + 4 : Math.max(height, label.implicitWidth + 12)
-            height: Math.round(root.size * 2)
+            width: or ? Math.ceil(label.implicitWidth) + Theme.tight : Math.max(height, Math.ceil(label.implicitWidth) + around)
+            height: label.cap + around
             elev: or || faded ? 0 : Theme.elevSmall
             border: or ? 0 : Theme.border
             radius: Theme.radiusSmall
             fill: or ? "transparent" : (faded ? Theme.muted : Theme.card)
             edge: faded ? Theme.alpha(Theme.line, 0.4) : Theme.line
 
-            Text {
+            Label {
                 id: label
                 anchors.centerIn: parent
+                // The run's dots sit on the line: up to the middle of the cap.
+                anchors.verticalCenterOffset: cap.modelData === "…" ? 1 - this.cap / 2 : 0
                 text: cap.or ? "or" : cap.modelData
                 color: cap.or || cap.faded ? Theme.mutedFg : Theme.fg
+                size: root.size
                 font.family: Theme.mono
-                font.pixelSize: Math.round(root.size)
-                font.weight: cap.or ? Font.Normal : Font.Bold
+                font.weight: cap.or ? Font.Normal : Theme.bold
             }
         }
     }
@@ -49,8 +53,7 @@ Row {
     Meta {
         visible: root.caption !== ""
         anchors.verticalCenter: parent.verticalCenter
-        leftPadding: 2
+        leftPadding: Theme.hair
         text: root.caption
-        size: root.size
     }
 }

@@ -44,7 +44,7 @@ Raised {
         color: root.ink
         font.family: Theme.display
         font.pixelSize: root.glyphSize
-        font.weight: Font.Bold
+        font.weight: Theme.bold
     }
 
     Behavior on rotation { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }

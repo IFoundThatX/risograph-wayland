@@ -10,17 +10,15 @@ Sheet {
     id: root
 
     label: "target · " + (Target.active ? Target.title : "no box yet")
-    width: 612
     // The folder of the box in the fields, as riso will name it: it follows
     // the name while you type. In its own case, as on the key sheet.
     barItems: Meta {
         visible: text !== ""
         text: root.folder
         caps: false
-        size: 11
-        tracking: 0.08
         color: Theme.termText
     }
+    settled: implicitHeight - Theme.elevLarge - (problem.visible ? problem.height + form.spacing : 0)
 
     property string platform: Target.platform
     property string level: Target.level
@@ -42,20 +40,16 @@ Sheet {
     readonly property var platforms: ["htb", "thm", "pg", "ctf"]
     readonly property var levels: ["easy", "medium", "hard", "insane"]
 
-    // A caption over a control, and one before a row of them.
+    // A caption over a control or a row of them. Every row takes the four
+    // columns of the panel, so all begin and end on the same two lines.
     component Labeled: Column {
         property alias label: head.text
-        spacing: 7
+        spacing: Theme.near
         Meta { id: head }
     }
-    component LabeledRow: Row {
-        property alias label: tag.text
-        spacing: 10
-        Meta {
-            id: tag
-            anchors.verticalCenter: parent.verticalCenter
-            width: 60
-        }
+    component Tool: Btn {
+        small: true
+        width: Theme.column
     }
 
     // riso reads the words after the address in any order, the last of a
@@ -84,25 +78,21 @@ Sheet {
     onActiveFocusChanged: if (activeFocus) ip.focusField()
 
     Column {
+        id: form
         width: parent.width
-        spacing: 16
+        spacing: Theme.pad
 
         // ── Address and name ──────────────────────────────────────────────
         // Tab goes through the fields, the chips and the buttons in order:
         // a text input is not in that chain unless it asks to be.
         Row {
-            id: fields
-            width: parent.width
             spacing: Theme.gutter
-            // The address takes the larger share, in whole pixels.
-            readonly property int addressWidth: Math.round((width - spacing) * 0.55)
 
             Labeled {
-                width: fields.addressWidth
                 label: "rhost"
                 Field {
                     id: ip
-                    width: parent.width
+                    width: Theme.span(2)
                     mono: true
                     icon: "target"
                     placeholder: "10.10.11.42"
@@ -114,11 +104,10 @@ Sheet {
                 }
             }
             Labeled {
-                width: fields.width - fields.spacing - fields.addressWidth
                 label: "name"
                 Field {
                     id: name
-                    width: parent.width
+                    width: Theme.span(2)
                     icon: "hash"
                     placeholder: "inkblot"
                     input.activeFocusOnTab: true
@@ -134,11 +123,12 @@ Sheet {
         Labeled {
             label: "platform"
             Row {
-                spacing: 8
+                spacing: Theme.gutter
                 Repeater {
                     model: root.platforms
                     Choice {
                         required property string modelData
+                        width: Theme.column
                         text: Theme.platformName(modelData)
                         dot: Theme.platformColor(modelData)
                         chosen: root.platform === modelData
@@ -150,11 +140,12 @@ Sheet {
         Labeled {
             label: "difficulty"
             Row {
-                spacing: 8
+                spacing: Theme.gutter
                 Repeater {
                     model: root.levels
                     Choice {
                         required property string modelData
+                        width: Theme.column
                         text: modelData
                         star: true
                         chosen: root.level === modelData
@@ -167,23 +158,24 @@ Sheet {
         }
 
         Meta {
+            id: problem
             visible: root.error !== ""
             width: parent.width
             text: root.error
             wrapMode: Text.Wrap
             elide: Text.ElideNone
+            lineHeight: 1.2
             color: Theme.red
             caps: false
-            size: 12
-            tracking: 0
         }
 
+        // The buttons there are share the four columns.
         Row {
             id: doing
-            width: parent.width
-            spacing: 12
+            readonly property bool back: Target.before !== ""
+            spacing: Theme.gutter
             Btn {
-                id: setBtn
+                width: Theme.span(Target.active ? (doing.back ? 1.5 : 3) : (doing.back ? 2 : 4))
                 text: Target.active ? "Update target" : "Set target"
                 icon: "crosshair"
                 variant: "default"
@@ -192,75 +184,71 @@ Sheet {
                 onClicked: root.submit()
             }
             Btn {
-                id: clearBtn
                 visible: Target.active
+                width: Theme.column
                 text: "Clear"
                 icon: "x"
                 onClicked: root.act(["target", "clear"], true)
             }
             // The box left last, by a slip or not: its clock and its flags.
             Btn {
-                visible: Target.before !== ""
+                visible: doing.back
+                width: Theme.span(Target.active ? 1.5 : 2)
                 caps: false
                 text: "BACK TO " + (Target.beforeSame ? Target.beforeClock : Target.before.toUpperCase())
                 icon: "history"
-                most: doing.width - setBtn.width - doing.spacing - (clearBtn.visible ? clearBtn.width + doing.spacing : 0)
                 onClicked: root.act(["target", "back", Target.before], true)
             }
         }
 
         // ── With a box set ────────────────────────────────────────────────
-        Item {
-            id: rule
+        Dashes {
             visible: Target.active
             width: parent.width
-            height: 2
-            Row {
-                spacing: 6
-                Repeater {
-                    // As many 4px dashes as the rule holds, 6px apart.
-                    model: Math.floor((rule.width + 6) / 10)
-                    Rectangle { width: 4; height: 2; color: Theme.alpha(Theme.line, 0.5) }
-                }
-            }
         }
 
-        Column {
+        Labeled {
             visible: Target.active
-            width: parent.width
-            spacing: 10
-
-            LabeledRow {
-                width: parent.width
-                label: "flags"
-                Btn {
-                    small: true
+            label: "flags"
+            Row {
+                spacing: Theme.gutter
+                Tool {
                     icon: Target.ownUser > 0 ? "check" : "flag"
                     caps: false
                     text: Target.userTime !== "" ? "USER IN " + Target.userTime : "USER OWNED"
                     onClicked: root.act(["target", "own", "user"], true)
                 }
-                Btn {
-                    small: true
+                Tool {
                     icon: Target.ownRoot > 0 ? "check" : "crown"
                     caps: false
                     text: Target.rootTime !== "" ? "ROOT IN " + Target.rootTime : "ROOT OWNED"
                     onClicked: root.act(["target", "own", "root"], true)
                 }
-                Btn {
-                    small: true
-                    visible: Target.ownUser > 0 || Target.ownRoot > 0
+                Tool {
                     icon: "rotate-ccw"
                     text: "Undo"
+                    enabled: Target.ownUser > 0 || Target.ownRoot > 0
                     onClicked: root.act(["target", "own", "undo"], false)
                 }
+                // What user.txt and root.txt hold, in a terminal.
+                Tool {
+                    icon: "terminal"
+                    text: "Show"
+                    enabled: Target.name !== ""
+                    onClicked: {
+                        Riso.runHeld("riso flags " + Riso.folder(Target.caseDir));
+                        Ui.close();
+                    }
+                }
             }
+        }
 
-            LabeledRow {
-                width: parent.width
-                label: "tools"
-                Btn {
-                    small: true
+        Labeled {
+            visible: Target.active
+            label: "tools"
+            Row {
+                spacing: Theme.gutter
+                Tool {
                     icon: "server"
                     text: "Hosts"
                     // /etc/hosts needs an address: not for a box set as box.htb.
@@ -270,60 +258,54 @@ Sheet {
                         Ui.close();
                     }
                 }
-                Btn {
-                    small: true
+                Tool {
                     icon: "notebook-pen"
                     text: "Notes"
                     enabled: Target.name !== ""
                     onClicked: root.act(["notes"], true)
                 }
-                Btn {
-                    small: true
+                Tool {
                     icon: "folder-open"
                     text: "Folder"
                     enabled: Target.name !== ""
                     onClicked: root.act(["open", "files"], true)
                 }
-                Btn {
-                    small: true
+                Tool {
                     icon: "clipboard-copy"
                     text: "RHOST"
                     onClicked: root.act(["copy", "rhost"], false)
                 }
-                // What user.txt and root.txt hold, in a terminal.
-                Btn {
-                    small: true
-                    icon: "terminal"
-                    text: "Flags"
-                    enabled: Target.name !== ""
-                    onClicked: {
-                        Riso.runHeld("riso flags " + Riso.folder(Target.caseDir));
-                        Ui.close();
-                    }
-                }
             }
+        }
 
-            LabeledRow {
-                label: "lhost"
+        // Your end of it, and how long you have been on the box.
+        Item {
+            visible: Target.active
+            width: parent.width
+            height: mine.height
+
+            Row {
+                spacing: Theme.near
+                Meta { id: mine; text: "lhost" }
                 Meta {
-                    anchors.verticalCenter: parent.verticalCenter
                     text: Net.online ? Net.lhost : "offline"
                     color: Net.online ? Theme.fg : Theme.red
                     caps: false
-                    size: 14
-                    tracking: 0
                 }
                 Meta {
-                    anchors.verticalCenter: parent.verticalCenter
                     visible: Net.online
                     text: Net.iface + (Net.vpn ? " · vpn" : "")
                 }
+            }
+            Row {
+                visible: Target.started > 0
+                anchors.right: parent.right
+                spacing: Theme.near
+                Meta { text: "on the box" }
                 Meta {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: Target.started > 0
-                    leftPadding: 14
+                    text: Target.clock
+                    color: Theme.fg
                     caps: false
-                    text: "ON THE BOX " + Target.clock
                 }
             }
         }

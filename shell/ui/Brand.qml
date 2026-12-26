@@ -51,17 +51,14 @@ Item {
             visible: root.plate && !root.mark
             text: root.lead
             size: root.size
-            tracking: -root.size * 0.026
             room: root.room - root.gap - fullHeight
         }
-        Text {
+        Label {
             anchors.verticalCenter: parent.verticalCenter
             visible: !root.plate && !root.mark
             text: root.lead
-            color: Theme.fg
+            size: root.size
             font.family: Theme.display
-            font.pixelSize: root.size
-            font.weight: Font.Bold
             font.letterSpacing: -root.size * 0.02
         }
     }
