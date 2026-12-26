@@ -75,6 +75,14 @@ _riso_boxes() {
     command ls -1Lp "${in/#\~/$HOME}/" 2>/dev/null | sed -n 's|/$||p'
 }
 
+# The two files flags is for, when they are here.
+_riso_flag_files() { # [the one that is typed already]
+    local f
+    for f in root.txt user.txt; do
+        [ "$f" = "${1:-}" ] || [ ! -e "$f" ] || printf '%s\n' "$f"
+    done
+}
+
 # Tab completion for riso and for flags (which is `riso flags`), shared by
 # both shells: given the words typed after `riso` before the cursor, print
 # what can come next, one per line (a wallpaper's name may hold a space).
@@ -93,8 +101,8 @@ _riso_subwords() {
                 *:own|*:pwn|*:owned|*:hosts|*:timer|*:env|*:back|*:clear|*:reset|*:help) ;;
                 *) printf '%s\n' htb thm pg ctf easy medium hard insane ;;
             esac ;;
-        1:flags|1:flag) printf '%s\n' user root; _riso_boxes ;;
-        2:flags|2:flag) case $2 in user|root) _riso_boxes ;; *) printf '%s\n' user root ;; esac ;;
+        1:flags|1:flag) printf '%s\n' user root; _riso_boxes; _riso_flag_files ;;
+        2:flags|2:flag) case $2 in user|root) _riso_boxes ;; *.txt) _riso_flag_files "$2" ;; *) printf '%s\n' user root ;; esac ;;
         1:htb|1:hackthebox) printf '%s\n' --window --forget ;;
         1:shot) printf '%s\n' region window screen all ;;
         1:rec) printf '%s\n' start stop toggle status ;;
