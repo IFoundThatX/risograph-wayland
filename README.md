@@ -28,7 +28,8 @@ its address, its name and how long you have been at it.
   folder, LHOST, the clock and how long each flag took, or the persona and
   the first keys when no box is set. Tiled windows cast the site's 6px hard
   shadow, cyan under the focused one, with one 16px gutter between them and
-  around them.
+  around them. A floating window casts none: the shadows are drawn on the
+  wallpaper, under every window, and sway does not tell when one is dragged.
 - **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), the key sheet
   (`SUPER F1`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
   them work from the keyboard; `Esc` closes. The launcher marks the letters
@@ -389,6 +390,12 @@ and not on a real VM. They say nothing about what only a real VM has: 3D
 (`RENDERER gl`), sound, a second screen plugged in, and the login from its
 own login screen. Look at those once after an update.
 
+## Licence
+
+None has been chosen for this code yet. Until one is, all rights are
+reserved: ask before you use it in something of your own. The fonts and the
+pictures have their own terms, below.
+
 ## Credits
 
 - Design: the field-comic design system of the writeups site (writeups-jekyll).
@@ -396,5 +403,6 @@ own login screen. Look at those once after an update.
   JetBrains Mono under the SIL Open Font License; icons from
   [Lucide](https://lucide.dev) (ISC), a subset rebuilt by `tools/icons.py`.
 - Wallpapers: found on [wallhaven](https://wallhaven.cc), two of them
-  public-domain woodblock prints by Hokusai and Hiroshige; the artists are
-  credited one by one in [`wallpapers/CREDITS.md`](wallpapers/CREDITS.md).
+  public-domain woodblock prints by Hokusai and Hiroshige. The others belong
+  to their artists, who are credited where they are known in
+  [`wallpapers/CREDITS.md`](wallpapers/CREDITS.md); four have no name there.
