@@ -28,7 +28,10 @@ Row {
             readonly property int around: 2 * (Theme.border + Theme.tight)
 
             anchors.verticalCenter: parent.verticalCenter
-            width: or ? Math.ceil(label.implicitWidth) + Theme.tight : Math.max(height, Math.ceil(label.implicitWidth) + around)
+            // By the room its letters take in the line, not by what is drawn of
+            // the last one: SPACE is as wide as ENTER.
+            readonly property int taken: Math.ceil(drawn.advanceWidth / drawn.scale - 0.05)
+            width: or ? taken + Theme.tight : Math.max(height, taken + around)
             height: label.cap + around
             elev: or || faded ? 0 : Theme.elevSmall
             border: or ? 0 : Theme.border

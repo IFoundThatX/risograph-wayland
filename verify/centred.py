@@ -6,9 +6,11 @@
                                        sides; capitals stand at mid-height
     python3 verify/centred.py lines    a full row of a panel begins on its left
                                        line and ends on its right one, a gutter
-                                       between its boxes; on the desk the name,
+                                       between its boxes; keycaps of as many
+                                       letters are as wide; on the desk the name,
                                        the case file and the clock share a middle
-    python3 verify/centred.py sharp    a frame stands on whole pixels
+    python3 verify/centred.py sharp    a frame stands on whole pixels, and its
+                                       corners are closed
     python3 verify/centred.py whole    nothing is cut, over another thing or out
                                        of its panel, and every panel has its full
                                        size on a screen of 1280x720, the looks
@@ -81,6 +83,9 @@ class Picture:
             self.w, self.h = map(int, f.readline().split())
             f.readline()
             self.data = f.read()
+
+    def at(self, x, y):
+        return self.data[3 * (y * self.w + x):3 * (y * self.w + x) + 3]
 
     def ink(self, x0, y0, x1, y1, corner=0):
         """Where the ink in a box begins and ends, to a part of a pixel: what
@@ -190,6 +195,41 @@ def seen(items, by):
     return kept
 
 
+def corners(where, scene, picture):
+    """In the corners of a card's coloured head there is its colour and the frame's, and nothing that is behind them."""
+    for it in scene["items"]:
+        if it["t"] not in ("TermBar", "Head") or it.get("tilt"):
+            continue
+        left, top, right = round(it["x"]), round(it["y"]), round(it["x2"])
+        edge, head = picture.at(left - 1, round((it["y"] + it["y2"]) / 2)), picture.at((left + right) // 2, top)
+        counts["corners"] += 2
+        # On the line between the two colours: how far along, then how far off it.
+        whole = sum((h - e) ** 2 for e, h in zip(edge, head))
+        for x0, side in ((left, "left"), (right - 4, "right")):
+            worst = 0
+            for y in range(top, top + 4):
+                for x in range(x0, x0 + 4):
+                    seen_there = picture.at(x, y)
+                    part = max(0, min(1, sum((p - e) * (h - e) for p, e, h in zip(seen_there, edge, head)) / whole))
+                    worst = max(worst, max(abs(p - e - part * (h - e)) for p, e, h in zip(seen_there, edge, head)))
+            if worst > 6:
+                fail("sharp", where, "something shines through the %s corner of a %s, %d off its colours" % (side, it["t"], worst))
+
+
+def caps(where, scene):
+    """Keycaps of one size and as many letters are as wide."""
+    by, wide = {it["i"]: it for it in scene["items"]}, collections.defaultdict(set)
+    for it in scene["items"]:
+        # A label stands on its cap's face.
+        cap = by.get(by.get(it["p"], it)["p"])
+        if "text" in it and cap and cap["t"] == "Raised" and by.get(cap["p"], cap)["t"] == "Kbd":
+            wide[it["size"], len(it["text"]), it["text"] == "or"].add(round(cap["x2"] - cap["x"], 2))
+    for (size, letters, _), widths in wide.items():
+        counts["rows"] += 1
+        if len(widths) > 1:
+            fail("lines", where, "keycaps of %d letters are %s px wide" % (letters, " and ".join("%g" % w for w in sorted(widths))))
+
+
 def sharp(where, scene):
     """A frame stands on whole pixels, or its lines blur."""
     for it in scene["items"]:
@@ -270,18 +310,26 @@ def panel(where, scene):
 
 
 def sheet(where, scene):
-    """The groups of keys over their three columns: moving one from the longest to the shortest would not even them out."""
+    """The groups of keys over their three columns: moving one from the longest to the shortest would not even them out,
+    and what the three at the top hold stands on the same lines."""
     by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
     frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
-    columns = {}
+    columns, top = {}, {}
     for it in seen(under(frame["i"]), by):
         if it["t"] == "Raised" and it["x2"] - it["x"] > 300:
             columns.setdefault(it["x"], []).append(it["y2"] - it["y"])
+            if it["x"] not in top or it["y"] < top[it["x"]]["y"]:
+                top[it["x"]] = it
     tall = lambda groups: sum(groups) + GUTTER * (len(groups) - 1)
     longest, shortest = max(columns.values(), key=tall), min(columns.values(), key=tall)
     counts["rows"] += 1
     if len(columns) != 3 or tall(shortest) + GUTTER + min(longest) < tall(longest) - 0.5:
         fail("lines", where, "%d columns, %g px to %g px tall" % (len(columns), tall(shortest), tall(longest)))
+    beside = [sorted(i["base"] for i in under(it["i"]) if "text" in i and i["x"] - x < PAD + RULE) for x, it in top.items()]
+    for n, across in enumerate(zip(*beside)):
+        counts["rows"] += 1
+        if max(across) - min(across) > 0.5:
+            fail("lines", where, "line %d of the groups at the top is %g px higher in one than in another" % (n, max(across) - min(across)))
 
 
 def card(where, scene):
@@ -319,9 +367,12 @@ def look(job):
             scene = scenes[name[:-5]] = json.load(f)
         where = "%s %s" % (theme, name[:-5])
         counts["scenes"] += 1
+        picture = Picture(os.path.join(out, name[:-5] + ".ppm"))
         if not name.startswith("card-long"):
-            middle(where, scene, Picture(os.path.join(out, name[:-5] + ".ppm")))
+            middle(where, scene, picture)
         sharp(where, scene)
+        corners(where, scene, picture)
+        caps(where, scene)
         if name.startswith("panel-"):
             panel(where, scene)
             if "keys" in name:
@@ -363,7 +414,7 @@ def main():
     if len(told) > 40:
         print("      and %d more" % (len(told) - 40))
     said = {"middle": "%d boxes with their contents in the middle" % counts["boxes"], "lines": "%d rows from line to line" % counts["rows"],
-            "sharp": "%d frames on whole pixels" % counts["frames"], "whole": "nothing cut or covered", "still": "%d states in their panel's place" % counts["states"]}
+            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered", "still": "%d states in their panel's place" % counts["states"]}
     print("%s  %d scenes: %s" % ("FAIL" if told else "ok  ", counts["scenes"], ", ".join(said[p] for p in wanted)))
     return 1 if told else 0
 

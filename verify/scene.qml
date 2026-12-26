@@ -239,6 +239,7 @@ ShellRoot {
             if (c.text !== undefined && c.font !== undefined && c.contentWidth !== undefined && c.text !== "") {
                 face.font = c.font;
                 r.text = String(c.text);
+                r.size = c.font.pixelSize;
                 r.cap = num(face.tightBoundingRect("H").height);
                 r.base = num(p.y + c.baselineOffset);
                 r.end = num(p.x + (c.leftPadding || 0) + c.contentWidth - c.font.letterSpacing);
