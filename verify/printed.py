@@ -66,7 +66,7 @@ def home(top):
     for name in ("duel", "lake-suwa", "enso", "a-wallpaper-with-a-long-name"):
         write(share + "/wallpapers/%s.jpg" % name, "")
     write(top + "/.config/risograph/settings", "MOTION=off\nCASES=~/a/folder/for/the/boxes/that/is/long\n", 0o600)
-    write(top + "/.local/state/risograph/target", "IP=dead:beef:1234:5678:9abc:def0:1234:5678\nNAME=The-Longest-Box-Name-That-Fits32\nPLATFORM=pg\nLEVEL=insane\nSTARTED=1000\nUSER_AT=2000\n")
+    write(top + "/.local/state/risograph/target", "IP=dead:beef:1234:5678:9abc:def0:1234:5678\nNAME=The-Longest-Box-Name-That-Fits32\nPLATFORM=pg\nLEVEL=insane\nSTARTED=1000\nOWN_USER=2000\n")
     box = top + "/a/folder/for/the/boxes/that/is/long/the-longest-box-name-that-fits32"
     write(box + "/user.txt", "0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f\n")
     write(box + "/loot/root.txt", "9a8b7c6d5e4f30211223344556677889\n")
@@ -84,6 +84,8 @@ def home(top):
                        ("qs", "Quickshell 0.3.0 (revision 0, distributed by: nobody)"), ("wf-recorder", ""), ("swaymsg", ""), ("systemctl", ""), ("tmux", "")):
         write(top + "/bin/" + name, "#!/bin/sh\necho '%s'\n" % says, 0o755)
     write(top + "/bin/fc-match", "#!/bin/sh\nprintf %s \"$3\"\n", 0o755)
+    # A clock that stands: a minute that passes between two sheets is no fault.
+    write(top + "/bin/date", "#!/bin/sh\ncase \"$*\" in +%%s) echo 1798300000 ;; *) exec %s \"$@\" ;; esac\n" % shutil.which("date"), 0o755)
     write(top + "/bin/ip", "#!/bin/sh\necho '3: tun0    inet 10.10.14.7/23 scope global tun0'\n", 0o755)
     return share, box
 
@@ -122,16 +124,20 @@ def run(top, box, command, columns):
     fcntl.ioctl(its, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
     p = subprocess.Popen(argv, cwd=box, env=env, stdin=subprocess.DEVNULL, stdout=its, stderr=its)
     os.close(its)
-    out = b""
+    # Linux ends a pty's output with an error, and once in many thousands of
+    # commands before their last words: read on when the command is over.
+    out, over = b"", False
     while True:
         try:
             part = os.read(ours, 65536)
-        except OSError:     # Linux ends a pty's output so
+        except OSError:
+            part = b""
+        if not part and over:
             break
         if not part:
-            break
+            p.wait()
+            over = True
         out += part
-    p.wait()
     os.close(ours)
     return Sheet(out.decode())
 

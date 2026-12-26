@@ -222,14 +222,18 @@ def corners(where, scene, picture):
         # On the line between the two colours: how far along, then how far off it.
         whole = sum((h - e) ** 2 for e, h in zip(edge, head))
         for x0, side in ((left, "left"), (right - 4, "right")):
-            worst = 0
+            worst, tip = 0, 0
             for y in range(top, top + 4):
                 for x in range(x0, x0 + 4):
                     seen_there = picture.at(x, y)
                     part = max(0, min(1, sum((p - e) * (h - e) for p, e, h in zip(seen_there, edge, head)) / whole))
                     worst = max(worst, max(abs(p - e - part * (h - e)) for p, e, h in zip(seen_there, edge, head)))
+                    if (x, y) == (left if side == "left" else right - 1, top):
+                        tip = part
             if worst > 6:
                 fail("sharp", where, "something shines through the %s corner of a %s, %d off its colours" % (side, it["t"], worst))
+            if tip > 0.5:
+                fail("sharp", where, "the %s corner of a %s is square in a round frame" % (side, it["t"]))
 
 
 def caps(where, scene):
@@ -472,8 +476,8 @@ def look(job):
         elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
-    if len(scenes) < 51:
-        fail("", theme, "%d scenes of 51" % len(scenes))
+    if len(scenes) < 52:
+        fail("", theme, "%d scenes of 52" % len(scenes))
         return faults, counts
     apart(theme, scenes, lowest)
     gives(theme, scenes)

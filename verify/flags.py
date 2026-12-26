@@ -82,16 +82,20 @@ class Box:
         cwd = cwd or self.dir
         p = subprocess.Popen([SH, self.command, *args], cwd=cwd, env=self.env(cwd), stdin=subprocess.DEVNULL, stdout=its, stderr=its)
         os.close(its)
-        out = b""
+        # Linux ends a pty's output with an error, and once in many thousands of
+        # commands before their last words: read on when the command is over.
+        out, over = b"", False
         while True:
             try:
                 part = os.read(ours, 65536)
-            except OSError:     # Linux ends a pty's output so
+            except OSError:
+                part = b""
+            if not part and over:
                 break
             if not part:
-                break
+                p.wait()
+                over = True
             out += part
-        p.wait()
         os.close(ours)
         return re.sub("\033\\[[0-9;]*m", "", out.decode()).split("\r\n")
 
