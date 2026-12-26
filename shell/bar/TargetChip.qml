@@ -9,11 +9,12 @@ BarChip {
 
     // The width the bar can spare between its two ends (Bar.qml sets it).
     // When that is short the chip gives way instead of covering them: the
-    // difficulty goes first, then an IPv6 address elides to an IPv4's width
-    // and a long name to some ten letters, then the time on the box goes,
-    // then the name elides on and goes, then the address does (the target
-    // panel shows them all). The crosshair and the flags taken stay to the
-    // last, and when even they do not fit, the whole chip goes.
+    // difficulty goes first, then an IPv6 address loses its middle, down to
+    // an IPv4's width, and a long name all but some ten letters, then the
+    // time on the box goes, then the name elides on and goes, then the
+    // address does (the target panel shows them all). The crosshair and the
+    // flags taken stay to the last, and when even they do not fit, the whole
+    // chip goes.
     property real room: Infinity
     // With all of its parts: the bar's ends give way for that much.
     readonly property real whole: 2 * padX + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
@@ -92,6 +93,8 @@ BarChip {
             visible: room >= Math.min(implicitWidth, 48)
             width: Math.min(implicitWidth, Math.max(0, room))
             text: Target.ip
+            // The end of an IPv6 address tells one box from the next.
+            elide: Text.ElideMiddle
             color: Theme.red
             caps: false
             size: 14
