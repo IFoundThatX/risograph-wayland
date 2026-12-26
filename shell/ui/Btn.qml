@@ -18,10 +18,14 @@ Raised {
     activeFocusOnTab: true
     focusRing: activeFocus
     elev: small ? Theme.elevSmall : Theme.elevMedium
-    fill: variant === "default" ? Theme.red : (hovered ? Theme.accent : Theme.card)
-    opacity: enabled ? 1 : 0.5
+    fill: shade(variant === "default" ? Theme.red : (hovered ? Theme.accent : Theme.card))
+    edge: shade(focusRing ? Theme.cyan : Theme.line)
+    shadow: edge
     implicitHeight: small ? Theme.controlSmall : Theme.control
     implicitWidth: Math.ceil(label.implicitWidth + beside) + around
+
+    // At half strength while it is of no use.
+    function shade(c: color): color { return enabled ? c : Theme.faint(c); }
 
     readonly property int around: 2 * (Theme.border + (small ? Theme.apart : Theme.gutter))
     readonly property real beside: (icon !== "" ? sign.width + row.spacing : 0) + (key !== "" ? cap.width + row.spacing : 0)
@@ -38,6 +42,7 @@ Raised {
         x: Math.round((parent.width - width - before + after) / 2)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.near
+        opacity: root.enabled ? 1 : 0.5
 
         Icon {
             id: sign

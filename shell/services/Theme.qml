@@ -55,6 +55,11 @@ Singleton {
     function alpha(c: color, a: real): color {
         return Qt.rgba(c.r, c.g, c.b, a);
     }
+    // A colour at half strength on a card, solid: what lies under it, such as
+    // the shadow of a raised thing, does not show through.
+    function faint(c: color): color {
+        return Qt.rgba((c.r + card.r) / 2, (c.g + card.g) / 2, (c.b + card.b) / 2, 1);
+    }
 
     function levelColor(level: string): color {
         switch (level) {

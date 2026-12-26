@@ -70,7 +70,7 @@ PanelWindow {
             width: plate.width + 120
             height: plate.height + 140
             dot: Theme.alpha(root.burst, 0.8)
-            spacing: 12
+            pitch: 12
             dotRadius: 2.2
             rotation: -8
         }

@@ -78,7 +78,7 @@ Raised {
         Halftone {
             anchors.fill: parent
             dot: Theme.alpha(Theme.line, 0.22)
-            spacing: 9
+            pitch: 9
             dotRadius: 1.3
         }
         Icon {

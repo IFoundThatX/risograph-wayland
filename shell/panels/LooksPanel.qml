@@ -135,7 +135,7 @@ Sheet {
                                     color: swatch.pal.CODE
                                     border.width: Theme.border
                                     border.color: swatch.pal.LINE
-                                    Dots { x: 6; y: 6; size: 4; spacing: 2 }
+                                    Dots { x: 6; y: 6; size: 4; spacing: Theme.hair }
                                 }
                             }
                         }

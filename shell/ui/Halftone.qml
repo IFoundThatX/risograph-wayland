@@ -7,12 +7,12 @@ Canvas {
     id: root
 
     property color dot: Theme.fg
-    property real spacing: 10
+    property real pitch: 10          // from one dot to the next
     property real dotRadius: 1.4
 
     renderStrategy: Canvas.Immediate
     onDotChanged: requestPaint()
-    onSpacingChanged: requestPaint()
+    onPitchChanged: requestPaint()
     onDotRadiusChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
@@ -21,7 +21,7 @@ Canvas {
         const c = getContext("2d");
         c.reset();
         c.fillStyle = root.dot;
-        const s = root.spacing, r = root.dotRadius;
+        const s = root.pitch, r = root.dotRadius;
         // A path for each dot: in one path, a full screen of them takes up to
         // a second, and the lock stays blank and takes no keys that long.
         for (let y = s / 2; y < height; y += s) {

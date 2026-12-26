@@ -40,7 +40,7 @@ WlSessionLockSurface {
     Halftone {
         anchors.fill: parent
         dot: Theme.alpha(Theme.dotRed, 0.32)
-        spacing: 12
+        pitch: 12
         dotRadius: 2
     }
 

@@ -36,8 +36,8 @@ Item {
             component Tag: Stamp {
                 size: root.u(15)
                 padX: root.u(Theme.near)
-                padY: root.u(6)
-                spacing: root.u(6)
+                padY: root.u(Theme.near)
+                spacing: root.u(Theme.near)
             }
             Tag {
                 visible: Target.level !== ""
