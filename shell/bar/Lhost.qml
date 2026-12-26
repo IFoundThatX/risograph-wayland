@@ -14,6 +14,9 @@ BarChip {
 
     interactive: Net.online
     onClicked: Riso.run(["copy", "lhost"])
+    before: sign.air
+    behind: ending.after
+    Drawn { id: ending; word: Net.online ? address : iface }
 
     Icon {
         id: sign

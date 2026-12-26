@@ -11,6 +11,10 @@ Raised {
     // From one side of the frame to the other, round its contents.
     readonly property int around: 2 * (Theme.border + padX)
     default property alias items: row.data
+    // The air the font keeps before the first thing in it and after the last:
+    // the contents are centred by what is drawn of them.
+    property real before: 0
+    property real behind: 0
 
     elev: Theme.elevSmall
     radius: Theme.radiusTile
@@ -22,7 +26,8 @@ Raised {
 
     Row {
         id: row
-        anchors.centerIn: parent
+        x: Math.round((parent.width - width - root.before + root.behind) / 2)
+        anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.near
     }
 }

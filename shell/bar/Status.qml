@@ -25,6 +25,10 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         fill: Theme.red
         onClicked: Rec.stop()
+        // By the air of a nought, whichever figure it ends with: by its own
+        // the text would twitch from one second to the next.
+        behind: ending.after
+        Drawn { id: ending; word: running; text: running.text.replace(/[0-9]/g, "0") }
 
         Rectangle {
             id: dot
@@ -59,13 +63,19 @@ Row {
         visible: Settings.dnd
         anchors.verticalCenter: parent.verticalCenter
         onClicked: Riso.run(["dnd", "off"])
+        before: bell.beside ? bell.air : 0
+        behind: bell.beside ? last.after : 0
+        Drawn { id: last; word: held }
 
         Icon {
+            id: bell
+            beside: held.visible
             anchors.verticalCenter: parent.verticalCenter
             name: quiet.hovered ? "bell" : "bell-off"
             color: quiet.hovered ? Theme.fg : Theme.mutedFg
         }
         Meta {
+            id: held
             anchors.verticalCenter: parent.verticalCenter
             visible: Notifs.held > 0
             text: Notifs.held

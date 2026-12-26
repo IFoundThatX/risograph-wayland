@@ -45,6 +45,13 @@ BarChip {
     visible: implicitWidth <= Math.ceil(room)
     onClicked: Ui.toggle("target")
 
+    // What it ends with: a stamp or a keycap goes to its own edge, a word
+    // keeps air behind it.
+    readonly property bool framed: !Target.active || flagsWidth > 0 || (levelFits && !timeFits)
+    before: Target.active ? crosshair.air : idle.air
+    behind: framed ? 0 : ending.after
+    Drawn { id: ending; word: root.timeFits ? time : (address.visible ? address : boxName) }
+
     // Lower than elsewhere: there is air between it and the chip's own frame.
     component Tag: Stamp {
         padY: Theme.hair
@@ -138,6 +145,7 @@ BarChip {
                 color: Theme.mutedFg
             }
             Meta {
+                id: time
                 anchors.verticalCenter: parent.verticalCenter
                 text: Target.clock
                 caps: false
@@ -170,6 +178,7 @@ BarChip {
         spacing: Theme.near
 
         Icon {
+            id: idle
             beside: true
             anchors.verticalCenter: parent.verticalCenter
             name: "crosshair"

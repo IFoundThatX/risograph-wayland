@@ -33,7 +33,8 @@ from multiprocessing import Pool
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAD, RULE, GUTTER, SHADOW = 20, 3, 16, 6
-HELD = {"Btn", "Tool", "Toggle", "Choice", "Stamp", "Tag", "BarChip", "Tile", "Message"}    # what stands in the middle of its box
+HELD = {"Btn", "Tool", "Toggle", "Choice", "Stamp", "Tag", "BarChip", "TargetChip", "Lhost", "Tile", "Message"}    # what stands in the middle of its box
+CHIPS = {"BarChip", "TargetChip", "Lhost"}
 BAR = 48
 WALLS = ["bone-skull", "blackbird", "duel", "enso", "halftone-sun", "jolly-roger", "kanbara-snow", "lake-suwa", "red-sky", "samurai-cliff", "sunset-peaks"]
 PARTS = ("middle", "lines", "sharp", "whole", "still")
@@ -151,6 +152,14 @@ def within(items):
 
 def middle(where, scene, picture):
     under, by = within(scene["items"]), {it["i"]: it for it in scene["items"]}
+
+    def holder(i):
+        """The box a thing stands in: a stamp's icon is the stamp's, not the chip's round it."""
+        while i["p"] in by:
+            i = by[i["p"]]
+            if i["t"] in HELD or i["t"] == "Field":
+                return i
+
     for it in scene["items"]:
         cap = it["t"] == "Raised" and it["p"] in by and by[it["p"]]["t"] == "Kbd"
         if "box" not in it or it.get("tilt") or not (it["t"] in HELD or cap or it["t"] == "Field"):
@@ -175,7 +184,7 @@ def middle(where, scene, picture):
                 # Smaller type after a label stands on the label's line.
                 if abs(up) > 0.51 and not any(t["base"] == i["base"] and abs(off_middle(t)) < 0.51 for t in texts if "icon" not in t):
                     fail("middle", where, "%s: the capitals of %s are %.1f px off mid-height" % (name, i["text"], up))
-            elif "icon" in i:
+            elif "icon" in i and holder(i) is it:
                 ink = picture.ink(i["x"], y0, i["x2"], y1)
                 if ink and abs((ink[1] + ink[3]) - (y0 + y1)) / 2 > 0.85:
                     fail("middle", where, "%s: the icon is %.1f px off mid-height" % (name, ((ink[1] + ink[3]) - (y0 + y1)) / 2))
@@ -187,7 +196,9 @@ def middle(where, scene, picture):
             fail("middle", where, "%s: nothing is drawn in it" % name)
             continue
         side = ((ink[0] - x0) - (x1 - ink[2])) / 2
-        if abs(side) > 0.8:
+        # A chip on the bar that ends with a word: the next pixel is no better.
+        ends = max(texts, key=lambda t: t["x2"])
+        if abs(side) > (0.6 if it["t"] in CHIPS and holder(ends) is it else 0.8):
             fail("middle", where, "%s: %.1f px to the %s of the middle" % (name, abs(side), "right" if side > 0 else "left"))
         # Two lines: from the capitals of the first to the line of the second.
         words = [t for t in texts if "icon" not in t]
@@ -483,8 +494,8 @@ def look(job):
         elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
-    if len(scenes) < 53:
-        fail("", theme, "%d scenes of 53" % len(scenes))
+    if len(scenes) < 55:
+        fail("", theme, "%d scenes of 55" % len(scenes))
         return faults, counts
     apart(theme, scenes, lowest)
     gives(theme, scenes)

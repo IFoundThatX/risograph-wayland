@@ -48,6 +48,11 @@ Row {
             border: current || urgent ? Theme.border : 0
             fill: urgent ? Theme.red : (current || hovered ? Theme.accent : "transparent")
             onClicked: modelData.activate()
+            // A 1 leans right in its own width, and a lone figure in a square
+            // tab shows it.
+            before: name.before
+            behind: name.after
+            Drawn { id: name; word: label }
 
             Label {
                 id: label
@@ -56,16 +61,6 @@ Row {
                 color: tab.urgent ? Theme.redInk : (tab.current ? Theme.fg : Theme.mutedFg)
                 size: Theme.sizeTitle
                 font.family: Theme.display
-                // In the middle from side to side as well: a 1 leans right in
-                // its own width, and a lone figure in a square tab shows it.
-                transform: Translate {
-                    x: Math.round(label.implicitWidth / 2 - (ink.tightBoundingRect.x + ink.tightBoundingRect.width / 2))
-                }
-                TextMetrics {
-                    id: ink
-                    font: label.font
-                    text: label.text
-                }
             }
         }
     }

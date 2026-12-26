@@ -161,6 +161,8 @@ ShellRoot {
         for (const [name, kind, label, value] of [["volume", "volume", "VOLUME", "65"], ["muted", "volume", "MUTED", "65"], ["theme", "theme", "DARK", ""], ["copied", "copied", "LHOST", "10.10.14.7"],
                 ["saved", "copied", "SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], ["address", "copied", "RHOST", "10.10.11.42"], ["target", "target", "TARGET CLEARED", ""], ["quiet", "toggle", "QUIET ON", ""], ["mic", "mic", "MIC", "muted"]])
             list.push(["message-" + name, "osd/Message.qml", none, item => Object.assign(item, { kind: kind, label: label, value: value })]);
+        list.push(["bar-new", bar, () => box("10.10.11.42", "inkblot", "htb", "hard", false, false)]);
+        list.push(["bar-bare", bar, () => { box("10.10.11.42", "inkblot", "", "", false, false); Target.started = 0; }]);
         list.push(["bar-box", bar, () => box("10.10.11.42", "inkblot", "htb", "hard", true, true)]);
         for (const [name, ip, title] of [["v6", "dead:beef:1234:5678:9abc:def0:1234:5678", ""], ["v6-named", "dead:beef::1000:7a5b", "inkblot"], ["long", "10.129.231.194", "The-Longest-Box-Name-That-Fits32"], ["short", "10.10.11.42", "inkblot"]])
             list.push(["bar-room-" + name, squeezed, () => box(ip, title, "htb", "medium", true, true)]);
