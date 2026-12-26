@@ -150,8 +150,8 @@ Sheet {
     // The groups over the columns, in the file's order in each, in the way
     // that leaves the longest the shortest, then the others the most even.
     // All the ways are tried, with the first group in the first column; with
-    // more than nine groups (yours come after these seven) each goes to the
-    // shortest column.
+    // more than nine groups (yours come after these seven) the tallest goes
+    // first, each to the shortest column.
     function deal(list: var): var {
         const n = list.length;
         let best = [[], [], []], least = Infinity;
@@ -167,9 +167,12 @@ Sheet {
                 best = cols;
             }
         }
-        if (n > 9) for (const g of list) {
-            const h = best.map(tall);
-            best[h.indexOf(Math.min(...h))].push(g);
+        if (n > 9) {
+            for (const g of list.slice().sort((a, b) => b.rows.length - a.rows.length)) {
+                const h = best.map(tall);
+                best[h.indexOf(Math.min(...h))].push(g);
+            }
+            for (const col of best) col.sort((a, b) => list.indexOf(a) - list.indexOf(b));
         }
         // The column of an earlier group stands before that of a later one.
         const first = col => col.length > 0 ? list.indexOf(col[0]) : n;
