@@ -74,7 +74,7 @@ Raised {
             anchors.baseline: label.baseline
             text: root.note
             visible: text !== ""
-            width: Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside - label.width - row.spacing)
+            width: Math.max(0, Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside - label.width - row.spacing))
             elide: Text.ElideRight
             color: root.variant === "default" ? Theme.redInk : Theme.mutedFg
             size: Theme.sizeSmall

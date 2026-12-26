@@ -15,7 +15,9 @@
                                        of its panel; every panel has its full
                                        size on a screen of 1280x720, the looks
                                        panel on one of 1024x600; a message stands
-                                       clear of the desk's card on five screens
+                                       clear of the desk's card on five screens;
+                                       with little room the bar's box gives up its
+                                       parts in their order
     python3 verify/centred.py still    typing in the launcher, a flag taken or an
                                        error does not move the panel
     python3 verify/centred.py          all five
@@ -403,6 +405,46 @@ def apart(theme, scenes, lowest):
                 fail("whole", "%s %s" % (theme, name), "%s stands %.0f px under the card and %d over the screen's end" % (message["name"], tall - lift - message["high"] - end, lift))
 
 
+def gives(theme, scenes):
+    """The box in the bar in less and less room: what goes, in its order, and never more than it must."""
+    for name, scene in scenes.items():
+        if not name.startswith("bar-room-"):
+            continue
+        under, where, last = within(scene["items"]), "%s %s" % (theme, name), None
+        for chip in sorted((it for it in scene["items"] if "room" in it), key=lambda it: -it["room"]):
+            inside, wide = list(under(chip["i"])), chip["x2"] - chip["x"]
+            level = next((it for it in inside if it["t"] == "Tag" and any(i.get("text") == "medium" for i in under(it["i"]))), None)
+            title = next((it for it in inside if it.get("size") == 16 and "icon" not in it), None)
+            address = next((it for it in inside if it.get("size") == 14 and "icon" not in it), None)
+            timer = any(it.get("icon") == "timer" for it in inside)
+            counts["rooms"] += 1
+            if last is None:        # the first has room for all
+                whole, stamp = (address["x2"] - address["x"]), level["x2"] - level["x"] + 8
+                named, last = title["x2"] - title["x"] if title else 0, 0
+            if wide > chip["room"] + 1:
+                fail("whole", where, "%g px wide in %g" % (wide, chip["room"]))
+            if not all(any(i.get("text") == flag for i in inside) for flag in ("user", "root")):
+                fail("whole", where, "a flag taken is not there in %g px" % chip["room"])
+            # The parts go in this order: a part that is there has all after it.
+            there = {"difficulty": level, "time": timer, **({"name": title} if named else {}), "address": address}
+            if [bool(t) for t in there.values()] != sorted(bool(t) for t in there.values()):
+                fail("whole", where, "in %g px: only %s" % (chip["room"], ", ".join(n for n, t in there.items() if t)))
+            gone = sum(not t for t in there.values())
+            if gone < last:
+                fail("whole", where, "more parts in %g px than in more room" % chip["room"])
+            last = max(last, gone)
+            # The difficulty goes only when a short address would not make room for it, the time when a short name would not.
+            if not level and address and address["x2"] - address["x"] >= min(whole, 128) + stamp and (not named or title and title["x2"] - title["x"] >= named):
+                fail("whole", where, "the difficulty is gone in %g px, with %g for the address" % (chip["room"], address["x2"] - address["x"]))
+            for text in (title, address):
+                if text and text["x2"] - text["end"] > 1.5:
+                    fail("whole", where, "%.0f px of nothing after %s in %g" % (text["x2"] - text["end"], text["text"], chip["room"]))
+            if timer and title and title["x2"] - title["x"] < min(named, 96) - 1:
+                fail("whole", where, "a name of %g px in %g, with the time beside it" % (title["x2"] - title["x"], chip["room"]))
+        if last < 1:
+            fail("whole", where, "nothing went in %g px" % chip["room"])
+
+
 def look(job):
     theme, out = job
     draw(theme, out)
@@ -427,13 +469,14 @@ def look(job):
         elif name.startswith("card-"):
             card(where, scene)
             lowest[name[:-5]] = picture.lowest() - 16
-        elif name.startswith(("notice", "bar-", "message-")):
+        elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
-    if len(scenes) < 47:
-        fail("", theme, "%d scenes of 47" % len(scenes))
+    if len(scenes) < 51:
+        fail("", theme, "%d scenes of 51" % len(scenes))
         return faults, counts
     apart(theme, scenes, lowest)
+    gives(theme, scenes)
     # A panel is placed by the height it says it has settled on.
     for first, *others in (("target-box", "target-rooted", "target-error", "target-back"), ("launcher", "launcher-typed", "launcher-nothing")):
         for name in others:
@@ -463,7 +506,7 @@ def main():
     if len(told) > 40:
         print("      and %d more" % (len(told) - 40))
     said = {"middle": "%d boxes with their contents in the middle" % counts["boxes"], "lines": "%d rows from line to line" % counts["rows"],
-            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message" % counts["places"], "still": "%d states in their panel's place" % counts["states"]}
+            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message, %d rooms for the box" % (counts["places"], counts["rooms"]), "still": "%d states in their panel's place" % counts["states"]}
     print("%s  %d scenes: %s" % ("FAIL" if told else "ok  ", counts["scenes"], ", ".join(said[p] for p in wanted)))
     return 1 if told else 0
 

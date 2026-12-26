@@ -80,6 +80,14 @@ ShellRoot {
             Status {}
         }
     }
+    // The box in less and less room, as the bar's ends leave it.
+    Component {
+        id: squeezed
+        Column {
+            spacing: Theme.gutter
+            Repeater { model: 23; TargetChip { required property int index; room: 790 - 30 * index } }
+        }
+    }
     Component {
         id: fields
         Column {
@@ -150,6 +158,8 @@ ShellRoot {
                 ["saved", "copied", "SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], ["target", "target", "TARGET CLEARED", ""], ["quiet", "toggle", "QUIET ON", ""], ["mic", "mic", "MIC", "muted"]])
             list.push(["message-" + name, "osd/Message.qml", none, item => Object.assign(item, { kind: kind, label: label, value: value })]);
         list.push(["bar-box", bar, () => box("10.10.11.42", "inkblot", "htb", "hard", true, true)]);
+        for (const [name, ip, title] of [["v6", "dead:beef:1234:5678:9abc:def0:1234:5678", ""], ["v6-named", "dead:beef::1000:7a5b", "inkblot"], ["long", "10.129.231.194", "The-Longest-Box-Name-That-Fits32"], ["short", "10.10.11.42", "inkblot"]])
+            list.push(["bar-room-" + name, squeezed, () => box(ip, title, "htb", "medium", true, true)]);
         list.push(["bar-none", bar, () => { none(); Settings.values = Object.assign({}, Settings.values, { DND: "on" }); }]);
         list.push(["notice", notice, none]);
         list.push(["notice-long", notice, () => { message.appName = "An application with a name that is longer than its strip"; message.summary = "A summary that goes on for longer than a line of the card and so takes two"; message.body = "And a body of some lines, as a chat would send: the port is open, the service answers, and nobody has looked at it since the box came out.\nA second one."; }]);
@@ -240,6 +250,7 @@ ShellRoot {
                 r.y2 = num(r.y + c.height);
             }
             if (c.clip) r.clip = true;
+            if (type && type[1] === "TargetChip" && isFinite(c.room)) r.room = c.room;
             if (c.elev !== undefined && c.fill !== undefined && c.shift !== undefined)
                 r.box = { border: c.border, radius: c.radius, shift: num(c.shift), elev: c.elev, solid: c.fill.a > 0.99 && c.opacity * alpha > 0.99 };
             if (c.text !== undefined && c.font !== undefined && c.contentWidth !== undefined && c.text !== "") {
