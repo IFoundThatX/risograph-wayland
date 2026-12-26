@@ -22,13 +22,14 @@ Canvas {
         c.reset();
         c.fillStyle = root.dot;
         const s = root.spacing, r = root.dotRadius;
-        c.beginPath();
+        // A path for each dot: in one path, a full screen of them takes up to
+        // a second, and the lock stays blank and takes no keys that long.
         for (let y = s / 2; y < height; y += s) {
             for (let x = s / 2; x < width; x += s) {
-                c.moveTo(x + r, y);
+                c.beginPath();
                 c.arc(x, y, r, 0, 2 * Math.PI);
+                c.fill();
             }
         }
-        c.fill();
     }
 }
