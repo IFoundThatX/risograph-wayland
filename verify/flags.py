@@ -540,9 +540,10 @@ def folded(text, width):
 
 def narrow():
     # No terminal is too narrow for a flag that is not wider than itself: it
-    # is whole on one line. What is said beside it breaks between words, below
-    # it, and nothing is lost. The same at every width, worked out here from
-    # what a wide terminal shows.
+    # is whole on one line, one of its own when it has to be, and then what is
+    # said beside it stands beside its name. Else that breaks between words,
+    # below it, and nothing is lost. The same at every width, worked out here
+    # from what a wide terminal shows.
     def shown(line, columns):
         if len(line) <= columns:
             return [line]
@@ -556,7 +557,10 @@ def narrow():
         at = rest.rfind("  ") if head.startswith("   BOX") else rest.find("  ")
         value, note = (rest[:at], rest[at + 2:]) if at > 0 else (rest, "")
         if note or re.fullmatch("[0-9a-f]{32}", value) or head.startswith("   next"):
-            top = [head + value] if len(head + value) <= columns else [head, ("   " if len(value) + 3 <= columns else "") + value]
+            if len(head + value) > columns:
+                beside = folded(note, columns - 11) if note else [""]
+                return [head + beside[0]] + [pad + part for part in beside[1:]] + [("   " if len(value) + 3 <= columns else "") + value]
+            top = [head + value]
         else:
             top = [(pad if i else head) + part for i, part in enumerate(folded(value, columns - 11))]
         return top + [pad + part for part in folded(note, columns - 11) if note]

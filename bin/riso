@@ -81,14 +81,16 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # A result, dressed as extractPorts dresses its own: a stamp, rows under it.
 # The stamp's letters stand over the rows'.
 title() { # stamp [text]
-    columns 1; _gap="  "
-    [ $((6 + ${#1} + $(width "${2:-}"))) -le "$_cols" ] || _gap="$NL   "
+    columns 1; _gap="  "; _tw=$(width "${2:-}")
+    if [ $((6 + ${#1} + _tw)) -gt "$_cols" ]; then
+        if [ $((3 + _tw)) -le "$_cols" ]; then _gap="$NL   "; else _gap=$NL; fi
+    fi
     printf '\n  %s %s %s%s%s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$_gap" "$c_d" "${2:-}" "$c_x"
 }
 # In a terminal too narrow for a row, its note goes below, under the value. A
 # value that does not even fit alone gets a line of its own under the label, to
-# stay whole for the eye and the mouse; one in dim ink is a message, and is
-# folded.
+# stay whole for the eye and the mouse, and leaves its place to the note; one
+# in dim ink is a message, and is folded.
 row() { # label value [note] [ink]
     _rv=$2; _rn=${3:+  $c_d$3$c_x}; columns 1
     # The length first, colours and all: mostly even that fits.
@@ -97,8 +99,13 @@ row() { # label value [note] [ink]
         [ -z "$_rn" ] || _rn="$NL$_pad$c_d$(folded "$3" "$_pad")$c_x"
         if [ $((11 + _rw)) -le "$_cols" ]; then :
         elif [ "${4:-}" = "$c_d" ]; then _rv=$(folded "$2" "$_pad")
-        elif [ $((3 + _rw)) -le "$_cols" ]; then _rv="$NL   $2"
-        else _rv=$NL$2; fi
+        else
+            if [ -n "${3:-}" ]; then printf '   %s%-8s%s%s\n' "$c_d" "$1" "$(folded "$3" "$_pad")" "$c_x"
+            else printf '   %s%s%s\n' "$c_d" "$1" "$c_x"; fi
+            [ $((3 + _rw)) -gt "$_cols" ] || printf '   '
+            printf '%s%s%s\n' "${4:-}" "$2" "$c_x"
+            return
+        fi
     fi
     printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$_rv" "$c_x" "$_rn"
 }
@@ -398,12 +405,19 @@ cmd_settings() {
         # One you changed stands out, with what it was.
         _v=$(setting "$_k"); _was=$(default_of "$_k"); _ink=
         if [ "$_v" = "$_was" ]; then _was=; else _ink=$c_b$c_cyan; fi
-        _v=$(tilde "$_v")
+        _v=$(tilde "$_v"); _can="$(hint_values "$_k")${_was:+ $dot default $_was}"
+        # As in a row: a value too long for its place gets a line of its own.
+        if [ $((20 + ${#_v})) -gt "$_cols" ]; then
+            printf '   %s%-16s %s%s\n' "$c_d" "$_k" "$(folded "$_can" "$(printf '%*s' 20 "")")" "$c_x"
+            [ $((3 + ${#_v})) -gt "$_cols" ] || printf '   '
+            printf '%s%s%s\n' "$_ink" "$_v" "$c_x"
+            continue
+        fi
         # A long value too takes its line for itself.
         if [ ${#_under} -eq 45 ] && [ ${#_v} -le 24 ]; then _gap=$(printf '%*s' $((25 - ${#_v})) "")
         else _gap=$NL$_under; fi
         printf '   %s%-16s%s %s%s%s%s%s%s%s\n' "$c_d" "$_k" "$c_x" "$_ink" "$_v" "$c_x" "$_gap" \
-            "$c_d" "$(folded "$(hint_values "$_k")${_was:+ $dot default $_was}" "$_under")" "$c_x"
+            "$c_d" "$(folded "$_can" "$_under")" "$c_x"
     done
     printf '\n   %s%-16s%s riso set KEY VALUE\n\n' "$c_d" change "$c_x"
 }
@@ -2653,9 +2667,9 @@ cmd_doctor() {
     fi
     for _t in dark light; do load_theme "$_t" 2>/dev/null && _ok theme "$_t" || _no theme "$_t is missing or broken"; done
     _wn=$(setting "WALLPAPER_$(upper "$(setting THEME)")")
-    if _w=$(wallpaper_path "$_wn"); then _ok wallpaper "$(tilde "$_w")"
-    elif _w=$(wallpaper_path "$(shown_wallpaper "$(setting THEME)")"); then
-        _meh wallpaper "$_wn is gone, so the theme's own shows: $(tilde "$_w")"
+    if wallpaper_path "$_wn" >/dev/null; then _ok wallpaper "$_wn"
+    elif _w=$(shown_wallpaper "$(setting THEME)") && wallpaper_path "$_w" >/dev/null; then
+        _meh wallpaper "$_wn is gone, so the theme's own shows: $_w"
     else _no wallpaper "$_wn not found (riso wall list)"; fi
     # The looks panel, riso set and riso theme all save here.
     _sd=$RCONF; [ -d "$_sd" ] || _sd=$CONF_HOME
@@ -2690,7 +2704,8 @@ cmd_doctor() {
             _meh log "$(printf '%s\n' "$_errs" | wc -l | tr -d ' ') error lines in $(tilde "$_log")"
         else
             _no log "$(tilde "$_log") says:"
-            printf '%s\n' "$_errs" | while IFS= read -r _l; do
+            # The shell's log has blanks before a level's name.
+            printf '%s\n' "$_errs" | while read -r _l; do
                 printf '%s%s\n' "$_under" "$(folded "$_l" "$_under")"
             done
         fi
@@ -2698,7 +2713,7 @@ cmd_doctor() {
     [ -f /etc/pam.d/login ] && _ok pam "/etc/pam.d/login" || _no pam "no /etc/pam.d/login: the lock screen cannot check passwords"
     say
     if [ -z "$_bad" ]; then ticked "all good, $_checks checks"
-    else say "   $c_red$c_b$cross$c_x needs a look: $_bad"; fi
+    else say "   $c_red$c_b$cross$c_x $(folded "needs a look: $_bad" "     ")"; fi
     say
     [ -z "$_bad" ]
 }

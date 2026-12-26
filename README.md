@@ -364,7 +364,15 @@ python3 verify/flags.py      # flags prints what user.txt and root.txt hold
 python3 verify/target.py     # the box, its clock and /etc/hosts
 python3 verify/ports.py      # extractPorts lists each open port once
 python3 verify/rollback.py   # the rollback leaves your own lines alone
+python3 verify/spacing.py    # every gap in the shell is one of the scale's
+python3 verify/centred.py    # labels and icons in the middle, rows on two lines
+python3 verify/printed.py    # one left edge and one column of names, at any width
 ```
+
+`centred.py` draws the shell's parts, its panels, the desk card and a notice
+without a screen, and measures them by the ink that is seen. The bar as a
+whole, the messages, the owned stamp and the lock need a session: those were
+measured on virtual screens from 1280x720 to 2560x1440, in both themes.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
 it has, drawn in software, on virtual screens: `flags`, too, was typed there
