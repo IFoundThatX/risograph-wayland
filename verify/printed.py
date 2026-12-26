@@ -35,8 +35,8 @@ def fail(what, line=None):
 # room for two columns and without. A part is what two spaces set apart.
 USE = {"wide": ({3, 36}, {36}), "narrow": ({3, 5}, set())}
 ROWS = {"wide": ({3, 11}, {11}), "narrow": ({3, 11}, {11})}
-SETTINGS = {"wide": ({3, 45}, {20}), "narrow": ({3, 20}, {20})}
-DOCTOR = {"wide": ({3, 5, 19}, {19}), "narrow": ({3, 5, 19}, {19})}
+SETTINGS = {"over": 20, "wide": ({3, 45}, {20}), "narrow": ({3, 20}, {20})}
+DOCTOR = {"over": 19, "wide": ({3, 5, 19}, {19}), "narrow": ({3, 5, 19}, {19})}
 BOTH = {"wide": ({3, 11, 36}, {11, 36}), "narrow": ({3, 5, 11}, {11})}
 LIST = {"wide": ({3}, set()), "narrow": ({3}, set())}
 SHEETS = [
@@ -158,6 +158,17 @@ def judge(command, columns, sheet, kind):
         fail("%s: the stamp does not begin in column 2" % where, lines[1])
     if not columns and "\033" in sheet.raw:
         fail("%s: colours" % where)
+    # What it says stands over the rows' values where the stamp leaves the
+    # room, else two blanks behind it, or below it in a narrow terminal.
+    name = re.match(r"   [A-Z]+(?: [A-Z]+)* ", lines[1] + " ")
+    if name and lines[1][name.end():].strip():
+        begins = len(lines[1]) - len(lines[1][name.end():].lstrip())
+        length, over = len(lines[1]) - begins, kind.get("over", 11)
+        due = name.end() + 2
+        if over > name.end() and not (columns and over + length > columns):
+            due = over
+        if begins != due:
+            fail("%s: what the stamp says begins in column %d, not %d" % (where, begins, due), lines[1])
     body = 3 if not lines[2] else 4
     if lines[body - 1]:
         fail("%s: no empty line under the stamp" % where, lines[body - 1])

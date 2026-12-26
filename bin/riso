@@ -79,10 +79,13 @@ die()  {
 }
 have() { command -v "$1" >/dev/null 2>&1; }
 # A result, dressed as extractPorts dresses its own: a stamp, rows under it.
-# The stamp's letters stand over the rows'.
-title() { # stamp [text]
-    columns 1; _gap="  "; _tw=$(width "${2:-}")
-    if [ $((6 + ${#1} + _tw)) -gt "$_cols" ]; then
+# The stamp's letters stand over the names of the rows, and the text over
+# their values, unless the stamp takes the room.
+title() { # stamp [text [the values' column]]
+    columns 1; _gap="  "; _tw=$(width "${2:-}"); _to=$((${3:-11} - 4 - ${#1}))
+    if [ "$_to" -gt 0 ] && [ $((4 + ${#1} + _to + _tw)) -le "$_cols" ]; then
+        _gap=$(printf '%*s' "$_to" "")
+    elif [ $((6 + ${#1} + _tw)) -gt "$_cols" ]; then
         if [ $((3 + _tw)) -le "$_cols" ]; then _gap="$NL   "; else _gap=$NL; fi
     fi
     printf '\n  %s %s %s%s%s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$_gap" "$c_d" "${2:-}" "$c_x"
@@ -396,7 +399,7 @@ cmd_get() {
 }
 
 cmd_settings() {
-    title SETTINGS "$(tilde "$SETTINGS")"
+    title SETTINGS "$(tilde "$SETTINGS")" 20
     # What each can be in a third column, or under the value where the terminal
     # is too narrow for three.
     columns 1; _under=$(printf '%*s' 45 "")
@@ -2625,7 +2628,7 @@ cmd_doctor() {
               case ", $_bad, " in *", $1, "*) ;; *) _bad="${_bad:+$_bad, }$1" ;; esac
               printf '   %s%s%s %s%-13s%s %s\n' "$c_red$c_b" "$cross" "$c_x" "$c_b" "$1" "$c_x" "$(folded "$2" "$_under")"; }
     _meh()  { printf '   %s%s %-13s %s%s\n' "$c_d" "$dot" "$1" "$(folded "$2" "$_under")" "$c_x"; }
-    title DOCTOR "Risograph $VERSION"
+    title DOCTOR "Risograph $VERSION" 19
     for _c in sway qs foot grim slurp wl-copy jq swaylock; do
         if have "$_c"; then _ok "$_c" "$(tilde "$(command -v "$_c")")"; else _no "$_c" "missing"; fi
     done
