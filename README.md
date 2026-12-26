@@ -10,7 +10,7 @@ Everything on screen is about the box you are on. Set it once and the bar,
 the desk, the terminals, the prompt, tmux and the screenshot folder all know
 its address, its name and how long you have been at it.
 
-![Two terminals side by side: riso target and flags on the left, extractPorts on the right](docs/terminals.png)
+![Three terminals: riso target and flags on the left, extractPorts and Hack The Box's machines on the right](docs/terminals.png)
 
 ## What is on screen
 
@@ -74,7 +74,7 @@ Parrot turns on by itself; Debian 13 has it in `trixie-backports`, which you
 add first; Kali has it in `kali-rolling`. An older Quickshell is upgraded,
 and the installer says so if apt has none new enough.
 
-| Option | |
+| Option | What it does |
 | --- | --- |
 | `--yes` | no questions |
 | `--no-packages` | leave apt alone (install the list yourself) |
@@ -138,13 +138,13 @@ backup and keeps your settings.
    with USER first, as on the bar:
 
    ```text
-    FLAGS   ~/ctf/inkblot
+   FLAGS   ~/ctf/inkblot
 
-      BOX     inkblot  HARD  Hack The Box
-      USER    0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f  content/user.txt · owned in 33m
-      ROOT    9a8b7c6d5e4f30211223344556677889  content/root.txt · owned in 1h 07m
+   BOX     inkblot   HARD   Hack The Box
+   USER    0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f  content/user.txt · owned in 33m
+   ROOT    9a8b7c6d5e4f30211223344556677889  content/root.txt · owned in 1h 07m
 
-      ✓ both flags
+   ✓ both flags
    ```
 
    It takes the two where you are, whatever is in them. One that is not
@@ -183,7 +183,7 @@ they say on any layout, Spanish included. A key held down does its job
 once; only focus, move, resize, volume and brightness go on while held. The
 ones for the job:
 
-| Keys | |
+| Keys | What they do |
 | --- | --- |
 | `SUPER Enter` | terminal in the box's folder (`SUPER Shift Enter`: at home) |
 | `SUPER Space` (or `SUPER D`) | launcher: apps, actions, and `>` runs a command |
@@ -235,39 +235,52 @@ used: nothing to install.
 The command behind every key, and the one to use in scripts:
 
 ```text
-box
-  riso target IP [NAME] [PLATFORM] [LEVEL]    set the box; the rest in any order
-      PLATFORM: htb thm pg ctf     LEVEL: easy medium hard insane
-  riso target                     show it, with LHOST and the clock
-  riso target own user|root       capture a flag (undo clears both)
-  riso target hosts [NAME...]     add it to /etc/hosts (NAME.htb, NAME.thm)
-  riso target hosts remove        take it out again
-  riso target timer [reset]       time on the box
-  riso target env                 export lines: eval "$(riso target env)"
-  riso target clear               no box
-  riso target back [NAME]         the box before, with its clock and flags
-  riso case                       the box's folder (cd "$(riso case)")
-  riso notes                      open its notes.md (a writeup skeleton)
-  flags [BOX|FOLDER|FILE...]      what user.txt and root.txt hold
-      none named: the two where you are, else the box's, else the target's
-  flags user|root                 that one alone, to pipe on
-  riso htb [--window|--forget]    Hack The Box: machines, start them, flags
+BOX
+riso target IP [NAME] [PLATFORM] [LEVEL]
+                                 set the box; the words in any order
+                                 PLATFORM: htb, thm, pg or ctf
+                                 LEVEL: easy, medium, hard or insane
+riso target                      show it, with LHOST and the clock
+riso target own user|root        capture a flag (undo clears both)
+riso target hosts [NAME...]      add it to /etc/hosts (NAME.htb, NAME.thm)
+riso target hosts remove         take it out again
+riso target timer [reset]        the time on the box
+riso target env                  export lines: eval "$(riso target env)"
+riso target clear                no box
+riso target back [NAME]          the box before, with its clock and flags
+riso case                        its folder: cd "$(riso case)"
+riso notes                       its notes.md, a writeup skeleton
+riso htb [--window|--forget]     Hack The Box: machines, start them, flags
+flags [BOX|FOLDER|FILE...]       what user.txt and root.txt hold
+                                 none named: the two here, else the box's
+flags user|root                  that one alone, to pipe on
+extractPorts [FILE|-]            the open ports of an nmap scan, copied
 
-capture
-  riso shot [region|window|screen|all]   saved to the box's shots/, copied
-  riso rec [start [screen|region]|stop|toggle|status]   wf-recorder, x264
+CAPTURE
+riso shot [region|window|screen|all]
+                                 a picture, into the box's shots/ and copied
+riso rec [toggle|stop|status]    record the screen (wf-recorder, x264)
+riso rec start [screen|region]   all of it, or a part you draw
 
-look
-  riso theme [dark|light|toggle]
-  riso wall [NAME|next|prev|list]
-  riso set KEY VALUE | riso get KEY | riso settings
+LOOK
+riso theme [dark|light|toggle]   the shell, sway, GTK and terminals
+riso wall [NAME|next|prev|list]  the wallpaper of this theme
+riso settings                    all the settings, and what each can be
+riso set KEY VALUE               change one
+riso get KEY                     print one
 
-session
-  riso term [--home] [-- CMD]     terminal in the box's folder
-  riso open browser|burp|files    riso copy [lhost|rhost|LABEL VALUE]
-  riso lock | riso dnd [on|off] | riso restart | riso doctor
-  riso vol [up|down|mute|mic] | riso bright [up|down]
-  riso display [list|auto|1920x1080]
+SESSION
+riso term [--home] [-- CMD]      a terminal in the box's folder
+riso open browser|burp|files     start it; files in the box's folder
+riso copy [lhost|rhost]          an address to the clipboard
+riso copy LABEL VALUE            any text, with its name on the screen
+riso dnd [on|off]                quiet: hold notifications
+riso vol [up|down|mute|mic]      the volume, the microphone
+riso bright [up|down]            the brightness of a laptop
+riso display [list|auto|WxH]     the size of the screen
+riso lock                        lock the screen
+riso restart                     start the bar and the panels again
+riso doctor                      check the desktop
 ```
 
 ## Settings
@@ -275,7 +288,7 @@ session
 `riso settings` lists them; `riso set KEY VALUE` changes one and applies it.
 They live in `~/.config/risograph/settings`.
 
-| Key | Default | |
+| Key | Default | What it is |
 | --- | --- | --- |
 | `THEME` | `dark` | `dark` or `light` |
 | `WALLPAPER_DARK`, `WALLPAPER_LIGHT` | `duel`, `lake-suwa` | one per theme, a name from `riso wall list` |
