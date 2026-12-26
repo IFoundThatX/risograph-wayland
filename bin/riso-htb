@@ -921,7 +921,9 @@ class Ui:
     # ── Drawing ───────────────────────────────────────────────────────────
     def colors(self):
         # A stamp is its ink in reverse video, as riso draws them: the letters
-        # are the terminal's own ground, which reads on each of its inks.
+        # are the terminal's own ground, which reads on each of its inks. A
+        # light palette's yellow is a brown, for text to read: a yellow stamp
+        # is black on the cube's yellow there.
         stamps = {"easy": "cyan", "medium": "yellow", "hard": "red", "insane": "violet",
                   "tab": "yellow", "stamp": "white"}
         self.c = dict.fromkeys(stamps, curses.A_REVERSE)
@@ -953,6 +955,9 @@ class Ui:
                 pairs["sel_" + name] = (pairs[name][0], ground)
             pairs["sel_dim"] = (curses.COLOR_WHITE, ground)
             pairs["sel"] = (-1 if bg == -1 else curses.COLOR_WHITE, ground)
+            if light:
+                pairs["yellow_stamp"] = (16, 221)
+                pairs["yellow_dot"] = (221, bg)
         for i, (name, (fg, b)) in enumerate(pairs.items(), start=1):
             try:
                 curses.init_pair(i, fg, b)
@@ -960,7 +965,7 @@ class Ui:
             except curses.error:
                 self.c[name] = 0
         for name, ink in stamps.items():
-            self.c[name] = self.c[ink] | curses.A_REVERSE
+            self.c[name] = self.c.get(ink + "_stamp") or self.c[ink] | curses.A_REVERSE
 
     def a(self, name, extra=0):
         return self.c.get(name, 0) | extra
@@ -1036,7 +1041,7 @@ class Ui:
 
     def draw_head(self, w):
         x = self.put(0, 1, G["dot"], self.a("red"))
-        x = self.put(0, x + 1, G["dot"], self.a("yellow"))
+        x = self.put(0, x + 1, G["dot"], self.c.get("yellow_dot") or self.a("yellow"))
         x = self.put(0, x + 1, G["dot"], self.a("cyan"))
         x0 = x + 3
         sep = "  %s  " % G["mid"]

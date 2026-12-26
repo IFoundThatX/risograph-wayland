@@ -55,14 +55,16 @@ _riso_load() {
     _riso_ip=${RHOST//[^A-Za-z0-9.:-]/}
 }
 
-# The box stamp's ANSI colour, in _riso_c: the site's EASY cyan, MEDIUM
-# yellow, HARD red and INSANE violet from the terminal's palette; paper grey
-# for a box with no difficulty. It is drawn in reverse video, as riso's
-# stamps are, with the name in the terminal's own ground.
+# The box stamp's colours, in _riso_s: the site's EASY cyan, HARD red and
+# INSANE violet from the terminal's palette, paper grey for a box with no
+# difficulty. They are drawn in reverse video, as riso's stamps are, with the
+# name in the terminal's own ground. MEDIUM is black on the bar's yellow, said
+# outright: a light palette's yellow is a brown, for text to read on paper.
 _riso_level_colour() {
     case $_riso_level in
-        easy) _riso_c=6 ;; medium) _riso_c=3 ;; hard) _riso_c=1 ;; insane) _riso_c=5 ;;
-        *) _riso_c=7 ;;
+        easy) _riso_s='36;7' ;; hard) _riso_s='31;7' ;; insane) _riso_s='35;7' ;;
+        medium) _riso_s='38;2;0;0;0;48;2;243;198;63' ;;
+        *) _riso_s='37;7' ;;
     esac
 }
 
@@ -135,7 +137,7 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         [ -n "${SSH_TTY:-}" ] && p='%F{8}%n@%m%f '
         if [ -n "$_riso_ip" ]; then
             _riso_level_colour
-            p="$p%B%F{$_riso_c}%{"$'\e[7m'"%} ${_riso_name:-$_riso_ip} %{"$'\e[27m'"%}%f%b "
+            p="$p%{"$'\e[1;'"${_riso_s}m%} ${_riso_name:-$_riso_ip} %{"$'\e[0m'"%} "
         fi
         # The folder as bash's \w shows it with PROMPT_DIRTRIM=3: deeper than
         # three parts after ~/ (or /), the last three, when what goes is
@@ -185,7 +187,7 @@ else
             [ -n "${SSH_TTY:-}" ] && p="\[\e[90m\]\u@\h$x "
             if [ -n "$_riso_ip" ]; then
                 _riso_level_colour
-                p="$p$b\[\e[3${_riso_c};7m\] ${_riso_name:-$_riso_ip} $x "
+                p="$p$b\[\e[${_riso_s}m\] ${_riso_name:-$_riso_ip} $x "
             fi
             p="$p$b\w$x"
             [ "$status_" != 0 ] && p="$p \[\e[31m\]✗$status_$x"

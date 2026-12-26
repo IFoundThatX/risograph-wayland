@@ -19,7 +19,8 @@ set -u
 if [ -t 1 ]; then
     c_b=$(printf '\033[1m'); c_d=$(printf '\033[2m'); c_x=$(printf '\033[0m')
     c_red=$(printf '\033[31m'); c_cyan=$(printf '\033[36m'); c_yel=$(printf '\033[33m')
-    c_stamp=$(printf '\033[1;33;7m')
+    # Black on the bar's yellow, as riso's title: a light palette's own is brown.
+    c_stamp=$(printf '\033[1;38;2;0;0;0;48;2;243;198;63m')
 else
     c_b=; c_d=; c_x=; c_red=; c_cyan=; c_yel=; c_stamp=
 fi
