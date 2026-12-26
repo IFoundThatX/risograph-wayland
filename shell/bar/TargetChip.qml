@@ -8,19 +8,20 @@ BarChip {
     id: root
 
     // The width the bar can spare between its two ends (Bar.qml sets it).
-    // When that is short the chip gives way instead of covering them: the
-    // difficulty goes first, then an IPv6 address loses its middle, down to
-    // an IPv4's width, and a long name all but some ten letters, then the
-    // time on the box goes, then the name elides on and goes, then the
-    // address does (the target panel shows them all). The crosshair and the
-    // flags taken stay to the last, and when even they do not fit, the whole
-    // chip goes.
+    // When that is short the chip gives way instead of covering them: an IPv6
+    // address loses its middle first, down to an IPv4's width, then the
+    // difficulty goes, then a long name all but some ten letters, then the
+    // time on the box, then the name elides on and goes, then the address
+    // does (the target panel shows them all). The crosshair and the flags
+    // taken stay to the last, and when even they do not fit, the whole chip
+    // goes.
     property real room: Infinity
     // With all of its parts: the bar's ends give way for that much.
     readonly property real whole: around + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
 
     readonly property real space: room - around
     readonly property real addressWidth: Math.ceil(address.implicitWidth)
+    readonly property real addressLeast: Math.min(addressWidth, 128)
     readonly property real base: crosshair.width + row.spacing + addressWidth
     // Each part's width counts whether it is shown or not, and whether it
     // fits is decided here, not read back from its `visible`: that turns
@@ -31,14 +32,15 @@ BarChip {
     readonly property real nameWidth: Target.name !== "" ? Math.min(Math.ceil(uncut.advanceWidth), 180) + row.spacing : 0
     readonly property real levelWidth: Target.level !== "" ? row.spacing + level.width : 0
     readonly property real timeWidth: Target.started > 0 ? row.spacing + timer.implicitWidth : 0
-    readonly property real least: crosshair.width + row.spacing + Math.min(addressWidth, 128) + flagsWidth
+    readonly property real least: crosshair.width + row.spacing + addressLeast + flagsWidth
         + Math.min(nameWidth, 96 + row.spacing)
     readonly property bool timeFits: timeWidth > 0 && least + timeWidth <= space
-    readonly property bool levelFits: levelWidth > 0 && base + flagsWidth + nameWidth + timeWidth + levelWidth <= space
+    readonly property bool levelFits: levelWidth > 0
+        && base - addressWidth + addressLeast + flagsWidth + nameWidth + timeWidth + levelWidth <= space
     // What the name and the address share, and the name's part of it.
     readonly property real textRoom: space - crosshair.width - row.spacing - flagsWidth
         - (levelFits ? levelWidth : 0) - (timeFits ? timeWidth : 0)
-    readonly property real nameRoom: Math.min(180, textRoom - row.spacing - Math.min(addressWidth, 128))
+    readonly property real nameRoom: Math.min(180, textRoom - row.spacing - addressLeast)
 
     visible: implicitWidth <= Math.ceil(room)
     onClicked: Ui.toggle("target")
