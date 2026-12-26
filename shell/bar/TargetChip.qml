@@ -9,11 +9,11 @@ BarChip {
 
     // The width the bar can spare between its two ends (Bar.qml sets it).
     // When that is short the chip gives way instead of covering them: the
-    // difficulty goes first, then the time on the box, then an IPv6 address
-    // elides to an IPv4's width, then the name elides and goes, then the
-    // address does (the target panel shows them all). The crosshair and the
-    // flags taken stay to the last, and when even they do not fit, the whole
-    // chip goes.
+    // difficulty goes first, then an IPv6 address elides to an IPv4's width
+    // and a long name to some ten letters, then the time on the box goes,
+    // then the name elides on and goes, then the address does (the target
+    // panel shows them all). The crosshair and the flags taken stay to the
+    // last, and when even they do not fit, the whole chip goes.
     property real room: Infinity
     // With all of its parts: the bar's ends give way for that much.
     readonly property real whole: 2 * padX + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
@@ -29,7 +29,9 @@ BarChip {
     readonly property real nameWidth: Target.name !== "" ? Math.min(uncut.advanceWidth, 180) + row.spacing : 0
     readonly property real levelWidth: Target.level !== "" ? row.spacing + level.width : 0
     readonly property real timeWidth: Target.started > 0 ? row.spacing + timer.implicitWidth : 0
-    readonly property bool timeFits: timeWidth > 0 && base + flagsWidth + nameWidth + timeWidth <= space
+    readonly property real least: crosshair.width + row.spacing + Math.min(address.implicitWidth, 128) + flagsWidth
+        + Math.min(nameWidth, 96 + row.spacing)
+    readonly property bool timeFits: timeWidth > 0 && least + timeWidth <= space
     readonly property bool levelFits: levelWidth > 0 && base + flagsWidth + nameWidth + timeWidth + levelWidth <= space
     // What the name and the address share, and the name's part of it.
     readonly property real textRoom: space - crosshair.width - row.spacing - flagsWidth
