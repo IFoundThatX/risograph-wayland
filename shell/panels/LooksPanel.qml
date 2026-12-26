@@ -158,19 +158,22 @@ Sheet {
         Column {
             width: parent.width
             // The air under the last row is in its cells.
-            bottomPadding: grid.cut ? 0 : -grid.margin
+            bottomPadding: -grid.margin
 
             Item {
                 width: parent.width
                 height: about.height
                 Meta { id: about; text: "wallpaper for the " + Settings.theme + " theme" }
-                // Where your own go: in the place left free after the last
-                // wallpaper, or up here when the row is full. In capitals but
-                // for the path, which would name a folder that does not exist.
+                // Which ones show, when there are more than fit. Else where
+                // your own go: in the place left free after the last one, or
+                // up here when the row is full. In capitals but for the path,
+                // which would name a folder that does not exist.
                 Meta {
-                    visible: !free.visible
+                    readonly property int first: Math.round((grid.contentY - grid.originY) / grid.cellHeight) * root.columns
+                    visible: grid.interactive || !free.visible
                     anchors.right: parent.right
-                    text: "YOUR OWN: " + root.ownFolder + "/wallpapers"
+                    text: grid.interactive ? (first + 1) + "-" + Math.min(grid.count, first + grid.rows * root.columns) + " OF " + grid.count
+                        : "YOUR OWN: " + root.ownFolder + "/wallpapers"
                     caps: false
                 }
             }
@@ -185,29 +188,41 @@ Sheet {
                 readonly property int margin: Theme.near
                 x: -margin
                 width: root.columns * cellWidth
-                // Four across (the arrow keys count on it), three rows shown,
-                // or as much of them as the screen leaves room for; the rest
-                // scrolls.
-                readonly property real whole: Math.min(3, Math.ceil(count / root.columns)) * cellHeight
+                // Four across (the arrow keys count on it) and three rows, all
+                // of them whole: on a small screen they are less tall, and
+                // fewer where that would leave them flat. The rest scrolls.
+                readonly property int most: Math.max(1, Math.min(3, Math.ceil(count / root.columns)))
                 readonly property real spare: root.room - root.frameHeight - 3 * Theme.pad
                     - themes.height - about.height - details.height - hints.height
-                readonly property bool cut: whole - margin > spare
-                height: cut ? Math.max(cellHeight, spare) : whole
+                readonly property int rows: {
+                    let r = most;
+                    while (r > 1 && fit(r) < 64) r--;
+                    return r;
+                }
+                readonly property int tall: Math.max(64, fit(rows))
+                function fit(r: int): int {
+                    return Math.min(root.tileHeight, Math.floor((spare + margin) / r) - Theme.gutter);
+                }
+                height: rows * cellHeight
                 cellWidth: Theme.column + Theme.gutter
-                cellHeight: root.tileHeight + Theme.gutter
+                cellHeight: tall + Theme.gutter
+                snapMode: GridView.SnapToRow
                 clip: true
                 interactive: contentHeight > height
                 boundsBehavior: Flickable.StopAtBounds
                 model: Walls.list
+                // It opens, and the list comes in again, on the one in use.
+                onModelChanged: Qt.callLater(() => positionViewAtIndex(root.current, GridView.Contain))
 
                 Raised {
                     id: free
                     readonly property int place: grid.count % root.columns
+                    parent: grid.contentItem     // it scrolls with the others
                     visible: place > 0
                     x: place * grid.cellWidth + grid.margin
-                    y: Math.floor(grid.count / root.columns) * grid.cellHeight + grid.margin
+                    y: grid.originY + Math.floor(grid.count / root.columns) * grid.cellHeight + grid.margin
                     width: Theme.column
-                    height: root.tileHeight
+                    height: grid.tall
                     elev: 0
                     fill: "transparent"
                     edge: Theme.alpha(Theme.line, 0.55)
@@ -216,6 +231,7 @@ Sheet {
                         anchors.centerIn: parent
                         spacing: Theme.near
                         Icon {
+                            visible: grid.tall > 80
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: "image"
                             size: 17
@@ -258,7 +274,7 @@ Sheet {
                         x: grid.margin
                         y: grid.margin
                         width: Theme.column
-                        height: root.tileHeight
+                        height: grid.tall
                         interactive: true
                         elev: cell.chosen ? Theme.elevMedium : Theme.elevSmall
                         focusRing: cell.chosen || cell.selected
