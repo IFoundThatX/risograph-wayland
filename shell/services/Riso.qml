@@ -26,9 +26,11 @@ Singleton {
         run(["term", "--", "sh", "-c", "eval \"$1\"; printf '\\033[2mEnter closes this window.\\033[0m '; read _", "sh", line]);
     }
 
-    // 'a word', whatever is in it, for the shell that reads such a line.
-    function quoted(word: string): string {
-        return "'" + word.replace(/'/g, "'\\''") + "'";
+    // A folder for such a line, from ~ and in quotes only when it needs
+    // them: the line is the window's title, on camera too.
+    function folder(path: string): string {
+        const word = Paths.tilde(path);
+        return /^[\w.\/~-]+$/.test(word) ? word : "'" + word.replace(/'/g, "'\\''") + "'";
     }
 
     // Run and hear back: done(ok, output). One at a time; a second call

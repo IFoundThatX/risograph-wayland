@@ -297,7 +297,7 @@ Sheet {
                     text: "Flags"
                     enabled: Target.name !== ""
                     onClicked: {
-                        Riso.runHeld("riso flags " + Riso.quoted(Target.caseDir));
+                        Riso.runHeld("riso flags " + Riso.folder(Target.caseDir));
                         Ui.close();
                     }
                 }
