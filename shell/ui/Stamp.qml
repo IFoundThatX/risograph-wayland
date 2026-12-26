@@ -22,13 +22,11 @@ Raised {
     implicitWidth: Math.ceil(row.implicitWidth) + 2 * (Theme.border + padX)
     implicitHeight: label.cap + 2 * (Theme.border + padY)
 
-    // In the middle by what is drawn, not by the air a letter keeps around it.
-    TextMetrics { id: drawn; font: label.font; text: root.text }
+    Drawn { id: drawn; word: label }
     Row {
         id: row
-        readonly property real before: root.dot.a > 0 ? 0 : root.icon !== "" ? sign.air : root.star ? rating.air : drawn.tightBoundingRect.x
-        readonly property real after: label.implicitWidth - drawn.tightBoundingRect.x - drawn.tightBoundingRect.width
-        x: Math.round((parent.width - width - before + after) / 2)
+        readonly property real before: root.dot.a > 0 ? 0 : root.icon !== "" ? sign.air : root.star ? rating.air : drawn.before
+        x: Math.round((parent.width - width - before + drawn.after) / 2)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.tight
 
@@ -56,17 +54,16 @@ Raised {
         // hangs below the capitals. As wide as it is drawn, like an icon.
         Label {
             id: rating
-            readonly property rect shape: star.tightBoundingRect
-            readonly property real air: shape.x - Math.round(shape.x)
+            readonly property real air: star.from - Math.round(star.from)
             visible: root.star
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(shape.width)
-            leftPadding: -Math.round(shape.x)
+            width: Math.round(star.to) - Math.round(star.from)
+            leftPadding: -Math.round(star.from)
             text: "★"
             opacity: 0.6
             color: root.ink
             size: root.size
-            TextMetrics { id: star; font: rating.font; text: rating.text }
+            Drawn { id: star; word: rating }
         }
         Label {
             id: label

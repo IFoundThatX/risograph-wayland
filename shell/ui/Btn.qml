@@ -30,12 +30,11 @@ Raised {
     Keys.onEnterPressed: if (enabled) clicked()
     Keys.onSpacePressed: if (enabled) clicked()
 
-    // In the middle by what is drawn, not by the air a letter keeps around it.
-    TextMetrics { id: drawn; font: label.font; text: root.text }
+    Drawn { id: drawn; word: label }
     Row {
         id: row
-        readonly property real before: root.icon !== "" ? sign.air : drawn.tightBoundingRect.x
-        readonly property real after: root.key !== "" ? 0 : label.implicitWidth - drawn.tightBoundingRect.x - drawn.tightBoundingRect.width
+        readonly property real before: root.icon !== "" ? sign.air : drawn.before
+        readonly property real after: root.key !== "" ? 0 : drawn.after
         x: Math.round((parent.width - width - before + after) / 2)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.near

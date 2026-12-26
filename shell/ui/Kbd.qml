@@ -36,9 +36,11 @@ Row {
             fill: or ? "transparent" : (faded ? Theme.muted : Theme.card)
             edge: faded ? Theme.alpha(Theme.line, 0.4) : Theme.line
 
+            Drawn { id: drawn; word: label }
             Label {
                 id: label
-                anchors.centerIn: parent
+                x: Math.round((parent.width - width - drawn.before + drawn.after) / 2)
+                anchors.verticalCenter: parent.verticalCenter
                 // The run's dots sit on the line: up to the middle of the cap.
                 anchors.verticalCenterOffset: cap.modelData === "…" ? 1 - this.cap / 2 : 0
                 text: cap.or ? "or" : cap.modelData

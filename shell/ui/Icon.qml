@@ -14,9 +14,9 @@ Text {
     // drawings fill their square to different widths (an x half of it), and the
     // gap to the word would differ from one icon to the next.
     property bool beside: false
-    readonly property int from: beside ? Math.round(drawn.tightBoundingRect.x) : 0
-    readonly property int to: beside ? Math.round(drawn.tightBoundingRect.x + drawn.tightBoundingRect.width) : size
-    readonly property real air: drawn.tightBoundingRect.x - from    // what is left before it
+    readonly property int from: beside ? Math.round(drawn.from) : 0
+    readonly property int to: beside ? Math.round(drawn.to) : size
+    readonly property real air: drawn.from - from    // what is left before it
 
     text: Icons.glyph(name)
     width: to - from
@@ -28,9 +28,5 @@ Text {
     horizontalAlignment: beside ? Text.AlignLeft : Text.AlignHCenter
     verticalAlignment: Text.AlignVCenter
 
-    TextMetrics {
-        id: drawn
-        font: root.font
-        text: root.text
-    }
+    Drawn { id: drawn; word: root }
 }
