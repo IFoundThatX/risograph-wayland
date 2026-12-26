@@ -141,9 +141,13 @@ ShellRoot {
         panel("looks-mid", "LooksPanel", none, null, 688);
         panel("looks-high", "LooksPanel", none, null, 1360);
         panel("keys", "KeysPanel");
-        // With groups of one's own: twelve, so many lines in each.
-        panel("keys-own", "KeysPanel", none, item => item.parse([3, 7, 5, 8, 6, 7, 5, 1, 1, 1, 1, 9].map((lines, g) =>
-            Array.from({ length: lines }, (x, i) => "## Group " + g + ": Thing " + i + "\nbindsym $mod+F" + g + i + " exec true\n").join("")).join("")), 1360);
+        // With groups of one's own: twelve, so many lines in each. Then three
+        // with a line that is long, and one that has many keys besides.
+        const mine = (counts, what, keys) => counts.map((lines, g) => Array.from({ length: lines }, (x, i) =>
+            "## Group " + g + ": Thing " + i + what(i) + "\nbindsym $mod+" + keys(i) + "F" + g + i + " exec true\n").join("")).join("");
+        panel("keys-own", "KeysPanel", none, item => item.parse(mine([3, 7, 5, 8, 6, 7, 5, 1, 1, 1, 1, 9], i => "", i => "")), 1360);
+        panel("keys-long", "KeysPanel", none, item => item.parse(mine([6, 6, 6],
+            i => i === 1 || i === 3 ? " in words that need more room than there is beside their keys" : "", i => i === 3 ? "Ctrl+Shift+Mod1+" : "")));
         panel("power", "PowerPanel");
         panel("launcher", "Launcher", ink);
         panel("launcher-typed", "Launcher", ink, item => item.query = "copy");

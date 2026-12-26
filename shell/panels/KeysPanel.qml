@@ -255,11 +255,15 @@ Sheet {
                                         id: inner
                                         y: line.modelData.gap
                                         width: parent.width
-                                        height: line.stacked ? what.height + Theme.near + caps.height
-                                                             : Math.max(caps.height, what.height)
+                                        height: line.stacked ? what.y + what.height + Theme.near + caps.height
+                                                             : what.height + air
+                                        // What a keycap is taller than a line's
+                                        // capitals: the room over and under
+                                        // each line, one that wraps too.
+                                        readonly property real air: caps.height - what.cap
                                         Label {
                                             id: what
-                                            y: line.stacked ? 0 : Math.round((parent.height - height) / 2)
+                                            y: Math.round(inner.air / 2)
                                             width: line.stacked ? line.width : line.room
                                             text: line.modelData.what
                                             wrapMode: Text.Wrap
@@ -269,7 +273,7 @@ Sheet {
                                         Kbd {
                                             id: caps
                                             anchors.right: parent.right
-                                            y: line.stacked ? what.height + Theme.near : Math.round((parent.height - height) / 2)
+                                            y: line.stacked ? parent.height - height : Math.round((parent.height - height) / 2)
                                             keys: line.modelData.keys
                                         }
                                     }

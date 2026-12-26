@@ -346,6 +346,13 @@ def sheet(where, scene):
             columns.setdefault(it["x"], []).append(it["y2"] - it["y"])
             if it["x"] not in top or it["y"] < top[it["x"]]["y"]:
                 top[it["x"]] = it
+            # As much room over each line's capitals, after one that wraps too.
+            keys = {k["p"]: k for k in under(it["i"]) if k["t"] == "Kbd"}
+            rows = sorted(((t, keys[t["p"]]) for t in under(it["i"]) if "text" in t and t["p"] in keys), key=lambda r: r[0]["y"])
+            over = [b["y"] - max(k["y2"], a["y2"] + (k["y2"] - k["y"] - a["base"] + a["y"]) / 2) for (a, k), (b, _) in zip(rows, rows[1:])]
+            counts["rows"] += len(over)
+            if over and max(over) - min(over) > 0.6:
+                fail("lines", where, "from %g px to %g px over the lines of a group" % (min(over), max(over)))
     tall = lambda groups: sum(groups) + GUTTER * (len(groups) - 1)
     longest, shortest = max(columns.values(), key=tall), min(columns.values(), key=tall)
     counts["rows"] += 1
@@ -476,8 +483,8 @@ def look(job):
         elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
-    if len(scenes) < 52:
-        fail("", theme, "%d scenes of 52" % len(scenes))
+    if len(scenes) < 53:
+        fail("", theme, "%d scenes of 53" % len(scenes))
         return faults, counts
     apart(theme, scenes, lowest)
     gives(theme, scenes)
