@@ -147,19 +147,18 @@ backup and keeps your settings.
    ```
 
    It shows the box whose folder you are in, else the target's; name another
-   box, or any folder, to see that one's. In a folder that is no box's, with
-   the two files in it, those count when the target's box holds no flag, and
-   a line says so. The flag alone comes from `riso flags user` or
-   `riso flags root`.
+   box, or any folder, to see that one's. `riso flags user` or
+   `riso flags root` prints that flag alone, to pipe on.
 
    A flag is a line of its own: 32, 40 or 64 hex digits, or `HTB{...}` and
-   its like. What only may be one (a hash in a saved page, one of two in a
-   file, a word of no known form) shows without the ink and says so. A file
-   with a sure flag comes before it, however deep in the folder; of a file
-   with none, nothing is shown. When two files hold different flags, as a box
-   started again leaves behind, the newest shows, with the name of the other.
-   Alone goes only a flag there is no doubt about: with two, or a "may be",
-   `riso flags user` prints none and says why.
+   its like. What only may be one shows without the ink and says why: a hash
+   in a saved page, a word of no known form, or one of two that differ (a box
+   started again has new ones; the newest shows). Those are not printed
+   alone, and a sure one deeper in the folder comes first. Of a file with no
+   flag in it, nothing is shown.
+
+   Outside the folder of the boxes, a `user.txt` or `root.txt` where you are
+   counts when the target's box holds no flag, and a line says so.
 
    The **Flags** button of the target panel and "Show the flags" in the
    launcher open the same list. For a shorter command, put
