@@ -310,12 +310,14 @@ Sheet {
                         height: root.tileSize
                         elev: 0
                         radius: Theme.radiusTile
-                        border: row.modelData.entry ? 0 : Theme.border
-                        fill: row.modelData.entry ? "transparent" : (row.modelData.id === "run" ? Theme.term : Theme.card)
+                        fill: row.modelData.id === "run" ? Theme.term : Theme.card
 
+                        // In the same frame as an action's sign: icons leave
+                        // as much air around them as each one likes.
                         Image {
                             id: appIcon
                             anchors.fill: parent
+                            anchors.margins: Theme.border + Theme.hair
                             visible: row.modelData.entry !== undefined && status === Image.Ready
                             source: row.modelData.entry && row.modelData.image ? Paths.iconUrl(row.modelData.image) : ""
                             sourceSize: Qt.size(64, 64)
@@ -386,9 +388,17 @@ Sheet {
             }
         }
 
+        // Faded while a key has nothing to do; its place stays.
         Hints {
             width: parent.width
-            model: [[["↑ ↓"], "move"], [["ENTER"], "open"], [[">"], "run a command"], [["ESC"], "close"]]
+            readonly property bool any: root.results.length > 0
+            readonly property bool several: root.results.length > 1
+            model: [
+                [["↑ ↓"], "move", several],
+                [["ENTER"], "open", any],
+                [[">"], "run a command", !root.runMode],
+                [["ESC"], "close"]
+            ]
         }
     }
 

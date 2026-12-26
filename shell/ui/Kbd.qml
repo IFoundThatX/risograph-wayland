@@ -4,14 +4,15 @@ import qs.services
 // Keycaps: mono, bold, each in a small raised frame, a few px apart, the
 // same on every surface. `text` is one cap; `keys` a combination, a cap
 // per key, where "|" reads "or" between two of them and "…" is a faded cap
-// for a run (1 … 0). A `caption` after the caps says what they do.
+// for a run (1 … 0). A `caption` after the caps says what they do. The quiet
+// ones are faded: a hint in a field, or a key with nothing to do now.
 Row {
     id: root
 
     property string text: ""
     property var keys: []
     property real size: Theme.sizeTiny
-    property bool quiet: false     // a faded hint, as the search field's ESC
+    property bool quiet: false
     property string caption: ""
 
     // The same gap after a cap's shadow as inside its frame.
@@ -60,5 +61,6 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         leftPadding: Theme.hair
         text: root.caption
+        color: root.quiet ? Theme.faint(Theme.mutedFg) : Theme.mutedFg
     }
 }

@@ -3,7 +3,8 @@ import qs.services
 
 // What the keys do in a panel, along its foot: the first at its left line,
 // the last at its right one, and the same air between them. The model is a
-// list of [keys, what they do].
+// list of [keys, what they do, whether they do it now]; without the last,
+// they always do.
 Item {
     id: root
 
@@ -34,6 +35,7 @@ Item {
             x: root.places[index] || 0
             keys: modelData[0]
             caption: modelData[1]
+            quiet: modelData[2] === false
         }
     }
 }
