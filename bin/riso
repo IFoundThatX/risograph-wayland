@@ -1966,10 +1966,12 @@ best_mode() { # a screens() line
         }'
 }
 
-# outputs.conf, with its header when it is new.
+# outputs.conf, with its header when it is new. One it may not read stays as
+# it is: written anew, it would lose the modes in it.
 outputs_init() {
-    [ -f "$OUTPUTS" ] && return 0
-    mkdir -p "${OUTPUTS%/*}" && printf '# riso display: screen modes kept across logins\n' > "$OUTPUTS"
+    if [ -f "$OUTPUTS" ]; then [ -r "$OUTPUTS" ]; return; fi
+    { mkdir -p "${OUTPUTS%/*}" &&
+        printf '# riso display: screen modes kept across logins\n' > "$OUTPUTS"; } 2>/dev/null
 }
 # Forget the mode kept for a screen.
 drop_output() { # name
@@ -1979,7 +1981,7 @@ drop_output() { # name
 # Each screen without a mode of its own in outputs.conf gets its best one;
 # with --reset, every screen does. In the session it applies at once.
 display_best() { # [--reset]
-    outputs_init || die "cannot write $(tilde "$OUTPUTS")"
+    outputs_init || die "cannot open $(tilde "$OUTPUTS")"
     _all=$(screens)
     [ -n "$_all" ] || { info "no screen found in /sys/class/drm"; return 0; }
     printf '%s\n' "$_all" | while read -r _n _v _modes; do
@@ -1991,7 +1993,8 @@ display_best() { # [--reset]
         fi
         _best=$(best_mode "$_n $_v $_modes")
         if [ -n "$_best" ]; then
-            printf 'output %s mode %s\n' "$_n" "$_best" >> "$OUTPUTS"
+            { printf 'output %s mode %s\n' "$_n" "$_best" >> "$OUTPUTS"; } 2>/dev/null ||
+                { warn "cannot write $(tilde "$OUTPUTS")"; break; }
             say "$_n: $_best"
         else
             say "$_n: ${_modes%% *}, its own"
