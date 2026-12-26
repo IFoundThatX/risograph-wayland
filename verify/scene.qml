@@ -157,6 +157,7 @@ ShellRoot {
             card("none", none);
             card("box", () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
             card("long", () => box("dead:beef:1234:5678:9abc:def0:1234:5678", "The-Longest-Box-Name-That-Fits32", "ctf", "insane", false, false));
+            card("long-address", () => { box("2001:db8:1234:5678:9abc:def0:1234:5678", "", "", "", false, false); Target.started -= 432000; });
         }
         for (const [name, kind, label, value] of [["volume", "volume", "VOLUME", "65"], ["muted", "volume", "MUTED", "65"], ["theme", "theme", "DARK", ""], ["copied", "copied", "LHOST", "10.10.14.7"],
                 ["saved", "copied", "SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], ["address", "copied", "RHOST", "10.10.11.42"], ["target", "target", "TARGET CLEARED", ""], ["quiet", "toggle", "QUIET ON", ""], ["mic", "mic", "MIC", "muted"]])

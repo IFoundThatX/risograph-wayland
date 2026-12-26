@@ -162,6 +162,14 @@ def middle(where, scene, picture):
 
     for it in scene["items"]:
         cap = it["t"] == "Raised" and it["p"] in by and by[it["p"]]["t"] == "Kbd"
+        if it["t"] == "Raised" and it["p"] in by and by[it["p"]]["t"] == "Plate":
+            # A name on its strip: all that is drawn of it, tails too, both ways.
+            counts["boxes"] += 1
+            sides = it["x"] + 2, it["y"] + 2, it["x2"] - 2, it["y2"] - 2
+            ink = picture.ink(*sides, 5)
+            off = [((ink[n] - sides[n]) - (sides[n + 2] - ink[n + 2])) / 2 for n in (0, 1)]
+            if max(map(abs, off)) > 0.8:
+                fail("middle", where, "the name on its strip: %.1f px off sideways, %.1f up and down" % tuple(off))
         if "box" not in it or it.get("tilt") or not (it["t"] in HELD or cap or it["t"] == "Field"):
             continue
         box, inner = it["box"], [i for i in under(it["i"])]
@@ -403,11 +411,18 @@ def card(where, scene):
             mid = (min(it["x"] for it in group) + max(it["x2"] for it in group)) / 2
             if abs(mid - at) > 1:
                 fail("lines", where, "the middle of %s is %.1f px off the name's" % (what, mid - at))
-    if scene["width"] - 32 > 2528:
-        fail("whole", where, "wider than the screen")
+    # However long the name, the card is one block, and an address is whole.
+    wide, below = name["x2"] - name["x"], max(it["x2"] for it in lower) - min(it["x"] for it in lower)
+    if wide > below + 1 or "long" in where and wide < 0.95 * below:
+        fail("whole", where, "the name takes %d px, what stands under it %d" % (wide, below))
+    for it in scene["items"]:
+        if it.get("cut"):
+            fail("whole", where, "%s is cut" % it["text"])
     # The clock begins where the turned case file's right corner is.
     file, *clock = sorted(lower, key=lambda it: it["x"])
     corner = file["y"] + (file["x2"] - file["x"]) / 2 * math.sin(math.radians(1.4))
+    if len({round(it["x2"] - it["x"]) for it in clock}) > 1:
+        fail("lines", where, "the hours take %d px and the minutes %d" % tuple(it["x2"] - it["x"] for it in sorted(clock, key=lambda it: it["y"])))
     if clock and abs(min(it["y"] for it in clock) - corner) > 1:
         fail("lines", where, "the clock begins %.1f px off the case file's corner" % (min(it["y"] for it in clock) - corner))
 
@@ -479,8 +494,7 @@ def look(job):
         where = "%s %s" % (theme, name[:-5])
         counts["scenes"] += 1
         picture = Picture(os.path.join(out, name[:-5] + ".ppm"))
-        if not name.startswith("card-long"):
-            middle(where, scene, picture)
+        middle(where, scene, picture)
         sharp(where, scene)
         corners(where, scene, picture)
         caps(where, scene)
@@ -494,8 +508,8 @@ def look(job):
         elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
-    if len(scenes) < 55:
-        fail("", theme, "%d scenes of 55" % len(scenes))
+    if len(scenes) < 60:
+        fail("", theme, "%d scenes of 60" % len(scenes))
         return faults, counts
     apart(theme, scenes, lowest)
     gives(theme, scenes)

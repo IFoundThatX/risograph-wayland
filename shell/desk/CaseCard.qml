@@ -69,15 +69,17 @@ Item {
             }
         }
 
-        // Legible over any wallpaper: the name on a card strip.
+        // Legible over any wallpaper: the name on a card strip, no wider than
+        // what stands under it.
         Plate {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Target.name ? Target.name.charAt(0).toUpperCase() + Target.name.slice(1) : Target.ip
             size: root.u(92)
-            room: root.room
+            room: file.width
         }
 
         Row {
+            id: file
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.gutter
 
@@ -91,7 +93,9 @@ Item {
                 transform: Baseline {}
                 fill: Theme.ink
                 barSize: root.u(12)
-                label: "case file · " + Target.title
+                // A whole IPv6 address is longer than any name, and stands on
+                // the card twice as it is.
+                label: Target.title.length > 32 ? "case file" : "case file · " + Target.title
 
                 Column {
                     id: lines
@@ -124,20 +128,26 @@ Item {
                         Row {
                             required property var modelData
                             Meta {
+                                id: key
                                 width: lines.keyWidth
                                 text: modelData[0]
                                 color: Theme.yellow
                                 size: root.u(15)
                             }
-                            // A long case path gives up its middle and keeps
-                            // the ~ and the box's folder.
+                            // A long address or path is set smaller, its
+                            // letters whole pixels wide still. If that is not
+                            // enough it gives up its middle: the ~ and the
+                            // box's folder stay.
                             Meta {
                                 id: value
-                                width: Math.min(implicitWidth, lines.width - lines.keyWidth - (sub.visible ? sub.implicitWidth : 0))
+                                readonly property real most: lines.width - lines.keyWidth - (sub.visible ? sub.implicitWidth : 0)
+                                readonly property int cell: Math.floor(most / Math.max(1, text.length))
+                                anchors.baseline: key.baseline
+                                width: Math.min(implicitWidth, most)
                                 text: modelData[1]
                                 color: modelData[3]
                                 caps: false
-                                size: root.u(15)
+                                size: Math.max(Theme.sizeTiny, Math.min(root.u(15), Math.floor(cell / 0.6)))
                                 elide: Text.ElideMiddle
                             }
                             Label {
@@ -160,10 +170,19 @@ Item {
             // together as tall as the case file, alternately tilted. They
             // stand by its right side, which its turn has brought down.
             Column {
+                id: cells
                 visible: Target.started > 0
                 y: Math.round(tty.width / 2 * Math.sin(Theme.tilt * Math.PI / 180))
                 spacing: Theme.gutter
+                // Both as wide as the wider: from 100 hours on, three figures.
+                readonly property int widest: {
+                    let most = 0;
+                    for (let i = 0; i < units.count; i++)
+                        most = Math.max(most, units.itemAt(i) ? units.itemAt(i).own : 0);
+                    return most;
+                }
                 Repeater {
+                    id: units
                     model: [
                         [String(Math.floor(Target.elapsed / 3600)).padStart(2, "0"), "hours"],
                         [String(Math.floor(Target.elapsed / 60) % 60).padStart(2, "0"), "minutes"]
@@ -171,9 +190,9 @@ Item {
                     Raised {
                         required property var modelData
                         required property int index
-                        // As wide as its figures and a pad each side: from
-                        // 100 hours on, three figures.
-                        width: Math.max(Math.ceil(digits.implicitWidth), Math.ceil(unitName.implicitWidth)) + 2 * (Theme.border + root.u(Theme.pad))
+                        // Its figures and a pad each side.
+                        readonly property int own: Math.max(Math.ceil(digits.implicitWidth), Math.ceil(unitName.implicitWidth)) + 2 * (Theme.border + root.u(Theme.pad))
+                        width: cells.widest
                         height: Math.floor((tty.face - parent.spacing + index) / 2)
                         rotation: index % 2 ? Theme.tilt : -Theme.tilt
                         fill: Theme.ink
