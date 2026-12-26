@@ -20,6 +20,7 @@ CORNER = re.compile(r"\b(?:top|bottom)(?:Left|Right)Radius\b")
 # What has numbers of its own: a drawing, or something on its way in.
 OWN = [
     ("desk/Desk.qml", "anchors.verticalCenterOffset", "10", "the card comes up from there"),
+    ("desk/CaseCard.qml", "y", "Math.round(tty.width / 2 * Math.sin(Theme.tilt * Math.PI / 180))", "the clock, by how far the case file's turn brings its side down"),
     ("notices/NoticeCard.qml", "y", "10", "a notice comes up from there"),
     ("panels/LooksPanel.qml", "x", "14", "the tiny desktop: its bar"),
     ("panels/LooksPanel.qml", "y", "4", "the tiny desktop: its bar"),

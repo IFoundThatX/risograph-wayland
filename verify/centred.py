@@ -12,25 +12,27 @@
     python3 verify/centred.py sharp    a frame stands on whole pixels, and its
                                        corners are closed
     python3 verify/centred.py whole    nothing is cut, over another thing or out
-                                       of its panel, and every panel has its full
+                                       of its panel; every panel has its full
                                        size on a screen of 1280x720, the looks
-                                       panel on one of 1024x600
+                                       panel on one of 1024x600; a message stands
+                                       clear of the desk's card on five screens
     python3 verify/centred.py still    typing in the launcher, a flag taken or an
                                        error does not move the panel
     python3 verify/centred.py          all five
     python3 verify/centred.py FOLDER   the same, and the pictures stay there
 
-Quickshell draws the shell's parts, its panels, the bar's chips, the desk's card
-and a notice (verify/scene.qml) in a home made for it, without a screen, in both
-themes. The pictures are measured by the ink that is seen. The bar as a whole,
-the messages and the lock are windows and need a session: they are made of the
+Quickshell draws the shell's parts, its panels, the bar's chips, the desk's card,
+the messages and a notice (verify/scene.qml) in a home made for it, without a
+screen, in both themes. The pictures are measured by the ink that is seen. The
+bar as a whole and the lock are windows and need a session: they are made of the
 same parts. Needs qs (Quickshell). Standard library only."""
-import collections, json, os, shutil, subprocess, sys, tempfile
+import collections, json, math, os, shutil, subprocess, sys, tempfile
 from multiprocessing import Pool
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAD, RULE, GUTTER, SHADOW = 20, 3, 16, 6
-HELD = {"Btn", "Tool", "Toggle", "Choice", "Stamp", "Tag", "BarChip", "Tile"}    # what stands in the middle of its box
+HELD = {"Btn", "Tool", "Toggle", "Choice", "Stamp", "Tag", "BarChip", "Tile", "Message"}    # what stands in the middle of its box
+BAR = 48
 WALLS = ["bone-skull", "blackbird", "duel", "enso", "halftone-sun", "jolly-roger", "kanbara-snow", "lake-suwa", "red-sky", "samurai-cliff", "sunset-peaks"]
 PARTS = ("middle", "lines", "sharp", "whole", "still")
 faults, counts = [], collections.Counter()
@@ -86,6 +88,11 @@ class Picture:
 
     def at(self, x, y):
         return self.data[3 * (y * self.w + x):3 * (y * self.w + x) + 3]
+
+    def lowest(self):
+        """Where what is drawn ends, from the top."""
+        row = self.data[:3 * self.w]
+        return next(y + 1 for y in range(self.h - 1, -1, -1) if self.data[3 * self.w * y:3 * self.w * (y + 1)] != row)
 
     def ink(self, x0, y0, x1, y1, corner=0):
         """Where the ink in a box begins and ends, to a part of a pixel: what
@@ -160,9 +167,11 @@ def middle(where, scene, picture):
                 ink = picture.ink(x0 + 1, y0 + 1, x1 - 1, y1 - 1)
                 if not ink or abs((ink[1] + ink[3]) - (y0 + y1)) / 2 > 1:
                     fail("middle", where, "%s: the dots are off mid-height" % name)
-            elif "icon" not in i and i["lines"] == 1 and it["t"] != "Tile" and i["text"] != "★":
-                up = i["base"] - i["cap"] / 2 - (y0 + y1) / 2
-                if abs(up) > 0.51:
+            elif "icon" not in i and i["lines"] == 1 and it["t"] not in ("Tile", "Message") and i["text"] != "★":
+                off_middle = lambda t: t["base"] - t["cap"] / 2 - (y0 + y1) / 2
+                up = off_middle(i)
+                # Smaller type after a label stands on the label's line.
+                if abs(up) > 0.51 and not any(t["base"] == i["base"] and abs(off_middle(t)) < 0.51 for t in texts if "icon" not in t):
                     fail("middle", where, "%s: the capitals of %s are %.1f px off mid-height" % (name, i["text"], up))
             elif "icon" in i:
                 ink = picture.ink(i["x"], y0, i["x2"], y1)
@@ -178,6 +187,11 @@ def middle(where, scene, picture):
         side = ((ink[0] - x0) - (x1 - ink[2])) / 2
         if abs(side) > 0.8:
             fail("middle", where, "%s: %.1f px to the %s of the middle" % (name, abs(side), "right" if side > 0 else "left"))
+        # Two lines: from the capitals of the first to the line of the second.
+        words = [t for t in texts if "icon" not in t]
+        up = (min(t["base"] - t["cap"] for t in words) + max(t["base"] for t in words) - y0 - y1) / 2 if words else 0
+        if it["t"] == "Message" and abs(up) > 0.51:
+            fail("middle", where, "%s: %.1f px %s the middle" % (name, abs(up), "under" if up > 0 else "over"))
 
 
 def seen(items, by):
@@ -259,6 +273,12 @@ def lines(where, frame, inside, keycap, under):
         for a, b in zip(row, row[1:]):
             if abs(b["x"] - a["x2"] - GUTTER) > 0.01:
                 fail("lines", where, "%g px between two boxes of a row, not %d" % (b["x"] - a["x2"], GUTTER))
+        # As wide as each other, or on the panel's four columns.
+        column = (right - left - 3 * GUTTER) / 4
+        if max(it["x2"] - it["x"] for it in row) - min(it["x2"] - it["x"] for it in row) > 1.01:
+            for it in row:
+                if abs((it["x"] - left + column / 2) % (column + GUTTER) - column / 2) > 0.51:
+                    fail("lines", where, "a box begins at %g, on none of the four columns" % it["x"])
     # What the keys do, along the foot: from one line to the other as well.
     for foot in inside:
         hints = sorted((it for it in inside if it["p"] == foot["i"]), key=lambda it: it["x"]) if foot["t"] == "Hints" else []
@@ -344,6 +364,13 @@ def card(where, scene):
         first, tile, start = sorted(rest, key=lambda it: (round(it["y"] / 40), it["x"]))[:3]
         if abs(first["x"] - start["x"]) > 0.5 or abs(tile["x2"] - start["x2"]) > 0.5:
             fail("lines", where, "the name goes from %g to %g, the card under it from %g to %g" % (first["x"], tile["x2"], start["x"], start["x2"]))
+        # What to do at the left, the keys at the right, as far from the yellow rule as from the frame.
+        inside = list(under(start["i"]))
+        words, keys = [it for it in inside if "text" in it and it["size"] == max(i["size"] for i in inside if "text" in i)], [it for it in inside if it["t"] == "Kbd"]
+        counts["rows"] += len(keys)
+        lefts, rights = {it["x"] - start["x"] - 6 for it in words}, {start["x2"] - 2 - it["x2"] for it in keys}
+        if len(words) != len(keys) or max(lefts | rights) - min(lefts | rights) > 0.51:
+            fail("lines", where, "the lines begin %s px in and end %s px in" % (" or ".join("%g" % v for v in sorted(lefts)), " or ".join("%g" % v for v in sorted(rights))))
         return
     name, lower = rest[0], rest[1:]
     at = (name["x"] + name["x2"]) / 2
@@ -354,12 +381,32 @@ def card(where, scene):
                 fail("lines", where, "the middle of %s is %.1f px off the name's" % (what, mid - at))
     if scene["width"] - 32 > 2528:
         fail("whole", where, "wider than the screen")
+    # The clock begins where the turned case file's right corner is.
+    file, *clock = sorted(lower, key=lambda it: it["x"])
+    corner = file["y"] + (file["x2"] - file["x"]) / 2 * math.sin(math.radians(1.4))
+    if clock and abs(min(it["y"] for it in clock) - corner) > 1:
+        fail("lines", where, "the clock begins %.1f px off the case file's corner" % (min(it["y"] for it in clock) - corner))
+
+
+def apart(theme, scenes, lowest):
+    """On each screen a message stands clear of the desk's card, as drawn, and of the screen's end."""
+    messages = [s for name, s in scenes.items() if name.startswith("message-")]
+    for name, scene in scenes.items():
+        if not name.startswith("card-"):
+            continue
+        tall = scene["screen"]
+        end = BAR + (tall - BAR - scene["high"]) / 2 + lowest[name]
+        for message in messages:
+            lift = dict(message["lifts"])[tall]
+            counts["places"] += 1
+            if tall - lift - message["high"] - end < GUTTER or lift - 4 < GUTTER - 4:
+                fail("whole", "%s %s" % (theme, name), "%s stands %.0f px under the card and %d over the screen's end" % (message["name"], tall - lift - message["high"] - end, lift))
 
 
 def look(job):
     theme, out = job
     draw(theme, out)
-    scenes = {}
+    scenes, lowest = {}, {}
     for name in sorted(os.listdir(out)):
         if not name.endswith(".json"):
             continue
@@ -379,12 +426,14 @@ def look(job):
                 sheet(where, scene)
         elif name.startswith("card-"):
             card(where, scene)
-        elif name.startswith(("notice", "bar-")):
+            lowest[name[:-5]] = picture.lowest() - 16
+        elif name.startswith(("notice", "bar-", "message-")):
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
-    if len(scenes) < 36:
-        fail("", theme, "%d scenes of 36" % len(scenes))
+    if len(scenes) < 47:
+        fail("", theme, "%d scenes of 47" % len(scenes))
         return faults, counts
+    apart(theme, scenes, lowest)
     # A panel is placed by the height it says it has settled on.
     for first, *others in (("target-box", "target-rooted", "target-error", "target-back"), ("launcher", "launcher-typed", "launcher-nothing")):
         for name in others:
@@ -414,7 +463,7 @@ def main():
     if len(told) > 40:
         print("      and %d more" % (len(told) - 40))
     said = {"middle": "%d boxes with their contents in the middle" % counts["boxes"], "lines": "%d rows from line to line" % counts["rows"],
-            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered", "still": "%d states in their panel's place" % counts["states"]}
+            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message" % counts["places"], "still": "%d states in their panel's place" % counts["states"]}
     print("%s  %d scenes: %s" % ("FAIL" if told else "ok  ", counts["scenes"], ", ".join(said[p] for p in wanted)))
     return 1 if told else 0
 

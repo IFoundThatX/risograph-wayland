@@ -14,6 +14,7 @@ import qs.panels
 ShellRoot {
     id: root
 
+    readonly property var screens: [[1280, 720], [1280, 800], [1366, 768], [1920, 1080], [2560, 1440]]
     readonly property string out: Quickshell.env("SCENE_OUT")
     readonly property string theme: Quickshell.env("SCENE_THEME")
     property var steps: []
@@ -139,12 +140,15 @@ ShellRoot {
         panel("launcher", "Launcher", ink);
         panel("launcher-typed", "Launcher", ink, item => item.query = "copy");
         panel("launcher-nothing", "Launcher", ink, item => item.query = "no such thing");
-        const card = (name, unit, room, set) => list.push(["card-" + name, "desk/CaseCard.qml", set, item => { item.unit = unit; item.room = room; }]);
-        for (const [unit, room] of [[0.79, 1248], [0.85, 1334], [1.2, 1888], [1.4, 2528]]) {
-            card("none-" + unit, unit, room, none);
-            card("box-" + unit, unit, room, () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
-            card("long-" + unit, unit, room, () => box("dead:beef:1234:5678:9abc:def0:1234:5678", "The-Longest-Box-Name-That-Fits32", "ctf", "insane", false, false));
+        for (const [width, height] of screens) {
+            const card = (name, set) => list.push(["card-" + name + "-" + height, "desk/CaseCard.qml", set, item => item.place = Qt.size(width, height - Theme.barHeight), 0, height]);
+            card("none", none);
+            card("box", () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
+            card("long", () => box("dead:beef:1234:5678:9abc:def0:1234:5678", "The-Longest-Box-Name-That-Fits32", "ctf", "insane", false, false));
         }
+        for (const [name, kind, label, value] of [["volume", "volume", "VOLUME", "65"], ["muted", "volume", "MUTED", "65"], ["theme", "theme", "DARK", ""], ["copied", "copied", "LHOST", "10.10.14.7"],
+                ["saved", "copied", "SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], ["target", "target", "TARGET CLEARED", ""], ["quiet", "toggle", "QUIET ON", ""], ["mic", "mic", "MIC", "muted"]])
+            list.push(["message-" + name, "osd/Message.qml", none, item => Object.assign(item, { kind: kind, label: label, value: value })]);
         list.push(["bar-box", bar, () => box("10.10.11.42", "inkblot", "htb", "hard", true, true)]);
         list.push(["bar-none", bar, () => { none(); Settings.values = Object.assign({}, Settings.values, { DND: "on" }); }]);
         list.push(["notice", notice, none]);
@@ -201,7 +205,9 @@ ShellRoot {
             const kept = [];
             root.walk(loader, -1, 1, kept);
             store.path = root.out + "/" + name + ".json";
-            store.setText(JSON.stringify({ name: name, width: width, height: height, room: root.steps[root.at][4] || 0, settled: item.settled || 0, items: kept }));
+            // Where a message stands on each of the screens.
+            const lifts = item.lift ? root.screens.map(s => [s[1], item.lift(s[1])]) : [];
+            store.setText(JSON.stringify({ name: name, width: width, height: height, high: item.height || item.implicitHeight, room: root.steps[root.at][4] || 0, screen: root.steps[root.at][5] || 0, lifts: lifts, settled: item.settled || 0, items: kept }));
             stage.grabToImage(result => {
                 result.saveToFile(root.out + "/" + name + ".ppm");
                 next.start();
