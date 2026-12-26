@@ -10,7 +10,7 @@ BarChip {
     // Whether the interface's name is there, and how wide the chip is with it:
     // Bar.qml decides.
     property bool named: true
-    readonly property real whole: around + sign.width + Theme.near + iface.implicitWidth + (Net.online ? Theme.near + address.implicitWidth : 0)
+    readonly property real whole: around + sign.width + Theme.near + iface.width + (Net.online ? Theme.near + address.width : 0)
 
     interactive: Net.online
     onClicked: Riso.run(["copy", "lhost"])

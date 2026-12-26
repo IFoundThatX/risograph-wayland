@@ -58,7 +58,7 @@ Raised {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             visible: text !== ""
-            width: Math.min(implicitWidth, root.width - root.around - root.beside)
+            width: Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside)
             elide: Text.ElideRight
             color: root.variant === "default" ? Theme.redInk : Theme.fg
             size: root.small ? Theme.sizeSmall : Theme.sizeText

@@ -20,24 +20,25 @@ BarChip {
     readonly property real whole: around + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
 
     readonly property real space: room - around
-    readonly property real base: crosshair.width + row.spacing + address.implicitWidth
+    readonly property real addressWidth: Math.ceil(address.implicitWidth)
+    readonly property real base: crosshair.width + row.spacing + addressWidth
     // Each part's width counts whether it is shown or not, and whether it
     // fits is decided here, not read back from its `visible`: that turns
     // false for every part while the chip is hidden, and the name would then
     // be given room that the shown chip does not have.
     readonly property real flagsWidth: (Target.ownUser > 0 ? row.spacing + user.width : 0)
         + (Target.ownRoot > 0 ? row.spacing + rooted.width : 0)
-    readonly property real nameWidth: Target.name !== "" ? Math.min(uncut.advanceWidth, 180) + row.spacing : 0
+    readonly property real nameWidth: Target.name !== "" ? Math.min(Math.ceil(uncut.advanceWidth), 180) + row.spacing : 0
     readonly property real levelWidth: Target.level !== "" ? row.spacing + level.width : 0
     readonly property real timeWidth: Target.started > 0 ? row.spacing + timer.implicitWidth : 0
-    readonly property real least: crosshair.width + row.spacing + Math.min(address.implicitWidth, 128) + flagsWidth
+    readonly property real least: crosshair.width + row.spacing + Math.min(addressWidth, 128) + flagsWidth
         + Math.min(nameWidth, 96 + row.spacing)
     readonly property bool timeFits: timeWidth > 0 && least + timeWidth <= space
     readonly property bool levelFits: levelWidth > 0 && base + flagsWidth + nameWidth + timeWidth + levelWidth <= space
     // What the name and the address share, and the name's part of it.
     readonly property real textRoom: space - crosshair.width - row.spacing - flagsWidth
         - (levelFits ? levelWidth : 0) - (timeFits ? timeWidth : 0)
-    readonly property real nameRoom: Math.min(180, textRoom - row.spacing - Math.min(address.implicitWidth, 128))
+    readonly property real nameRoom: Math.min(180, textRoom - row.spacing - Math.min(addressWidth, 128))
 
     visible: implicitWidth <= Math.ceil(room)
     onClicked: Ui.toggle("target")
@@ -84,7 +85,7 @@ BarChip {
             text: fitted.elidedText
             // Never wider than the room it was fitted to: the rendered text can
             // come out a fraction of a pixel wider, and the chip would hide.
-            width: Math.min(implicitWidth, Math.max(0, root.nameRoom))
+            width: Math.min(Math.ceil(implicitWidth), Math.max(0, root.nameRoom))
             size: Theme.sizeTitle
             font.family: Theme.display
         }
@@ -93,8 +94,8 @@ BarChip {
             id: address
             readonly property real room: root.textRoom - (boxName.visible ? boxName.width + row.spacing : 0)
             anchors.baseline: boxName.baseline
-            visible: room >= Math.min(implicitWidth, 48)
-            width: Math.min(implicitWidth, Math.max(0, room))
+            visible: room >= Math.min(root.addressWidth, 48)
+            width: Math.min(root.addressWidth, Math.max(0, room))
             text: Target.ip
             // The end of an IPv6 address tells one box from the next.
             elide: Text.ElideMiddle

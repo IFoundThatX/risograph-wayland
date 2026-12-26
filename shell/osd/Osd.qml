@@ -145,7 +145,7 @@ PanelWindow {
                     Label {
                         id: big
                         anchors.verticalCenter: parent.verticalCenter
-                        width: root.meter ? Math.ceil(full.advanceWidth) : implicitWidth
+                        width: Math.ceil(root.meter ? full.advanceWidth : implicitWidth)
                         visible: text !== ""
                         text: root.big
                         color: Theme.dotYellow

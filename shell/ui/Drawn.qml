@@ -12,7 +12,8 @@ TextMetrics {
     readonly property real from: tightBoundingRect.x / scale
     readonly property real to: from + tightBoundingRect.width / scale
     readonly property real before: from
-    readonly property real after: word.implicitWidth - to
+    // Of a word that is cut short, the room it leaves.
+    readonly property real after: word.width - (word.truncated ? word.contentWidth : to)
 
     text: word.text
     font.family: word.font.family

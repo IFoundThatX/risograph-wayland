@@ -22,6 +22,10 @@ Text {
     // none is read as markup that could load a picture.
     textFormat: Text.PlainText
 
+    // In whole pixels: a frame that stands after a label, or under it, is on
+    // the grid, and its lines are sharp.
+    width: Math.ceil(implicitWidth)
+    height: Math.ceil(implicitHeight)
     topPadding: cap - face.ascent
     bottomPadding: face.ascent - Math.ceil(face.height) * lineHeight
     rightPadding: -font.letterSpacing

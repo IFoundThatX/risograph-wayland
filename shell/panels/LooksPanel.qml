@@ -249,7 +249,7 @@ Sheet {
                                 Meta {
                                     required property string modelData
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    width: Math.min(implicitWidth, Theme.column - 2 * (Theme.border + Theme.near))
+                                    width: Math.min(Math.ceil(implicitWidth), Theme.column - 2 * (Theme.border + Theme.near))
                                     text: modelData
                                     caps: false
                                     elide: Text.ElideMiddle

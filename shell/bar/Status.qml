@@ -11,9 +11,9 @@ Row {
     // Whether the day is there, how much it takes, and how wide all this is
     // with it: Bar.qml decides.
     property bool dated: true
-    readonly property real dayRoom: day.implicitWidth + time.spacing
+    readonly property real dayRoom: day.width + time.spacing
     readonly property real whole: (Rec.recording ? rec.width + spacing : 0) + (Settings.dnd ? quiet.width + spacing : 0)
-        + dayRoom + clock.implicitWidth + spacing + power.width
+        + dayRoom + clock.width + spacing + power.width
 
     // REC: red, with a hard-blinking dot and the running time. A click
     // stops it: a stop, not a toggle, which would start a new recording on
