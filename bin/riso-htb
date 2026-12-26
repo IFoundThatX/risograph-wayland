@@ -438,7 +438,7 @@ def set_locale():
 
 UTF8 = "UTF-8" in set_locale().upper() or "UTF" in locale.getpreferredencoding(False).upper()
 G = {
-    "dot": "●" if UTF8 else "*", "rule": "─" if UTF8 else "-", "vrule": "│" if UTF8 else "|",
+    "rule": "─" if UTF8 else "-", "vrule": "│" if UTF8 else "|",
     "mark": "▌" if UTF8 else ">", "play": "▶" if UTF8 else ">", "star": "★" if UTF8 else "*",
     "check": "✓" if UTF8 else "+", "cross": "✗" if UTF8 else "x", "dash": "—" if UTF8 else "-",
     "mid": "·" if UTF8 else "-", "mask": "•" if UTF8 else "*", "ell": "…" if UTF8 else "...",
@@ -957,7 +957,6 @@ class Ui:
             pairs["sel"] = (-1 if bg == -1 else curses.COLOR_WHITE, ground)
             if light:
                 pairs["yellow_stamp"] = (16, 221)
-                pairs["yellow_dot"] = (221, bg)
         for i, (name, (fg, b)) in enumerate(pairs.items(), start=1):
             try:
                 curses.init_pair(i, fg, b)
@@ -1005,12 +1004,16 @@ class Ui:
         text = " %s " % (level.upper() if level else "?")
         return self.put(y, x, text, self.a(level if level in LEVELS else "stamp", curses.A_BOLD))
 
+    # Two lines run down the left side: stamps, key chips, the rules and the
+    # chosen row begin in column 0, and letters in column 1, those in a stamp
+    # and those without one. The right side mirrors it.
     def draw(self):
         scr = self.scr
         scr.erase()
         h, w = scr.getmaxyx()
-        if h < 12 or w < 60:
-            text = "riso htb needs a bigger window: at least 60 x 12 (this one is %d x %d)" % (w, h)
+        # 56 is under half of a 1280 screen, the narrowest the desktop tiles to.
+        if h < 12 or w < 56:
+            text = "riso htb needs a bigger window: at least 56 x 12 (this one is %d x %d)" % (w, h)
             for i, line in enumerate(textwrap.wrap(text, max(10, w - 2))[:h]):
                 self.put(i, 1, line, self.a("yellow", curses.A_BOLD))
             scr.noutrefresh()
@@ -1029,7 +1032,7 @@ class Ui:
                 self.put(y, split, G["vrule"], self.a("dim"))
             self.draw_detail(body_top, split + 2, w - split - 3, self.list_rows)
         else:
-            self.draw_list(body_top, 0, w - 1, self.list_rows)
+            self.draw_list(body_top, 0, w, self.list_rows)
         # A question's reason, when it has one, takes the rule's place.
         if not (self.modal and self.modal.get("lead")):
             self.put(h - 2, 0, G["rule"] * w, self.a("dim"))
@@ -1040,16 +1043,13 @@ class Ui:
         curses.doupdate()
 
     def draw_head(self, w):
-        x = self.put(0, 1, G["dot"], self.a("red"))
-        x = self.put(0, x + 1, G["dot"], self.c.get("yellow_dot") or self.a("yellow"))
-        x = self.put(0, x + 1, G["dot"], self.a("cyan"))
-        x0 = x + 3
-        sep = "  %s  " % G["mid"]
+        # A red stamp, as the box in the prompt and the session in tmux; then
+        # who you are there, and your plan.
+        x0 = self.put(0, 0, " HACK THE BOX ", self.a("hard", curses.A_BOLD)) + 2
+        sep = " %s " % G["mid"]
         user = (self.api.user or {}) if self.api else {}
-        title = ["HACK THE BOX"]
-        if user.get("name"):
-            title += [user["name"].upper(), PLAN.get(user.get("plan"), "FREE")]
-        titles = [sep.join(title[:n]) for n in range(len(title), 0, -1)]
+        title = [user["name"], PLAN.get(user.get("plan"), "FREE")] if user.get("name") else []
+        titles = [sep.join(title[:n]) for n in range(len(title), -1, -1)]
         # On the right: the machine running for you, and the VPN warning.
         rights = [""]
         if self.run:
@@ -1068,16 +1068,16 @@ class Ui:
         else:
             options = [(titles[0], r) for r in rights] + [(t, rights[-1]) for t in titles[1:]]
         for title, right in options:
-            if x0 + len(title) + 3 + len(right) + 2 <= w:
+            if x0 + len(title) + 3 + len(right) + 1 <= w:
                 break
-        rx = w - len(right) - 2
-        self.put(0, x0, title, self.a("dim", curses.A_BOLD), (rx - 3 - x0) if right else None)
+        rx = w - len(right) - 1
+        self.put(0, x0, title, self.a("dim"), (rx - 3 - x0) if right else None)
         if right:
             self.put(0, max(x0, rx), right, self.a("yellow" if down else "cyan", curses.A_BOLD))
         self.put(1, 0, G["rule"] * w, self.a("dim"))
 
     def draw_tabs(self, y, w):
-        x = 1
+        x = 0
         for i, (kind, label) in enumerate(TABS):
             items = self.lists.get(kind)
             count = "" if items is None else " %d" % len(items)
@@ -1089,12 +1089,12 @@ class Ui:
             x += 1
         if self.filter:
             f = "/ " + self.filter
-            self.put(y, max(x + 2, w - len(f) - 2), f, self.a("yellow", curses.A_BOLD))
+            self.put(y, max(x + 2, w - len(f) - 1), f, self.a("yellow", curses.A_BOLD))
         busy = [v for v in self.busy.values() if v]
         if busy:
             spin = G["spin"][self.tick % len(G["spin"])]
             text = "%s %s" % (spin, busy[0])
-            x0 = w - len(text) - 2 - (len(self.filter) + 4 if self.filter else 0)
+            x0 = w - len(text) - 1 - (len(self.filter) + 4 if self.filter else 0)
             self.put(y, max(x + 2, x0), text, self.a("dim"))
 
     def draw_list(self, top, left, width, rows):
@@ -1109,22 +1109,22 @@ class Ui:
                      ("~/.config/risograph/htb-token, readable", self.a("dim")),
                      ("by you only, and never shown on screen.", self.a("dim"))]
             # Only what fits the body: the rows under it are the prompt's.
-            for i, (text, attr) in enumerate(lines[:max(0, rows - 1)]):
-                self.put(top + 1 + i, left + 3, text, attr, width - 4)
+            for i, (text, attr) in enumerate(lines[:rows]):
+                self.put(top + i, left + 1, text, attr, width - 2)
             return
         if self.lists.get(kind) is None:
             if "whoami" in self.busy or "list:" + kind in self.busy:
-                self.put(top + 1, left + 3, "Loading %s machines %s" % (kind, G["ell"]), self.a("dim"), width - 4)
+                self.put(top, left + 1, "Loading %s machines %s" % (kind, G["ell"]), self.a("dim"), width - 2)
             elif not self.api.user:
-                self.put(top + 1, left + 3, "Not signed in to Hack The Box: R tries again",
-                         self.a("yellow"), width - 4)
+                self.put(top, left + 1, "Not signed in to Hack The Box: R tries again",
+                         self.a("yellow"), width - 2)
             else:
-                self.put(top + 1, left + 3, "The %s machines did not load: R tries again" % kind,
-                         self.a("yellow"), width - 4)
+                self.put(top, left + 1, "The %s machines did not load: R tries again" % kind,
+                         self.a("yellow"), width - 2)
             return
         if not items:
             text = "Nothing matches the filter" if self.filter else "No machines here"
-            self.put(top + 1, left + 3, text, self.a("dim"))
+            self.put(top, left + 1, text, self.a("dim"))
             return
         sel = self.sel[kind]
         t = self.top[kind]
@@ -1133,9 +1133,10 @@ class Ui:
         elif sel >= t + rows:
             t = sel - rows + 1
         self.top[kind] = t
-        # The columns: ▌ ▶ and the name, the OS, the level, then the rating,
-        # user and root (or the release date). Too narrow a pane for a name
-        # of 12 drops the rating, then the OS: the details show both.
+        # The columns: the name, with ▶ after it while the machine runs, the
+        # OS, the level, then the rating, user and root (or the release date),
+        # and a cell of air at each end. Too narrow a pane for a name of 12
+        # drops the rating, then the OS: the details show both.
         for os_col, stars_col in ((True, True), (True, False), (False, False)):
             cols = 14 + (9 if os_col else 0) + (16 if stars_col else 10)
             if width - cols >= 12:
@@ -1152,10 +1153,10 @@ class Ui:
                 self.put(y, left, " " * width, self.row("", True))
                 self.put(y, left, G["mark"], self.row("cyan", True, curses.A_BOLD))
             running = self.is_running(m)
-            x = left + 2
-            self.put(y, x, G["play"] if running else " ", self.row("cyan", chosen, curses.A_BOLD))
-            self.put(y, x + 2, m["name"], self.row("", chosen, curses.A_BOLD), name_w)
-            x = left + 4 + name_w + 1
+            x = self.put(y, left + 1, m["name"], self.row("", chosen, curses.A_BOLD), name_w)
+            if running:
+                self.put(y, min(x, left + 1 + name_w) + 1, G["play"], self.row("cyan", chosen, curses.A_BOLD))
+            x = left + 1 + name_w + 3
             if os_col:
                 self.put(y, x, m["os"][:8], self.row("dim", chosen), 8)
                 x += 9
@@ -1198,13 +1199,13 @@ class Ui:
             facts.append("%s %.1f" % (G["star"], m["stars"]))
         if m["free"]:
             facts.append("free")
-        put(y, left, ("  %s  " % G["mid"]).join(facts), self.a("dim"), width)
+        put(y, left, (" %s " % G["mid"]).join(facts), self.a("dim"), width)
         y += 1
         rel = day(m["release"])
         if rel:
             line = ("releases " if m["upcoming"] else "released ") + rel
             if m.get("makers"):
-                line += "  %s  by %s" % (G["mid"], ", ".join(m["makers"]))
+                line += " %s by %s" % (G["mid"], ", ".join(m["makers"]))
             put(y, left, line, self.a("dim"), width)
             y += 1
         if m.get("user_owns") is not None:
@@ -1231,7 +1232,7 @@ class Ui:
                     bits.append(left_until(self.run["expires"]))
                 if self.run["arena"]:
                     bits.append("release arena")
-                put(y, left, G["play"] + " " + ("  %s  " % G["mid"]).join(bits), self.a("cyan", curses.A_BOLD), width)
+                put(y, left, G["play"] + " " + (" %s " % G["mid"]).join(bits), self.a("cyan", curses.A_BOLD), width)
             elif self.starting == m["id"]:
                 put(y, left, G["play"] + " starting " + G["ell"], self.a("cyan", curses.A_BOLD))
             else:
@@ -1316,36 +1317,41 @@ class Ui:
         # and ? stays, as it lists them all.
         keys = [("↑↓" if UTF8 else "jk", "move"), ("tab", "list"), ("/", "filter"), ("s", "start"),
                 ("f", "flag"), ("R", "refresh"), ("q", "quit"), ("?", "keys")]
-        while len(keys) > 2 and self.chips_width(keys, 2) > w - 2:
+        while len(keys) > 2 and self.chips_width(keys, 2) > w - 1:
             del keys[-2]
-        self.draw_chips(y, 1, keys, 2)
+        self.draw_chips(y, 0, keys, 2)
 
     def draw_help(self, h, w):
         lines = [
             ("↑ ↓  j k" if UTF8 else "j k", "move;  PgUp PgDn, g G: jump"),
             ("tab  ← →" if UTF8 else "tab", "active, retired, upcoming"),
-            ("/", "filter: words match name, os, difficulty, todo, owned"),
-            ("s", "start the machine (it becomes the desktop's target)"),
-            ("x  r  e", "stop, reset, extend the running machine"),
+            ("/", "filter: name, os, easy, todo, owned"),
+            ("s", "start it: it becomes the target"),
+            ("x  r  e", "stop, reset, extend the running one"),
             ("f", "submit a flag, typed hidden"),
-            ("t", "make the running machine the target again"),
-            ("H", "add it to /etc/hosts (asks for sudo)"),
+            ("t", "make the running one the target"),
+            ("H", "add it to /etc/hosts, with sudo"),
             ("R", "refresh the lists"),
             ("q  esc", "quit"),
         ]
-        bw = min(w - 4, 70)
-        bh, gap = len(lines) + 4, 2     # the title, a blank row, the keys, two blank rows
+        # As wide as its longest line, with the same air on both sides.
+        bw = min(w - 2, 3 + 13 + max(len(what) for _, what in lines) + 3)
+        # A blank row, the title, a blank row, the keys, a blank row; the
+        # title's letters over the keys', as far from the side as the rows are
+        # from the top.
+        bh, first = len(lines) + 4, 1
         if bh > h - 2:
             # A short window: no blank rows, and over the header and the
             # footer if need be, so that every key is there.
-            bh, gap = min(len(lines) + 2, h), 1
+            bh, first = min(len(lines) + 1, h), 0
         y0, x0 = max(0, (h - bh) // 2), max(1, (w - bw) // 2)
         for i in range(bh):
             self.put(y0 + i, x0, " " * bw, self.row("", True))
-        self.put(y0, x0 + 2, " KEYS ", self.a("tab", curses.A_BOLD))
-        for i, (k, what) in enumerate(lines[:bh - gap - 1]):
-            self.put(y0 + gap + i, x0 + 2, k, self.row("yellow", True, curses.A_BOLD), 12)
-            self.put(y0 + gap + i, x0 + 15, what, self.row("", True), bw - 17)
+        self.put(y0 + first, x0 + 2, " KEYS ", self.a("tab", curses.A_BOLD))
+        y = y0 + 2 * first + 1
+        for i, (k, what) in enumerate(lines[:y0 + bh - y]):
+            self.put(y + i, x0 + 3, k, self.row("yellow", True, curses.A_BOLD), 12)
+            self.put(y + i, x0 + 16, what, self.row("", True), bw - 19)
 
     # ── The loop ──────────────────────────────────────────────────────────
     def loop(self):
