@@ -150,8 +150,9 @@ backup and keeps your settings.
    It takes the two where you are, whatever is in them. One that is not
    there, or empty, comes from the rest of the box you are in, wherever in it
    you saved it; outside the boxes, with neither there, both come from the
-   target's. The first line names the folder, and a line says so when the
-   target's box has flags of its own.
+   target's. The first line names the folder (`flags user` says on stderr that
+   it is the target's), and a line tells when the target's box has flags of
+   its own.
 
    ```sh
    flags root.txt user.txt    # these files, in the order you type
@@ -161,11 +162,14 @@ backup and keeps your settings.
 
    A flag is a line of its own: 32, 40 or 64 hex digits, or `HTB{...}` and
    its like. What only may be one shows without the ink, and marked so: a
-   hash in a saved page, or a line of no known form. So does a flag when
-   another file of the box holds a different one, as after a restart: the one
-   where you are shows, else the newest, and the other is named. `flags user`
-   prints none of these: it is for a script, and fails instead. `flags` fails
-   when it has nothing to show, or a file cannot be read.
+   hash in a saved page, or the one line of a file, of no known form. Of
+   several lines with no flag among them none shows: use `cat`. A flag is
+   marked, too, when another file of the box holds a different one, as after a
+   restart: the one where you are shows, else the newest, and the other is
+   named. With the same flag in both files, a line says so in place of the
+   tick. `flags user` prints none of these: it is for a script, and fails
+   instead. `flags` fails when it has nothing to show, or a file cannot be
+   read.
 
    The **Flags** button of the target panel and "Show the flags" in the
    launcher open the target's. `riso flags` is the same command, for a shell

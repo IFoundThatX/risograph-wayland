@@ -21,6 +21,7 @@ SH = os.environ.get("RISO_SH", "sh")
 A = "0f3b1c9e5d7a4b2c8e6f0a1b2c3d4e5f"
 B = "9a8b7c6d5e4f30211223344556677889"
 C = "HTB{4n0th3r_b0x}"
+D = "5d41402abc4b2a76b9719d911017c592"
 faults = []
 
 
@@ -219,6 +220,7 @@ HELD = [
 # None, and why; and whether that box has flags of its own to tell of: the one
 # that is asked for (2), or only the other one (1).
 ITS_OWN = "the target's box has its own: flags ~/ctf/inkblot"
+THEIRS = "no user.txt or root.txt here, so this is the target's: ~/ctf/inkblot"
 NAMES, SEALED = "~/names/user.txt is not a flag by its looks", "~/sealed/user.txt is not readable"
 ROOTS = "no user.txt in ~/roots"         # which holds a root.txt that may not be read
 FAILED = "~/failed/user.txt may hold the flag, or not: su: Authentication failure"
@@ -234,7 +236,7 @@ LOOSE = [
     ("sealed", {"user.txt": A}, None, SEALED, 2), ("sealed", {}, None, SEALED, 0), ("sealed", None, None, SEALED, 0),
     ("roots", {"user.txt": A}, None, ROOTS, 2), ("roots", {}, None, ROOTS, 0), ("roots", None, None, ROOTS, 0),
     ("blank", {"user.txt": A, "root.txt": B}, None, "~/blank/user.txt is empty", 2), ("nowhere", {"user.txt": A}, None, NOWHERE, 2),
-    ("below", {"user.txt": A}, A, "", 0), ("below", {}, None, "no user.txt here, nor in ~/ctf/inkblot", 0),
+    ("below", {"user.txt": A}, A, THEIRS, 0), ("below", {}, None, "no user.txt here, nor in ~/ctf/inkblot", 0),
     ("below", {"root.txt": B}, None, "no user.txt here, nor in ~/ctf/inkblot", 0),
     ("below", {"user.txt": "admin\nguest\n"}, None, "~/ctf/inkblot/user.txt is not a flag by its looks", 0),
     ("below", {"loot/user.txt": "it is HTB{a}!"}, None, "~/ctf/inkblot/loot/user.txt may hold the flag, or not (part of its line): HTB{a}", 0),
@@ -349,7 +351,8 @@ def whose():
                                   (box.home, (box.home + "/ctf/other",), B), (box.dir + "/../other", (".",), B)):
             where = os.path.normpath(where)
             rc, out, err = box.flags("user", *args, cwd=where)
-            check((rc, out, err) == (0, flag.encode() + b"\n", b""), "whose flag, from %s with %s" % (where[len(box.home):] or "/", args), (rc, out, err))
+            says = "flags: %s\n" % THEIRS if where == box.home and not args else ""
+            check((rc, out, err) == (0, flag.encode() + b"\n", says.encode()), "whose flag, from %s with %s" % (where[len(box.home):] or "/", args), (rc, out, err))
         # Two that differ do not go on to the next command.
         box.put("loot/user.txt", (B, 60))
         rc, out, err = box.flags("user")
@@ -466,7 +469,7 @@ def gone():
     # on stderr but what the shell itself says as it starts.
     with Box() as box:
         box.put("content/user.txt", A)
-        for target, want in (("inkblot", (0, A.encode() + b"\n", [])), (None, (1, b"", [b"flags: no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"]))):
+        for target, want in (("inkblot", (0, A.encode() + b"\n", [b"flags: " + THEIRS.encode()])), (None, (1, b"", [b"flags: no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"]))):
             box.target(None) if target is None else None
             os.mkdir(os.path.join(box.home, "gone"))
             p = subprocess.run(["sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", os.path.join(box.home, "gone"), SH, box.command, "user"],
@@ -501,6 +504,27 @@ def after():
             check((rc, rows(out)) == (0, want), "whose times, with %s" % (args,), (rc, out, err))
 
 
+def twins():
+    # The same flag under both names: one of the two was saved twice. That is
+    # said where the tick would be, and neither goes on to the next command.
+    said = "user.txt and root.txt hold the same flag"
+    both = {"user.txt": A, "content/root.txt": "well done\n%s\n" % A, "loot/user.txt": A}
+    for files, args, same in ((both, (), True), (both, ("content/root.txt", "user.txt"), True), (both, ("user.txt", "loot/user.txt"), False),
+                              (both, ("content/root.txt",), False), ({"user.txt": A, "root.txt": B}, (), False),
+                              ({"user.txt": "su: failed", "root.txt": "su: failed"}, (), False)):
+        with Box() as box:
+            for path, data in files.items():
+                box.put(path, data)
+            rc, out, err = box.flags(*args)
+            text = out.decode()
+            check((rc, "   ! %s\n" % said in text, err) == (0, same, b"") and not (same and ("both flags" in text or "next" in rows(out))),
+                  "the same flag twice, or not: %s of %s" % (args, files), (rc, out, err))
+            for what in ("user", "root"):
+                rc, out, err = box.flags(what, *args)
+                check((err.decode() == "flags: %s\n" % said) == same and (rc, out) == ((1, b"") if same or err else (0, files.get(what + ".txt", A).encode() + b"\n")),
+                      "the same flag twice, or not, alone: %s %s of %s" % (what, args, files), (rc, out, err))
+
+
 def folded(text, width):
     """A text in lines of so many letters: at a dot, else between words."""
     lines, line = [], None
@@ -531,10 +555,8 @@ def narrow():
         head, rest, pad = line[:11], line[11:], " " * 11
         at = rest.rfind("  ") if head.startswith("   BOX") else rest.find("  ")
         value, note = (rest[:at], rest[at + 2:]) if at > 0 else (rest, "")
-        if note or re.fullmatch("[0-9a-f]{32}", value):
-            top = [head + value] if len(head + value) <= columns else [head, value]
-        elif head.startswith("   next"):
-            top = [head, value]
+        if note or re.fullmatch("[0-9a-f]{32}", value) or head.startswith("   next"):
+            top = [head + value] if len(head + value) <= columns else [head, ("   " if len(value) + 3 <= columns else "") + value]
         else:
             top = [(pad if i else head) + part for i, part in enumerate(folded(value, columns - 11))]
         return top + [pad + part for part in folded(note, columns - 11) if note]
@@ -710,7 +732,7 @@ def anywhere(i):
 
 def exact():
     # The part that fails is the last one to run.
-    for part in (lambda: each(held, HELD), lambda: each(planted, PLANTED), lambda: each(loose, LOOSE), whose, links, gone, after, narrow,
+    for part in (lambda: each(held, HELD), lambda: each(planted, PLANTED), lambda: each(loose, LOOSE), whose, links, gone, after, twins, narrow,
                  lambda: each(several, range(2 * int(os.environ.get("BOXES", "60")))),
                  lambda: each(anywhere, range(5 * int(os.environ.get("BOXES", "60")))), made):
         part()
@@ -728,31 +750,35 @@ FILES = [
     ("../lab/user.txt", "~/lab", ["USER", A + "  user.txt"], ""), ("loot/USER.TXT", "~/lab/loot", ["USER", C + "  USER.TXT"], ""),
     ("loot/USER.TXT root.txt", "~/lab", ["USER", C + "  loot/USER.TXT", "ROOT", B + "  root.txt"], ""),
     ("user.txt loot/USER.TXT", "~/lab", ["USER", A + "  user.txt", "USER", C + "  loot/USER.TXT"], ""),
-    ("{home}/lab/root.txt {home}/ctf/inkblot/content/user.txt", "~", ["ROOT", B + "  lab/root.txt", "USER", B + "  ctf/inkblot/content/user.txt"], ""),
-    ("{home}/ctf/inkblot/content/user.txt", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
+    ("{home}/lab/root.txt {home}/ctf/inkblot/content/user.txt", "~", ["ROOT", B + "  lab/root.txt", "USER", D + "  ctf/inkblot/content/user.txt"], ""),
+    ("{home}/ctf/inkblot/content/user.txt", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", D + "  user.txt"], ""),
     ("{home}/ctf/other/loot/user.txt", "~/ctf/other/loot", ["BOX", "other", "USER", C + "  user.txt"], ""),
-    ("link/user.txt", "~/lab/link", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt"], ""),
+    ("link/user.txt", "~/lab/link", ["BOX", "inkblot  HARD  Hack The Box", "USER", D + "  user.txt"], ""),
     ("gone/user.txt root.txt", "~/lab", ["ROOT", B + "  root.txt"], "gone/user.txt is not there"),
     ("gone/user.txt", None, [], "gone/user.txt is not there"), ("shut/user.txt", None, [], "shut/user.txt is not readable"),
     ("sealed/user.txt user.txt", "~/lab", ["USER", A + "  user.txt"], "sealed/user.txt is not readable"),
     ("folder/user.txt", "~/lab/folder/user.txt", ["USER", A + "  user.txt", "ROOT", "not here"], ""),
-    ("{home}/ctf/inkblot/content", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt", "ROOT", "not here"], ""),
-    ("{home}/ctf/inkblot", "~/ctf/inkblot", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  content/user.txt", "ROOT", "not yet"], ""),
+    ("{home}/ctf/inkblot/content", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", D + "  user.txt", "ROOT", "not here"], ""),
+    ("{home}/ctf/inkblot", "~/ctf/inkblot", ["BOX", "inkblot  HARD  Hack The Box", "USER", D + "  content/user.txt", "ROOT", "not yet"], ""),
     ("pipe/user.txt", None, [], "pipe/user.txt is no file"), ("nowhere/user.txt", None, [], "nowhere/user.txt is a link that leads nowhere"),
     ("list/user.txt", "~/lab/list", ["USER", "not a flag by its looks · user.txt"], None), ("list/root.txt", "~/lab/list", ["ROOT", "empty · root.txt"], None),
     ("proof.txt local.txt", None, [], "proof.txt is not called user.txt or root.txt"), ("user flag.txt", None, [], "flag.txt is not called user.txt or root.txt"),
     ("notes.txt", None, [], "notes.txt is not called user.txt or root.txt"), ("user.txt notes.txt", None, [], "notes.txt is not called user.txt or root.txt"),
     ("user.txt inkblot", None, [], "a box or files, not both (flags --help)"), ("user root.txt", None, [], "no user.txt among those files"),
     ("inkblot other", None, [], "one box at a time (flags --help)"), ("--all", None, [], "unknown option: --all (flags --help)"),
+    ("-- user.txt root.txt", "~/lab", ["USER", A + "  user.txt", "ROOT", B + "  root.txt"], ""), ("root.txt -- ./user.txt", "~/lab", ["ROOT", B + "  root.txt", "USER", A + "  user.txt"], ""),
+    ("-- -x/user.txt", "~/lab/-x", ["USER", C + "  user.txt"], ""), ("-- -x", "~/lab/-x", ["USER", C + "  user.txt", "ROOT", "not here"], ""),
+    ("-x/user.txt", None, [], "unknown option: -x/user.txt (flags --help)"), ("-- --help", None, [], "no box or folder --help (the boxes are in ~/ctf)"),
+    ("-- user", None, [], "no box or folder user (the boxes are in ~/ctf)"),
 ]
 
 
 def lab(box):
     """A folder with everything that can be named in it."""
     for path, data in (("user.txt", A), ("root.txt", B), ("loot/USER.TXT", C), ("sealed/user.txt", C), ("shut/user.txt", C),
-                       ("list/user.txt", "admin\nguest\n"), ("list/root.txt", ""), ("notes.txt", A), ("folder/user.txt/user.txt", A)):
+                       ("list/user.txt", "admin\nguest\n"), ("list/root.txt", ""), ("notes.txt", A), ("folder/user.txt/user.txt", A), ("-x/user.txt", C)):
         box.put("../../lab/" + path, data)
-    box.put("content/user.txt", B)
+    box.put("content/user.txt", D)
     box.put("../other/loot/user.txt", C)
     top = os.path.join(box.home, "lab")
     for d in ("pipe", "nowhere"):

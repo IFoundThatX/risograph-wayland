@@ -85,16 +85,18 @@ title() { # stamp [text]
     printf '\n %s %s %s%s%s%s%s\n\n' "$c_stamp" "$1" "$c_x" "$_gap" "$c_d" "${2:-}" "$c_x"
 }
 # In a terminal too narrow for a row, its note goes below, under the value. A
-# value that does not even fit alone gets a line of its own, to stay whole for
-# the eye and the mouse; one in dim ink is a message, and is folded.
+# value that does not even fit alone gets a line of its own under the label, to
+# stay whole for the eye and the mouse; one in dim ink is a message, and is
+# folded.
 row() { # label value [note] [ink]
     _rv=$2; _rn=${3:+  $c_d$3$c_x}; columns 1
     # The length first, colours and all: mostly even that fits.
     if [ $((13 + ${#2} + ${#_rn})) -gt "$_cols" ] && [ $((11 + $(width "$2$_rn"))) -gt "$_cols" ]; then
-        _pad="           "
+        _pad="           "; _rw=$(width "$2")
         [ -z "$_rn" ] || _rn="$NL$_pad$c_d$(folded "$3" "$_pad")$c_x"
-        if [ $((11 + $(width "$2"))) -le "$_cols" ]; then :
+        if [ $((11 + _rw)) -le "$_cols" ]; then :
         elif [ "${4:-}" = "$c_d" ]; then _rv=$(folded "$2" "$_pad")
+        elif [ $((3 + _rw)) -le "$_cols" ]; then _rv="$NL   $2"
         else _rv=$NL$2; fi
     fi
     printf '   %s%-8s%s%s%s%s%s\n' "$c_d" "$1" "$c_x" "${4:-}" "$_rv" "$c_x" "$_rn"
@@ -1243,12 +1245,15 @@ usage_flags() {
 usage: flags [user|root] [BOX|FOLDER|FILE...]
 
 The flags in root.txt and user.txt, as cat would show
-them, each under its name. With nothing named it takes
-the two where you are, whatever is in them. One that is
-not there, or empty, comes from the rest of the box you
-are in; outside the boxes, with neither there, both come
-from the target's. The status is 1 when there is nothing
-to show, or a file cannot be read.
+them, each under its name. Of several lines it shows the
+one that is a flag, or none: then use cat.
+
+With nothing named it takes the two where you are,
+whatever is in them. One that is not there, or empty,
+comes from the rest of the box you are in; outside the
+boxes, with neither there, both come from the target's.
+The status is 1 when there is nothing to show, or a file
+cannot be read.
 
   flags                      the two where you are
   flags root.txt user.txt    these files
@@ -1567,15 +1572,24 @@ flags_tell() { # [user|root]
     fi
 }
 
+# Whether the other file has F_FLAG in it too: then one of the two flags was
+# saved under both names, and nothing here can tell which.
+F_SAME="user.txt and root.txt hold the same flag"
+flags_same() { # user|root
+    _fs=user; [ "$1" != user ] || _fs=root
+    [ "$F_FLAG" = "$(flag_find "$_fs" && printf '%s' "$F_FLAG")" ]
+}
+
 cmd_flags() { # [user|root] [box, folder or files]
-    _only=; _where=
+    _only=; _where=; _names=
     for _a in "$@"; do
         shift
-        case $_a in
+        case $_names$_a in      # after -- each word is a name, as for cat
             user|root) [ -z "$_only" ] || die "one flag at a time ($F_CMD shows both)"
                _only=$_a; continue ;;
             -h|--help|help) usage_flags; return ;;
-            '') die "an empty word is no box and no file ($F_CMD --help)" ;;     # flags "$BOX", unset
+            --) _names=" "; continue ;;
+            ''|" ") die "an empty word is no box and no file ($F_CMD --help)" ;;    # flags "$BOX", unset
             -*) die "unknown option: $(plain "$_a") ($F_CMD --help)" ;;
         esac
         if [ ! -d "$_a" ]; then
@@ -1602,7 +1616,11 @@ cmd_flags() { # [user|root] [box, folder or files]
         elif [ -n "$F_RIVAL" ]; then _why="two flags in $_in: $(plain "${F_FILE#./}"), and $F_RIVAL"
         elif [ "$F_LOOKS" != 2 ]; then
             _why="$_in/$(plain "${F_FILE#./}") may hold the flag, or not${F_WHERE:+ ($F_WHERE)}: $(short "$F_FLAG" 80)"
-        else say "$F_FLAG" || exit 1; fi        # a full disk
+        elif flags_same "$_only"; then _why=$F_SAME
+        else
+            say "$F_FLAG" || exit 1     # a full disk
+            [ -z "$F_NOR" ] || warn "no user.txt or root.txt here, so this is the target's: $_in"
+        fi
         [ -z "$_why" ] || fault "$_why"
         flags_tell "$_only"
         [ -z "$F_TELL" ] || warn "$F_TELL"
@@ -1625,7 +1643,7 @@ cmd_flags() { # [user|root] [box, folder or files]
     [ -z "$_box" ] || row BOX "$c_b$_box$c_x${_lv:+  $_lv}" "${_mine:+$(platform_label "$G_PLATFORM")}"
     # A row for each of the two, or for each file that is named.
     _rows="user.txt${NL}root.txt"; [ "$_named" = 0 ] || _rows=$F_FOUND
-    _shown=0; _sure=; _next=
+    _shown=0; _sure=; _next=; _same=; _last=; _last_f=
     while IFS= read -r _f; do
         [ "$_named" = 0 ] || F_FOUND=$_f
         _f=$(flag_name "$_f")
@@ -1640,6 +1658,8 @@ cmd_flags() { # [user|root] [box, folder or files]
             if [ "$F_LOOKS" != 2 ]; then _ink=; F_FLAG=$(short "$F_FLAG" 64)
             else
                 _sure="$_sure $_f"
+                [ "$F_FLAG" != "$_last" ] || [ "$_f" = "$_last_f" ] || _same=1
+                _last=$F_FLAG; _last_f=$_f
                 # User before root: root owned first would time both alike.
                 [ -z "$_mine" ] || [ -n "$_when$_next" ] || _next="riso target own $_f"
             fi
@@ -1657,10 +1677,11 @@ cmd_flags() { # [user|root] [box, folder or files]
     done <<END
 $_rows
 END
-    case $_sure in *user*root*|*root*user*) _sure=both; F_MISSED= ;; esac
+    case $_same$_sure in 1*) _next= ;; *user*root*|*root*user*) _sure=both; F_MISSED= ;; esac
     flags_tell
-    if [ "$_sure" = both ] || [ -n "$F_MISSED$F_TELL$_next" ]; then say; fi
+    if [ "$_sure" = both ] || [ -n "$_same$F_MISSED$F_TELL$_next" ]; then say; fi
     [ "$_sure" != both ] || ticked "both flags"
+    [ -z "$_same" ] || told "$F_SAME"
     [ -z "$F_MISSED" ] || told "$F_MISSED"
     [ -z "$F_TELL" ] || told "$F_TELL"
     [ -z "$_next" ] || row next "$_next"
