@@ -164,8 +164,8 @@ backup and keeps your settings.
    hash in a saved page, or a line of no known form. So does a flag when
    another file of the box holds a different one, as after a restart: the one
    where you are shows, else the newest, and the other is named. `flags user`
-   prints none of these: it is for a script, and fails instead. The status is
-   1, too, when there is no flag or a file cannot be read.
+   prints none of these: it is for a script, and fails instead. `flags` fails
+   when it has nothing to show, or a file cannot be read.
 
    The **Flags** button of the target panel and "Show the flags" in the
    launcher open the target's. `riso flags` is the same command, for a shell

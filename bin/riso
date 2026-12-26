@@ -1242,16 +1242,18 @@ usage_flags() {
     cat <<END
 usage: flags [user|root] [BOX|FOLDER|FILE...]
 
-The flags in root.txt and user.txt, as cat would show them, each under its
-name. With nothing named it takes the two where you are, whatever is in
-them. One that is not there, or empty, comes from the rest of the box you
-are in; outside the boxes, with neither there, both come from the target's.
-The status is 1 when there is no flag, or a file cannot be read.
+The flags in root.txt and user.txt, as cat would show
+them, each under its name. With nothing named it takes
+the two where you are, whatever is in them. One that is
+not there, or empty, comes from the rest of the box you
+are in; outside the boxes, with neither there, both come
+from the target's. The status is 1 when there is nothing
+to show, or a file cannot be read.
 
   flags                      the two where you are
   flags root.txt user.txt    these files
-  flags inkblot              a box, or any folder, and what is below it
-  flags user                 the user flag alone, to pipe on
+  flags inkblot              a box, or a folder and below
+  flags user                 that one alone, to pipe on
 END
 }
 
