@@ -20,7 +20,7 @@ BarChip {
     readonly property real whole: around + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
 
     readonly property real space: room - around
-    readonly property real addressWidth: Math.ceil(address.implicitWidth)
+    readonly property real addressWidth: Math.ceil(uncutAddress.advanceWidth - address.font.letterSpacing)
     readonly property real addressLeast: Math.min(addressWidth, 128)
     readonly property real base: crosshair.width + row.spacing + addressWidth
     // Each part's width counts whether it is shown or not, and whether it
@@ -50,10 +50,10 @@ BarChip {
         padY: Theme.hair
     }
 
-    // The name is elided here, not by its Text: an eliding Text keeps the
-    // width it was given, which leaves a gap after the ellipsis. The whole
-    // name is measured apart: the room left for it must not depend on how
-    // it was cut to fit that room.
+    // The name and the address are elided here, not by their Text: an eliding
+    // Text keeps the width it was given, which leaves a gap after what is
+    // left. Each is measured whole apart: the room for it must not depend on
+    // how it was cut to fit that room.
     TextMetrics {
         id: uncut
         text: Target.name
@@ -65,6 +65,19 @@ BarChip {
         font: boxName.font
         elide: Text.ElideRight
         elideWidth: root.nameRoom
+    }
+    TextMetrics {
+        id: uncutAddress
+        text: Target.ip
+        font: address.font
+    }
+    // The end of an IPv6 address tells one box from the next.
+    TextMetrics {
+        id: fittedAddress
+        text: Target.ip
+        font: address.font
+        elide: Text.ElideMiddle
+        elideWidth: address.room
     }
 
     Row {
@@ -97,10 +110,8 @@ BarChip {
             readonly property real room: root.textRoom - (boxName.visible ? boxName.width + row.spacing : 0)
             anchors.baseline: boxName.baseline
             visible: room >= Math.min(root.addressWidth, 48)
-            width: Math.min(root.addressWidth, Math.max(0, room))
-            text: Target.ip
-            // The end of an IPv6 address tells one box from the next.
-            elide: Text.ElideMiddle
+            text: room < root.addressWidth ? fittedAddress.elidedText : Target.ip
+            width: Math.min(Math.ceil(implicitWidth), Math.max(0, room))
             color: Theme.red
             caps: false
             size: Theme.sizeText
