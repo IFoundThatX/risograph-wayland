@@ -56,7 +56,7 @@ its address, its name and how long you have been at it.
 On Kali, Parrot 7 or Debian 13, as your user (not root):
 
 ```sh
-git clone <this repository> risograph
+git clone https://github.com/IFoundThatX/risograph-wayland.git risograph
 cd risograph
 ./install.sh
 ```
