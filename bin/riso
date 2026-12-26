@@ -1574,10 +1574,13 @@ cmd_flags() { # [user|root] [box, folder or files]
     [ -n "$F_FOUND" ] || die "no user.txt or root.txt ${F_NOR}in $_in${F_MISSED:+; $F_MISSED}"
 
     # The box that folder is, or is in. The target's has a platform, and the
-    # times of its flags.
+    # times of its flags. A whole box has its flags one day; any other folder,
+    # or one in a box, has them or not.
     load_target
-    _box=; _mine=; _lv=
-    if box_of "$F_DIR"; then _box=$(plain "${B_DIR##*/}"); else B_DIR=$F_DIR; fi
+    _box=; _mine=; _lv=; _none="not here"
+    if box_of "$F_DIR"; then
+        _box=$(plain "${B_DIR##*/}"); [ "$B_IN" != ./ ] || _none="not yet"
+    else B_DIR=$F_DIR; fi
     if [ -n "$G_NAME" ] && [ "$(case_of "$G_NAME")" -ef "$B_DIR" ]; then
         _box=$G_NAME; _mine=1; _lv=$(level_stamp "$G_LEVEL")
     fi
@@ -1605,8 +1608,7 @@ cmd_flags() { # [user|root] [box, folder or files]
             fi
             row "$(upper "$_f")" "$F_FLAG" "$F_NOTE${_when:+ $dot $_when}" "$_ink"
         else
-            # A box has its flags one day; any other folder has them or not.
-            [ -n "$F_FILE" ] || { [ -n "$_box" ] && [ -z "$F_HERE" ]; } || F_NOTE="not here"
+            [ -n "$F_FILE" ] || F_NOTE=$_none
             [ -z "$_when" ] || [ -n "$F_FILE" ] || F_NOTE="not saved"
             row "$(upper "$_f")" "$F_NOTE" "$(plain "${F_FILE#./}")${_when:+${F_FILE:+ $dot }$_when}" "$c_d"
             case $F_NOTE:$_in/$F_FILE in

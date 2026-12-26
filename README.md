@@ -49,7 +49,7 @@ its address, its name and how long you have been at it.
   (` inkblot  ~/ctf/inkblot $`), and exports `RHOST`, `LHOST`, `TARGET` and
   `CASE`. The title bar shows the box's name and the folder, or the command
   while one runs; tmux passes that title on and gets a status bar to match.
-  `riso` completes with Tab in bash and zsh.
+  `riso` and `flags` complete with Tab in bash and zsh.
 
 ## Install
 

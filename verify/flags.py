@@ -203,6 +203,7 @@ HELD = [
 # None, and what it says besides.
 ITS_OWN = "the target's box has its own: flags ~/ctf/inkblot"
 NAMES, SEALED = "~/names/user.txt is not a flag by its looks", "~/sealed/user.txt is not readable"
+ROOTS = "no user.txt in ~/roots"         # which holds a root.txt that may not be read
 LOOSE = [
     ("lab", {"user.txt": A}, C, ITS_OWN), ("", {"user.txt": A}, C, ITS_OWN), ("lab", {"root.txt": B}, C, ITS_OWN),
     ("lab", {"a/b/c/d/root.txt": B}, C, ITS_OWN), ("lab", {"loot/user.txt": "it is HTB{a}!"}, C, ITS_OWN),
@@ -218,6 +219,7 @@ LOOSE = [
     ("names", {"shut/user.txt": A}, None, "no user.txt in ~/ctf/inkblot; shut cannot be opened"),
     ("names", {"user.txt": A, "shut": "user.txt"}, None, "~/ctf/inkblot/user.txt is not readable"),
     ("sealed", {"user.txt": A}, None, SEALED), ("sealed", {}, None, SEALED), ("sealed", None, None, SEALED),
+    ("roots", {"user.txt": A}, None, ROOTS + " (%s)" % ITS_OWN), ("roots", {}, None, ROOTS), ("roots", None, None, ROOTS),
 ]
 
 
@@ -226,15 +228,16 @@ def loose(case):
     # What may not be read: a folder, or the file that is named.
     files = dict(files) if files is not None else None
     shut = files and (files.pop("shut", "") or "shut/user.txt" in files and "shut")
-    if (shut or where == "sealed") and os.getuid() == 0:
+    if (shut or where in ("sealed", "roots")) and os.getuid() == 0:
         return
     with Box() as box:
         # below holds neither file, and names no flag; what lies deeper in a
         # folder that is no box's is not looked for.
         for path, data in (("lab/user.txt", C), ("lab/other/user.txt", B), ("below/deep/user.txt", C), ("names/user.txt", "admin\nguest\n"),
-                           ("names/deep/user.txt", C), ("user.txt", C), ("sealed/user.txt", C)):
+                           ("names/deep/user.txt", C), ("user.txt", C), ("sealed/user.txt", C), ("roots/root.txt", C)):
             box.put("../../" + path, data)
         os.chmod(os.path.join(box.home, "sealed", "user.txt"), 0)
+        os.chmod(os.path.join(box.home, "roots", "root.txt"), 0)
         for path, data in (files or {}).items():
             box.put(path, data)
         if shut:
@@ -269,7 +272,7 @@ def loose(case):
         # Without a target, this folder is all there is.
         box.target(None)
         rc, out, err = box.flags("user", cwd=from_)
-        why = {"names": NAMES, "sealed": SEALED, "below": "no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"}.get(where)
+        why = {"names": NAMES, "sealed": SEALED, "roots": ROOTS, "below": "no user.txt or root.txt here, and no target with a name (flags BOX, or a folder)"}.get(where)
         want = (1, b"", b"flags: %s\n" % why.encode()) if why else (0, C.encode() + b"\n", b"")
         check((rc, out, err) == want, "no target, " + what, (rc, out, err))
 
@@ -380,6 +383,12 @@ def links():
         os.symlink("root.txt", os.path.join(box.dir, "ring"))
         rc, out, err = box.flags("root")
         check(rc == 1 and err == b"flags: ~/ctf/inkblot/root.txt is a link that leads nowhere\n", "a link in a ring", (rc, out, err))
+        # And the same deeper in the box.
+        os.remove(os.path.join(box.dir, "user.txt"))
+        os.mkdir(os.path.join(box.dir, "loot"))
+        os.symlink("/mnt/gone/user.txt", os.path.join(box.dir, "loot", "user.txt"))
+        rc, out, err = box.flags("user")
+        check(rc == 1 and err == b"flags: ~/ctf/inkblot/loot/user.txt is a link that leads nowhere\n", "a link deeper in the box", (rc, out, err))
     # A box's folder that is a link, from where it really is: it is the
     # target's, not a folder beside it.
     with Box() as box:
@@ -616,6 +625,7 @@ FILES = [
     ("gone/user.txt", None, [], "gone/user.txt is not there"), ("shut/user.txt", None, [], "shut/user.txt is not readable"),
     ("sealed/user.txt user.txt", "~/lab", ["USER", A + "  user.txt"], "sealed/user.txt is not readable"),
     ("folder/user.txt", "~/lab/folder/user.txt", ["USER", A + "  user.txt", "ROOT", "not here"], ""),
+    ("{home}/ctf/inkblot/content", "~/ctf/inkblot/content", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  user.txt", "ROOT", "not here"], ""),
     ("{home}/ctf/inkblot", "~/ctf/inkblot", ["BOX", "inkblot  HARD  Hack The Box", "USER", B + "  content/user.txt", "ROOT", "not yet"], ""),
     ("pipe/user.txt", None, [], "pipe/user.txt is no file"), ("nowhere/user.txt", None, [], "nowhere/user.txt is a link that leads nowhere"),
     ("list/user.txt", "~/lab/list", ["USER", "not a flag by its looks  user.txt"], None), ("list/root.txt", "~/lab/list", ["ROOT", "empty  root.txt"], None),
