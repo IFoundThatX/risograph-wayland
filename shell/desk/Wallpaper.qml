@@ -20,7 +20,7 @@ Item {
 
     function settle(img: Image): void {
         if (img.status !== Image.Ready) return;
-        if ((img === a) === frontA && img.visible) return;
+        if ((img === a) === frontA) return;
         img.opacity = 0;
         frontA = img === a;
         fading = true;

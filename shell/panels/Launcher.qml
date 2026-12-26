@@ -316,9 +316,10 @@ Sheet {
                         // as much air around them as each one likes.
                         Image {
                             id: appIcon
+                            readonly property bool there: row.modelData.entry !== undefined && status === Image.Ready
                             anchors.fill: parent
                             anchors.margins: Theme.border + Theme.hair
-                            visible: row.modelData.entry !== undefined && status === Image.Ready
+                            visible: there
                             source: row.modelData.entry && row.modelData.image ? Paths.iconUrl(row.modelData.image) : ""
                             sourceSize: Qt.size(64, 64)
                             asynchronous: true
@@ -326,7 +327,7 @@ Sheet {
                         }
                         Icon {
                             anchors.centerIn: parent
-                            visible: !appIcon.visible
+                            visible: !appIcon.there
                             name: row.modelData.icon || "app-window"
                             size: 18
                             color: row.modelData.id === "run" ? Theme.dotYellow : (row.selected ? Theme.red : Theme.fg)
@@ -379,7 +380,7 @@ Sheet {
 
         // Where the first row would be.
         Item {
-            visible: !list.visible
+            visible: list.count === 0
             width: parent.width
             height: root.pitch
             Meta {

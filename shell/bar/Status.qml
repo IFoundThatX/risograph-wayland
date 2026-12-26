@@ -69,7 +69,7 @@ Row {
 
         Icon {
             id: bell
-            beside: held.visible
+            beside: Notifs.held > 0
             anchors.verticalCenter: parent.verticalCenter
             name: quiet.hovered ? "bell" : "bell-off"
             color: quiet.hovered ? Theme.fg : Theme.mutedFg

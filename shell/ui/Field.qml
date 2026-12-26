@@ -26,7 +26,7 @@ Raised {
     readonly property int inset: Theme.border + Theme.apart
     // Where the icon and the text start: the launcher sets them over its rows'.
     property int iconX: inset
-    property int textX: lead.visible ? iconX + lead.width + Theme.near : inset
+    property int textX: icon !== "" ? iconX + lead.width + Theme.near : inset
 
     function focusField(): void {
         input.forceActiveFocus();
@@ -47,7 +47,7 @@ Raised {
         id: input
         x: root.textX
         y: empty.y + empty.baselineOffset - baselineOffset
-        width: parent.width - x - (kbd.visible ? kbd.width + kbd.anchors.rightMargin + Theme.near : root.inset)
+        width: parent.width - x - (root.hint !== "" ? kbd.width + kbd.anchors.rightMargin + Theme.near : root.inset)
         clip: true
         color: Theme.fg
         selectionColor: Theme.yellow

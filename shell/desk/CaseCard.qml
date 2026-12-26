@@ -140,7 +140,7 @@ Item {
                             // box's folder stay.
                             Meta {
                                 id: value
-                                readonly property real most: lines.width - lines.keyWidth - (sub.visible ? sub.implicitWidth : 0)
+                                readonly property real most: lines.width - lines.keyWidth - (modelData[2] !== "" ? sub.implicitWidth : 0)
                                 readonly property int cell: Math.floor(most / Math.max(1, text.length))
                                 anchors.baseline: key.baseline
                                 width: Math.min(implicitWidth, most)

@@ -28,7 +28,8 @@ PanelWindow {
     // Two of the panels' columns, inside its pads.
     readonly property int cardWidth: Theme.span(2) + 2 * (Theme.border + Theme.pad)
     implicitWidth: room + cardWidth + Theme.elevMedium + room
-    readonly property real tall: column.implicitHeight + (more.visible ? Theme.gutter + more.height : 0)
+    readonly property bool waiting: Notifs.next.length > 0
+    readonly property real tall: column.implicitHeight + (waiting ? Theme.gutter + more.height : 0)
     implicitHeight: Math.max(1, room + tall + Theme.elevMedium + room)
     color: "transparent"
     WlrLayershell.namespace: "risograph-notices"
@@ -36,7 +37,7 @@ PanelWindow {
 
     mask: Region {
         item: column
-        Region { item: more.visible ? more : null }
+        Region { item: root.waiting ? more : null }
     }
 
     // Under the bar, with the edge kept at the bottom too. Long cards on a
@@ -66,7 +67,7 @@ PanelWindow {
     // pointer.
     Btn {
         id: more
-        visible: Notifs.next.length > 0
+        visible: root.waiting
         anchors.right: column.right
         anchors.top: column.bottom
         anchors.topMargin: Theme.gutter

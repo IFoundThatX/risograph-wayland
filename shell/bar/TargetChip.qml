@@ -19,14 +19,14 @@ BarChip {
     // With all of its parts: the bar's ends give way for that much.
     readonly property real whole: around + (Target.active ? base + flagsWidth + nameWidth + levelWidth + timeWidth : none.implicitWidth)
 
+    // What is there is decided here, from how wide each part is, and none of
+    // them is asked whether it is shown: while the chip is hidden Qt says no
+    // for all, so a chip that was too wide for one moment (a recording begins,
+    // a workspace opens) would never find its way back.
     readonly property real space: room - around
     readonly property real addressWidth: Math.ceil(uncutAddress.advanceWidth - address.font.letterSpacing)
     readonly property real addressLeast: Math.min(addressWidth, 128)
     readonly property real base: crosshair.width + row.spacing + addressWidth
-    // Each part's width counts whether it is shown or not, and whether it
-    // fits is decided here, not read back from its `visible`: that turns
-    // false for every part while the chip is hidden, and the name would then
-    // be given room that the shown chip does not have.
     readonly property real flagsWidth: (Target.ownUser > 0 ? row.spacing + user.width : 0)
         + (Target.ownRoot > 0 ? row.spacing + rooted.width : 0)
     readonly property real nameWidth: Target.name !== "" ? Math.min(Math.ceil(uncut.advanceWidth), 180) + row.spacing : 0
@@ -37,20 +37,24 @@ BarChip {
     readonly property bool timeFits: timeWidth > 0 && least + timeWidth <= space
     readonly property bool levelFits: levelWidth > 0
         && base - addressWidth + addressLeast + flagsWidth + nameWidth + timeWidth + levelWidth <= space
-    // What the name and the address share, and the name's part of it.
+    // What the name and the address share, and the part of each. Where there
+    // is room for a name there is some for the address.
     readonly property real textRoom: space - crosshair.width - row.spacing - flagsWidth
         - (levelFits ? levelWidth : 0) - (timeFits ? timeWidth : 0)
     readonly property real nameRoom: Math.min(180, textRoom - row.spacing - addressLeast)
+    readonly property bool nameFits: Target.name !== "" && nameRoom >= Math.min(uncut.advanceWidth, 32)
+    readonly property real addressRoom: textRoom - (nameFits ? boxName.width + row.spacing : 0)
+    readonly property bool addressFits: addressRoom >= Math.min(addressWidth, 48)
 
-    visible: implicitWidth <= Math.ceil(room)
+    visible: space >= (Target.active ? crosshair.width + flagsWidth : none.implicitWidth)
     onClicked: Ui.toggle("target")
 
     // What it ends with: a stamp or a keycap goes to its own edge, a word
-    // keeps air behind it.
+    // keeps air behind it, and so does the crosshair when it is alone.
     readonly property bool framed: !Target.active || flagsWidth > 0 || (levelFits && !timeFits)
     before: Target.active ? crosshair.air : idle.air
-    behind: framed ? 0 : ending.after
-    Drawn { id: ending; word: root.timeFits ? time : (address.visible ? address : boxName) }
+    behind: framed ? 0 : (addressFits ? ending.after : crosshair.air)
+    Drawn { id: ending; word: root.timeFits ? time : address }
 
     // Lower than elsewhere: there is air between it and the chip's own frame.
     component Tag: Stamp {
@@ -84,7 +88,7 @@ BarChip {
         text: Target.ip
         font: address.font
         elide: Text.ElideMiddle
-        elideWidth: address.room
+        elideWidth: root.addressRoom
     }
 
     Row {
@@ -103,10 +107,10 @@ BarChip {
         Label {
             id: boxName
             anchors.verticalCenter: parent.verticalCenter
-            visible: Target.name !== "" && root.nameRoom >= Math.min(uncut.advanceWidth, 32)
+            visible: root.nameFits
             text: fitted.elidedText
             // Never wider than the room it was fitted to: the rendered text can
-            // come out a fraction of a pixel wider, and the chip would hide.
+            // come out a fraction of a pixel wider.
             width: Math.min(Math.ceil(implicitWidth), Math.max(0, root.nameRoom))
             size: Theme.sizeTitle
             font.family: Theme.display
@@ -114,11 +118,10 @@ BarChip {
         // On the name's baseline: letters of two sizes.
         Meta {
             id: address
-            readonly property real room: root.textRoom - (boxName.visible ? boxName.width + row.spacing : 0)
             anchors.baseline: boxName.baseline
-            visible: room >= Math.min(root.addressWidth, 48)
-            text: room < root.addressWidth ? fittedAddress.elidedText : Target.ip
-            width: Math.min(Math.ceil(implicitWidth), Math.max(0, room))
+            visible: root.addressFits
+            text: root.addressRoom < root.addressWidth ? fittedAddress.elidedText : Target.ip
+            width: Math.min(Math.ceil(implicitWidth), Math.max(0, root.addressRoom))
             color: Theme.red
             caps: false
             size: Theme.sizeText

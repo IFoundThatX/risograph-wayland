@@ -73,10 +73,11 @@ WlSessionLockSurface {
     // Centred on the faces: the card's shadow is not counted, nor PAM's
     // words under a refusal, which lengthen the card downwards instead of
     // lifting the whole lock.
+    readonly property bool explained: lock.message !== "" && lock.detail !== ""
     Column {
         id: center
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round((parent.height - height + Theme.elevLarge + (detail.visible ? footer.spacing + detail.height : 0)) / 2)
+        y: Math.round((parent.height - height + Theme.elevLarge + (root.explained ? footer.spacing + detail.height : 0)) / 2)
         spacing: Theme.gutter
 
         // CLASSIFIED: the site's lock stamp, big and tilted. Its box is the
@@ -252,7 +253,7 @@ WlSessionLockSurface {
                     Meta {
                         id: detail
                         width: parent.width
-                        visible: root.lock.message !== "" && root.lock.detail !== ""
+                        visible: root.explained
                         text: root.lock.detail
                         caps: false
                         horizontalAlignment: Text.AlignHCenter

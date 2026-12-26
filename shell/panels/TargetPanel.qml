@@ -18,7 +18,7 @@ Sheet {
         caps: false
         color: Theme.termText
     }
-    settled: implicitHeight - Theme.elevLarge - (problem.visible ? problem.height + form.spacing : 0)
+    settled: implicitHeight - Theme.elevLarge - (error !== "" ? problem.height + form.spacing : 0)
 
     property string platform: Target.platform
     property string level: Target.level

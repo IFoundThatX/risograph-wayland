@@ -12,10 +12,11 @@ Item {
 
     required property var layout
 
-    visible: Settings.shadows && !layout.fullscreen
+    readonly property bool cast: Settings.shadows && !layout.fullscreen
+    visible: cast
 
     Repeater {
-        model: root.visible ? root.layout.windows : []
+        model: root.cast ? root.layout.windows : []
 
         Item {
             id: shadow

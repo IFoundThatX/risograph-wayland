@@ -166,7 +166,7 @@ Sheet {
                 // which would name a folder that does not exist.
                 Meta {
                     readonly property int first: Math.round((grid.contentY - grid.originY) / grid.cellHeight) * root.columns
-                    visible: grid.interactive || !free.visible
+                    visible: grid.interactive || free.place === 0
                     anchors.right: parent.right
                     text: grid.interactive ? (first + 1) + "-" + Math.min(grid.count, first + grid.rows * root.columns) + " OF " + grid.count
                         : "YOUR OWN: " + root.ownFolder + "/wallpapers"

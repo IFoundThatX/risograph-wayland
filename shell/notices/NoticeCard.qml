@@ -136,12 +136,14 @@ Raised {
         x: root.inset
         y: head.y + head.height + Theme.pad
         width: parent.width - 2 * root.inset
-        readonly property real told: Math.max(words.height, pic.visible ? pic.height : 0)
-        height: told + (actions.visible ? Theme.gutter + actions.height : 0)
+        readonly property bool pictured: root.picture !== "" && img.status !== Image.Error
+        readonly property bool asks: root.buttons.length > 0
+        readonly property real told: Math.max(words.height, pictured ? pic.height : 0)
+        height: told + (asks ? Theme.gutter + actions.height : 0)
 
         Raised {
             id: pic
-            visible: root.picture !== "" && img.status !== Image.Error
+            visible: body.pictured
             width: 44
             height: 44
             elev: Theme.elevSmall
@@ -162,7 +164,7 @@ Raised {
         Column {
             id: words
             // Beside a picture taller than they are, in the middle of it.
-            x: pic.visible ? pic.width + Theme.gutter : 0
+            x: body.pictured ? pic.width + Theme.gutter : 0
             y: Math.round((body.told - height) / 2)
             width: parent.width - x
             spacing: Theme.apart
@@ -195,7 +197,7 @@ Raised {
 
         Flow {
             id: actions
-            visible: root.buttons.length > 0
+            visible: body.asks
             anchors.bottom: parent.bottom
             width: parent.width
             spacing: Theme.apart
