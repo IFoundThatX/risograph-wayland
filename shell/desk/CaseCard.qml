@@ -9,13 +9,14 @@ import qs.ui
 Item {
     id: root
 
-    // The width there is for the card: a box known only by an IPv6 address
-    // has a name wider than a small screen.
-    property real room: Infinity
-    // How large it is set: 1 on a 1600x900 screen. The sizes follow in whole
-    // pixels; nothing is scaled as a picture, so its frames and letters are
-    // as sharp as everywhere else.
-    property real unit: 1
+    // What the bar leaves of the screen, and the width in it: a box known only
+    // by an IPv6 address has a name wider than a small screen.
+    property size place: Qt.size(1600, 900 - Theme.barHeight)
+    readonly property real room: place.width - 2 * Theme.edge
+    // How large it is set: made for 1600x900, readable at 720p. The sizes
+    // follow in whole pixels; nothing is scaled as a picture, so its frames
+    // and letters are as sharp as everywhere else.
+    readonly property real unit: Math.max(0.75, Math.min(1.4, place.width / 1600, place.height / (900 - Theme.barHeight)))
     function u(v: real): int { return Math.round(v * unit); }
 
     implicitWidth: Target.active ? box.implicitWidth : intro.implicitWidth
@@ -156,9 +157,11 @@ Item {
             }
 
             // Time on the box: countdown cells, one over the other and
-            // together as tall as the case file, alternately tilted.
+            // together as tall as the case file, alternately tilted. They
+            // stand by its right side, which its turn has brought down.
             Column {
                 visible: Target.started > 0
+                y: Math.round(tty.width / 2 * Math.sin(Theme.tilt * Math.PI / 180))
                 spacing: Theme.gutter
                 Repeater {
                     model: [
@@ -215,14 +218,16 @@ Item {
         }
 
         // .caption-box: a card with a thick yellow rule on the left, as wide
-        // as the masthead above it.
+        // as the masthead above it. What to do stands at its left line and the
+        // keys for it at its right one, as on the key sheet.
         Raised {
             id: start
             readonly property int rule: 6
             readonly property int inset: root.u(Theme.pad)
             // The rule covers the left border; the other sides pad from the
             // inside of theirs.
-            width: Math.max(masthead.width, rule + hints.implicitWidth + 2 * inset + Theme.border)
+            readonly property int around: rule + 2 * inset + Theme.border
+            width: Math.max(masthead.width, starts.widest + around)
             height: hints.implicitHeight + 2 * (inset + Theme.border)
 
             // The left end of a whole rounded one: see ui/Head.
@@ -241,6 +246,7 @@ Item {
                 id: hints
                 x: start.rule + start.inset
                 y: Theme.border + start.inset
+                width: start.width - start.around
                 spacing: root.u(Theme.gutter)
 
                 Meta {
@@ -250,31 +256,40 @@ Item {
                 }
                 Column {
                     id: starts
+                    width: parent.width
                     spacing: root.u(Theme.apart)
-                    // The keycaps line up in one column, as wide as the widest.
-                    property real capsWidth: 0
+                    readonly property real widest: {
+                        let most = 0;
+                        for (let i = 0; i < ways.count; i++)
+                            most = Math.max(most, ways.itemAt(i) ? ways.itemAt(i).implicitWidth : 0);
+                        return most;
+                    }
 
                     Repeater {
+                        id: ways
                         model: [
                             [["SUPER", "T"], "set the box: address, name, difficulty"],
                             [["SUPER", "ENTER"], "a terminal in its folder"],
                             [["SUPER", "SPACE"], "launch anything"],
                             [["SUPER", "F1"], "the key sheet"]
                         ]
-                        Row {
+                        Item {
                             required property var modelData
-                            spacing: root.u(Theme.pad)
-                            Kbd {
-                                width: starts.capsWidth
-                                keys: modelData[0]
-                                size: root.u(11)
-                                onImplicitWidthChanged: starts.capsWidth = Math.max(starts.capsWidth, implicitWidth)
-                            }
+                            width: starts.width
+                            height: caps.height
+                            implicitWidth: what.width + root.u(Theme.pad) + caps.implicitWidth
                             Label {
+                                id: what
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modelData[1]
                                 size: root.u(15)
                                 font.weight: Font.Medium
+                            }
+                            Kbd {
+                                id: caps
+                                anchors.right: parent.right
+                                keys: modelData[0]
+                                size: root.u(11)
                             }
                         }
                     }

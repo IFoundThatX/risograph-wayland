@@ -36,8 +36,8 @@ PanelWindow {
         layout: root.layout
     }
 
-    // The card follows the screen's size: made for 1600x900, readable at
-    // 720p. It stands in the middle of what the bar leaves.
+    // The card stands in the middle of what the bar leaves, and is set in a
+    // size that follows it.
     Item {
         id: stage
         x: 0
@@ -45,13 +45,14 @@ PanelWindow {
         width: root.width
         height: root.height - root.barHeight
 
-        readonly property bool wanted: Settings.deskCard && root.layout.empty && !Session.locked
+        // Not behind a panel, where only pieces of it would show around it.
+        readonly property bool covered: Ui.panel !== "" && Ui.focusedScreen === root.screen
+        readonly property bool wanted: Settings.deskCard && root.layout.empty && !Session.locked && !covered
 
         CaseCard {
             id: card
             anchors.centerIn: parent
-            room: stage.width - 2 * Theme.edge
-            unit: Math.max(0.75, Math.min(1.4, Math.min(stage.width / 1600, stage.height / (900 - root.barHeight))))
+            place: Qt.size(stage.width, stage.height)
             visible: opacity > 0
             opacity: 0
 
@@ -76,9 +77,13 @@ PanelWindow {
                         }
                     }
                 },
+                // It fades where it stands, and is moved back unseen.
                 Transition {
                     from: "shown"
-                    NumberAnimation { property: "opacity"; duration: Theme.fast }
+                    SequentialAnimation {
+                        NumberAnimation { property: "opacity"; duration: Theme.fast }
+                        PropertyAction { properties: "anchors.verticalCenterOffset,rotation" }
+                    }
                 }
             ]
         }
