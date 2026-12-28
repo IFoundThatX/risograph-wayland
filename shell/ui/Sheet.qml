@@ -13,6 +13,7 @@ FocusScope {
     property alias fill: frame.fill            // the desk's case file is ink
     property alias barItems: term.trailing
     property alias barSize: term.size
+    property alias said: term.said
     default property alias body: inner.data
 
     // The height it is placed by, its face's: what comes and goes in a panel

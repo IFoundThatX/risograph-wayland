@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.I3
 
-// Shell-wide UI state: the open panel and the on-screen messages.
+// Shell-wide UI state: the open panel and what is said on the screen.
 Singleton {
     id: root
 
@@ -33,6 +33,40 @@ Singleton {
         panel = "";
     }
 
-    // kind: volume brightness mic theme copied toggle target owned
-    signal osd(string kind, string label, string value)
+    // ── Messages ──────────────────────────────────────────────────────────
+    // What riso has to say, for a moment: on a card at the bottom of the
+    // screen, or, while a panel is open, at the end of that one's title bar.
+    // The two never cover each other: a panel that opens or closes ends the
+    // message there is, and a card waits until the panel has faded.
+    readonly property Said said: Said {}
+    readonly property bool saying: hush.running
+    readonly property bool covered: panel !== "" || fading.running
+    readonly property bool carded: saying && !covered
+    readonly property Said aside: saying && panel !== "" ? said : null
+
+    // A flag fell: a stamp of its own.
+    signal owned(string what, string took)
+
+    function say(kind: string, label: string, value: string): void {
+        if (kind === "owned") {
+            owned(label, value);
+            return;
+        }
+        // The looks panel shows what it changes itself.
+        if (panel === "looks" && (kind === "theme" || kind === "toggle")) return;
+        Object.assign(said, { kind: kind, label: label, value: value });
+        hush.restart();
+    }
+    onPanelChanged: {
+        hush.stop();
+        if (panel === "") fading.restart();
+    }
+    Timer {
+        id: hush
+        interval: 1600
+    }
+    Timer {
+        id: fading
+        interval: Theme.fast
+    }
 }

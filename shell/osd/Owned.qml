@@ -28,11 +28,11 @@ PanelWindow {
         hide.restart();
     }
 
+    // A panel that opens has the screen for itself.
     Connections {
         target: Ui
-        function onOsd(k, l, v) {
-            if (k === "owned") root.show(l, v);
-        }
+        function onOwned(w, t) { root.show(w, t); }
+        function onPanelChanged() { if (Ui.panel !== "") root.shown = false; }
     }
 
     Timer {

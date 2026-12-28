@@ -11,7 +11,7 @@ PanelWindow {
     id: root
 
     screen: Ui.focusedScreen
-    visible: Notifs.popups.length > 0 && !Session.locked
+    visible: Notifs.cards.length > 0 && !Session.locked
     anchors {
         top: true
         right: true
@@ -56,7 +56,7 @@ PanelWindow {
         spacing: Theme.gutter
 
         Repeater {
-            model: ScriptModel { values: Notifs.popups }
+            model: ScriptModel { values: Notifs.cards }
             NoticeCard {
                 width: root.cardWidth
             }

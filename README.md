@@ -40,7 +40,9 @@ its address, its name and how long you have been at it.
   quiet mode holds them while you record (critical ones still show, the bar
   counts the rest, and they come in when it ends). An on-screen display for
   volume, microphone, theme and copies, and a stamp slammed across the
-  screen when a flag falls: USER OWNED in cyan, ROOT OWNED in red.
+  screen when a flag falls: USER OWNED in cyan, ROOT OWNED in red. A panel
+  that opens clears all of them away: the notices come back when it closes,
+  and what is copied or turned up meanwhile stands in its title bar.
 - **The lock.** A CLASSIFIED card over the wallpaper with the persona on it
   (never your account name) and the box in its footer, password by PAM. It
   says when Caps Lock is on, and when PAM says why it refuses (an account
@@ -382,7 +384,8 @@ python3 verify/printed.py    # one left edge and one column of names, tmux's foo
 messages and a notice without a screen, and measures them by the ink that is
 seen. The bar and the desk card also go through 160 states one after the
 other, beside new ones made in each: how they look must not depend on what
-was there before. The owned stamp and the lock need a session: those were
+was there before. Meanwhile panels open and close, and no message or notice
+may be left under one. The owned stamp and the lock need a session: those were
 measured on virtual screens from 1280x720 to 2560x1440, in both themes.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions

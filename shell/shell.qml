@@ -66,7 +66,7 @@ ShellRoot {
             Session.lock();
         }
         function osd(kind: string, label: string, value: string): void {
-            Ui.osd(kind, label, value);
+            Ui.say(kind, label, value);
         }
     }
 }

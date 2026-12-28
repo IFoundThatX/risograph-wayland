@@ -2,54 +2,17 @@ import QtQuick
 import qs.services
 import qs.ui
 
-// A short message: a sign, what changed, and the value in yellow. An ink
-// panel like the site's countdown cells.
+// A short message on a card of its own: a sign, what changed, and the value in
+// yellow. An ink panel like the site's countdown cells.
 Raised {
     id: root
-
-    property string kind: ""
-    property string label: ""
-    property string value: ""
 
     // How far it stands from the bottom of a screen so tall: in the middle of
     // what the desk's card leaves free there.
     function lift(height: int): int { return Math.max(Theme.edge, Math.round(height / 10) - 40); }
 
-    readonly property bool meter: kind === "volume" || kind === "brightness"
-    // "QUIET ON", "TARGET CLEARED": what changed, then (the big line) how.
-    readonly property bool stated: (kind === "toggle" || kind === "target") && value === ""
-    readonly property int split: stated ? label.lastIndexOf(" ") : -1
-    readonly property int level: Math.max(0, Math.min(100, parseInt(value) || 0))
-    readonly property string icon: {
-        switch (kind) {
-        case "volume": return label === "MUTED" ? "volume-x" : (level < 34 ? "volume" : (level < 67 ? "volume-1" : "volume-2"));
-        case "brightness": return "sun-medium";
-        case "mic": return value === "muted" ? "mic-off" : "mic";
-        case "theme": return label === "LIGHT" ? "sun" : "moon";
-        case "copied": return "clipboard-copy";
-        case "target": return "crosshair";
-        case "toggle": return label.endsWith("ON") ? "bell-off" : "bell";
-        }
-        return "info";
-    }
-    readonly property string title: {
-        switch (kind) {
-        case "theme": return "theme";
-        case "copied": return "copied · " + label;
-        case "mic": return "microphone";
-        }
-        return split > 0 ? label.slice(0, split) : label;
-    }
-    readonly property string big: {
-        switch (kind) {
-        case "volume":
-        case "brightness": return level + "%";
-        case "theme": return label;
-        case "mic": return value === "muted" ? "MUTED" : "LIVE";
-        case "copied": return value;
-        }
-        return split > 0 ? label.slice(split + 1) : value;
-    }
+    opacity: Ui.carded ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
     // Even, so the face centres on the screen to the pixel.
     width: 2 * Math.ceil(Math.max(300, row.implicitWidth + 2 * (Theme.border + Theme.pad)) / 2)
@@ -77,7 +40,7 @@ Raised {
     Drawn { id: saidInk; word: said }
     Row {
         id: row
-        readonly property real end: Math.max(titleInk.to, root.meter ? line.width : saidInk.to)
+        readonly property real end: Math.max(titleInk.to, Ui.said.meter ? line.width : saidInk.to)
         x: Math.round((parent.width - width - sign.air + words.width - end) / 2)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.gutter
@@ -85,9 +48,9 @@ Raised {
         Icon {
             id: sign
             beside: true
-            width: root.kind === "volume" ? loud.width : to - from
+            width: Ui.said.kind === "volume" ? loud.width : to - from
             anchors.verticalCenter: parent.verticalCenter
-            name: root.icon
+            name: Ui.said.icon
             size: 27
             color: Theme.dotYellow
         }
@@ -99,7 +62,7 @@ Raised {
 
             Meta {
                 id: head
-                text: root.title
+                text: Ui.said.title
                 color: Theme.paper
                 opacity: 0.8
             }
@@ -109,31 +72,32 @@ Raised {
                 Label {
                     id: said
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.ceil(root.meter ? full.advanceWidth : implicitWidth)
+                    width: Math.ceil(Ui.said.meter ? full.advanceWidth : implicitWidth)
                     visible: text !== ""
-                    text: root.big
+                    text: Ui.said.big
                     color: Theme.dotYellow
                     // The mono's capitals are taller: these are of one height.
-                    size: Theme.sizeLarge - (root.kind === "copied" ? 2 : 0)
-                    font.family: root.kind === "copied" ? Theme.mono : Theme.display
+                    size: Theme.sizeLarge - (Ui.said.kind === "copied" ? 2 : 0)
+                    font.family: Ui.said.kind === "copied" ? Theme.mono : Theme.display
                     font.features: { "tnum": 1 }
                 }
                 // Twenty cells as tall as the figures, filled yellow up to
                 // the level.
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.meter
+                    visible: Ui.said.meter
                     spacing: Theme.tight
                     Repeater {
                         model: 20
                         Rectangle {
                             required property int index
+                            readonly property bool lit: index < Math.round(Ui.said.level / 5) && !Ui.said.muted
                             width: Theme.near
                             height: said.cap
                             radius: 1
-                            color: index < Math.round(root.level / 5) && root.label !== "MUTED" ? Theme.dotYellow : "transparent"
+                            color: lit ? Theme.dotYellow : "transparent"
                             border.width: 1.5
-                            border.color: index < Math.round(root.level / 5) && root.label !== "MUTED" ? Theme.dotYellow : Theme.termDim
+                            border.color: lit ? Theme.dotYellow : Theme.termDim
                         }
                     }
                 }

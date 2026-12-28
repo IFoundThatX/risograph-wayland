@@ -96,6 +96,7 @@ PanelWindow {
 
                 onLoaded: {
                     item.room = Qt.binding(() => scope.room);
+                    item.said = Qt.binding(() => Ui.aside);
                     pop.restart();
                     item.forceActiveFocus();
                 }

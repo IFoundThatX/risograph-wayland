@@ -11,7 +11,7 @@ import Quickshell.Services.Notifications
 Singleton {
     id: root
 
-    property var popups: []          // Notification objects on screen, newest first
+    property var popups: []          // Notification objects with a card, newest first
     property var next: []            // waiting for room, in the order they come in
     property var waiting: []         // held back while quiet, newest first
     readonly property int held: waiting.length
@@ -20,6 +20,23 @@ Singleton {
     // has that card (ms).
     property var arrived: ({})
     property var shown: ({})
+
+    // The cards on the screen. A panel that opens would lie over half of them:
+    // they step aside until it has closed, and pop in again with all their
+    // time. One that comes meanwhile is shown at once, over the panel.
+    property var away: []
+    readonly property var cards: popups.filter(n => away.indexOf(n) < 0)
+    Connections {
+        target: Ui
+        function onPanelChanged() {
+            if (Ui.panel !== "") root.away = root.popups.slice();
+        }
+        function onCoveredChanged() {
+            if (Ui.covered) return;
+            root.away.forEach(n => root.shown[n.id] = Date.now());
+            root.away = [];
+        }
+    }
 
     Connections {
         target: Settings
@@ -52,6 +69,7 @@ Singleton {
         delete shown[n.id];
         if (waiting.indexOf(n) >= 0) waiting = waiting.filter(w => w !== n);
         if (next.indexOf(n) >= 0) next = next.filter(w => w !== n);
+        if (away.indexOf(n) >= 0) away = away.filter(w => w !== n);
         if (popups.indexOf(n) < 0) return;
         const left = popups.filter(p => p !== n);
         if (next.length > 0 && left.length < maxPopups) {
@@ -88,18 +106,18 @@ Singleton {
     // Cards on screen, in the order they came in; past maxPopups, the ones
     // that make way wait.
     function show(fresh: var): void {
-        const cards = newestFirst(fresh.concat(popups.filter(p => fresh.indexOf(p) < 0)));
+        const all = newestFirst(fresh.concat(popups.filter(p => fresh.indexOf(p) < 0)));
         const out = [];
-        while (cards.length > maxPopups) out.push(cards.splice(leaving(cards), 1)[0]);
-        place(cards);
+        while (all.length > maxPopups) out.push(all.splice(leaving(all), 1)[0]);
+        place(all);
         wait(out);
     }
 
     // The column runs off a short screen: one card makes way (Notices asks
     // again while it still does not fit).
     function makeRoom(): void {
-        if (popups.length < 2) return;
-        const out = popups[leaving(popups)];
+        if (cards.length < 2) return;
+        const out = cards[leaving(cards)];
         place(popups.filter(p => p !== out));
         wait([out]);
     }
