@@ -14,7 +14,8 @@ drawn, so that each window has its place from the first frame: they split the
 window that carries the mark _spiral_below or _spiral_beside, and put the new
 one in. This program keeps that mark on the window you are on: it listens to
 sway and looks at the windows after each event. Between two openings sway's
-tree holds nothing extra, so keys, mouse and scripts find it as they know it.
+tree holds nothing extra, so keys, mouse and scripts find it as they know it;
+only what a closed window leaves behind stays for a moment (`REMAINS`).
 
 It also answers three keys, which in a spiral would only reach the last pair
 of windows (`nop riso windows ...` in keys.conf): all of them in tabs, all of
@@ -33,6 +34,7 @@ import signal
 import socket
 import struct
 import sys
+import time
 import traceback
 
 # ── What sway is told ──────────────────────────────────────────────────────
@@ -65,6 +67,12 @@ def second_rule(space):
             + 2 * f'swap container with mark {HERE}; move container to mark {HERE}; ' +
             f'[con_mark={HERE}] unmark {HERE}"')
 
+
+# When a window closes, sway shows its last picture until the windows around it
+# have drawn themselves anew. It gives them 0.2 s, and before that as much again
+# if it was waiting already. To press the mouse on that picture is to take hold
+# of the split around it, and sway crashes if that is gone. So it stays as long.
+REMAINS = 0.4
 
 ALREADY = 3    # the exit status when this sway has one running
 
@@ -108,8 +116,10 @@ class Line:
         self.sock.sendall(HEAD.pack(b"i3-ipc", len(body), kind) + body)
         return self.receive()[1]
 
-    def waiting(self):
-        return bool(select.select([self.sock], [], [], 0)[0])
+    def waiting(self, seconds=0):
+        """Is there something to take, or will there be in that time? None is
+        for as long as it takes."""
+        return bool(select.select([self.sock], [], [], seconds)[0])
 
 
 # ── The tree ───────────────────────────────────────────────────────────────
@@ -297,6 +307,8 @@ class Spiral:
         self.unruled = set()     # open since before the first rule, and not yet past it
         self.panel = False       # the launcher, another panel or the lock has the keyboard
         self.front = None        # what has the focus, or gets it back after that
+        self.faded = 0           # when nothing is left to see of the last one that closed
+        self.later = False       # a split is to go then
 
     def run(self, commands):
         return self.sway.ask(RUN, "; ".join(commands))
@@ -470,21 +482,31 @@ class Spiral:
         room[across] = (room[across] - between * (len(rows) - 1)) * size(row[0])[across] / whole
         return room
 
-    def tidy(self, spaces):
+    def single(self, split):
+        """One window is left in it, or one split, and you did not make it for
+        the next one."""
+        return (len(split["nodes"]) == 1 and split["layout"] in SPLITS
+                and split["nodes"][0]["id"] not in self.by_hand)
+
+    def loose(self, spaces):
         """A split with one window left in it goes: the window has its room,
         and a key would find a level nobody sees."""
         return [f"[con_id={split['nodes'][0]['id']}] split none"
-                for space in spaces for split in splits(space)[1:]
-                if len(split["nodes"]) == 1 and split["layout"] in SPLITS
-                and split["nodes"][0]["id"] not in self.by_hand]
+                for space in spaces for split in splits(space)[1:] if self.single(split)]
+
+    def tidy(self, spaces):
+        """They go once nothing is left to see of a window that closed."""
+        commands = self.loose(spaces)
+        self.later = bool(commands) and time.monotonic() < self.faded
+        return [] if self.later else commands
 
     def turn(self, spaces):
-        """The only window of a workspace is split by turning the workspace."""
-        return [f"[con_id={space['nodes'][0]['id']}] split{way(size(space['nodes'][0]))}"
-                for space in spaces
-                if len(space["nodes"]) == 1 and not space["nodes"][0]["nodes"]
-                and space["layout"] in SPLITS and space["nodes"][0]["id"] not in self.by_hand
-                and space["layout"][-1] != way(size(space["nodes"][0]))]
+        """The only window of a workspace is split by turning the workspace,
+        and one alone in a split that is still to go by turning that."""
+        return [f"[con_id={split['nodes'][0]['id']}] split{way(size(split['nodes'][0]))}"
+                for space in spaces for split in splits(space)
+                if self.single(split) and not split["nodes"][0]["nodes"]
+                and split["layout"][-1] != way(size(split["nodes"][0]))]
 
     def arm(self, tree, tiled):
         """The mark goes to the window you are on, with the side the next one
@@ -514,7 +536,12 @@ class Spiral:
     # ── The three keys ──
     def press(self, what):
         layout = {"tabbed": "tabbed", "stacked": "stacking", "split": "toggle split"}.get(what)
-        space, focused = active(self.tree())
+        tree = self.tree()
+        if commands := self.loose(space for space in workspaces(tree) if not covered(space) and not endless(space)):
+            # The key is for the windows as you see them.
+            self.run(commands)
+            tree = self.tree()
+        space, focused = active(tree)
         if layout is None or space is None or covered(space):
             return
         if not space["nodes"] or floats(focused) or endless(space):
@@ -554,6 +581,7 @@ class Spiral:
             self.front = key = event["container"]["id"]
             self.seen = [key, *(other for other in self.seen if other != key)]
         elif kind == WINDOW and change == "close":
+            self.faded = time.monotonic() + REMAINS
             self.seen = [key for key in self.seen if key != event["container"]["id"]]
             if self.front == event["container"]["id"]:
                 self.front = None           # who comes next, sway will say
@@ -593,12 +621,14 @@ class Spiral:
                       for window in windows(space)}
         self.look()
         while True:
-            look = False
-            while self.heard or self.events.waiting() or not look:
+            wait = max(0, self.faded - time.monotonic()) if self.later else None
+            look = not self.heard and not self.events.waiting(wait)     # the time has come
+            while self.heard or self.events.waiting():
                 if not self.heard:
                     self.take()
                 look = self.hear(*self.heard.pop(0)) or look
-            self.look()
+            if look:
+                self.look()
 
 
 def main():
