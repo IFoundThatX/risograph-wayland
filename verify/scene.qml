@@ -23,6 +23,7 @@ ShellRoot {
 
     // ── What is drawn ─────────────────────────────────────────────────────
     readonly property var words: ["Set target", "Clear", "Open", "Later", "Update target", "Notes", "Folder", "RHOST", "BACK TO INKBLOT", "USER IN 33m", "ROOT IN 1h 10m", "+5 more", "Hosts", "Undo", "Show"]
+    readonly property var names: ["blackfield", "the old clock", "Environment", "MonitorsThree", "code", "network-services-2", "insanityhosting", "Puppy", "10.10.11.7", "OnlyForYou"]
     readonly property var icons: ["crosshair", "x", "history", "check", "flag", "crown", "terminal", "server", "notebook-pen", "folder-open", "clipboard-copy", "rotate-ccw", "bell"]
     readonly property var caps: ["SUPER", "SHIFT", "CTRL", "ALT", "ENTER", "SPACE", "ESC", "TAB", "PRTSC", "F1", "T", "L", "E", "R", "S", "W", "J", "1", "0", "-", ">", "/", "←", "→", "↑", "↓"]
 
@@ -35,6 +36,7 @@ ShellRoot {
             Repeater { model: root.words; Btn { required property string modelData; required property int index; text: modelData; small: true; icon: index % 4 === 1 ? "" : root.icons[(index * 3) % root.icons.length] } }
             Repeater { model: root.words; Btn { required property string modelData; required property int index; width: Theme.column; small: index % 2 === 1; text: modelData; caps: false; icon: root.icons[(index * 5) % root.icons.length]; enabled: index % 5 !== 4 } }
             Repeater { model: root.words; Btn { required property string modelData; required property int index; width: Theme.span(1.5); text: modelData; variant: "default"; key: "ENTER"; icon: index % 3 === 2 ? "" : "crosshair" } }
+            Repeater { model: root.names; Btn { required property string modelData; required property int index; width: index % 3 ? Theme.column : Theme.span(1.5); text: modelData; over: index % 2 ? "Back to" : "Box"; icon: index % 4 === 3 ? "" : "history" } }
         }
     }
     Component {
@@ -186,6 +188,33 @@ ShellRoot {
         }
         }
     }
+    // Meanwhile things are said, panels open and close and notices come in,
+    // with dice of their own. What is on the screen then: right after, and
+    // once it is drawn.
+    property int dice: 11
+    property int came: 0
+    function cast(n: int): int {
+        dice = dice * 16807 % 2147483647;
+        return dice % n;
+    }
+    function screen(): var {
+        return { panel: Ui.panel, saying: Ui.saying, card: Ui.carded, bar: Ui.aside !== null, covered: Ui.covered, word: Ui.said.title + " " + Ui.said.big, notices: Notifs.popups.length, cards: Notifs.cards.length };
+    }
+    function talk(): var {
+        const what = ["say", "say", "open", "open", "toggle", "close", "notice", "theme"][cast(8)], panel = Ui.panels[cast(5)], level = String(cast(101));
+        switch (what) {
+        case "say": Ui.say("volume", "VOLUME", level); break;
+        case "theme": Ui.say("theme", "DARK", ""); break;
+        case "open": Ui.open(panel); break;
+        case "toggle": Ui.toggle(panel); break;
+        case "close": Ui.close(); break;
+        case "notice":
+            Notifs.arrived[++came] = new Date(came * 1000);
+            Notifs.show([{ id: came, urgency: 1, expireTimeout: 0, expire: () => {}, dismiss: () => {} }]);
+        }
+        return { what: what, panel: panel, level: level, now: screen() };
+    }
+
     // Rows and columns take their places just before a frame is drawn, and
     // what follows from those just before the next.
     function drawn(then: var): void { speck.grabToImage(() => speck.grabToImage(() => then())); }
@@ -196,11 +225,13 @@ ShellRoot {
     }
     function live(n: int): void {
         if (n === 160) {
-            store.path = out + "/live.json";
-            store.setText(JSON.stringify(told));
-            return Qt.exit(0);
+            // The last word: it ends by itself.
+            Ui.close();
+            Ui.say("volume", "VOLUME", "65");
+            return quiet.start();
         }
         anew.active = false;
+        const said = talk();
         step(n);
         drawn(() => {
             anew.active = true;
@@ -210,7 +241,7 @@ ShellRoot {
                     walk(from, -1, 1, kept, from);
                     return kept;
                 });
-                told.push({ n: n, box: [Target.ip, Target.name, Target.level, Target.ownUser > 0, Target.ownRoot > 0], here: here, fresh: alike(here, fresh) ? null : fresh });
+                told.push({ n: n, said: said, then: screen(), box: [Target.ip, Target.name, Target.level, Target.ownUser > 0, Target.ownRoot > 0], here: here, fresh: alike(here, fresh) ? null : fresh });
                 live(n + 1);
             });
         });
@@ -249,10 +280,19 @@ ShellRoot {
         panel("target-box", "TargetPanel", ink);
         panel("target-rooted", "TargetPanel", () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
         panel("target-error", "TargetPanel", ink, item => { find(item, "input").text = ""; item.submit(); });
-        // Two words riso would take for a command and for an address.
+        // Two words riso would take for a command and for an address. And the
+        // longest of what riso itself says there.
         panel("target-refused", "TargetPanel", ink, item => { find(item, "input").text = "clear the box"; item.submit(); });
-        panel("target-back", "TargetPanel", () => { ink(); left("blackfield"); });
+        panel("target-slip", "TargetPanel", ink, item => item.error = "\"medum\" looks like a slip for \"medium\" (if not: CLEAR first)");
+        panel("target-back", "TargetPanel", () => { ink(); left("network-services-2"); });
         panel("target-again", "TargetPanel", () => { ink(); left("Inkblot"); });
+        panel("target-first", "TargetPanel", () => { none(); left("The-Longest-Box-Name-That-Fits32"); });
+        // A message while a panel is open. Of the longest there is of both,
+        // the path gives up its middle.
+        const ipv6 = "2001:db8:1234:5678:9abc:def0:1234:5678";
+        for (const [name, file, set, kind, label, value] of [["target", "TargetPanel", ink, "volume", "VOLUME", "65"], ["target", "TargetPanel", () => box(ipv6, "", "", "", false, false), "copied", "RHOST", ipv6],
+                ["launcher", "Launcher", ink, "copied", "SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], ["looks", "LooksPanel", ink, "volume", "MUTED", "100"], ["keys", "KeysPanel", ink, "theme", "LIGHT", ""], ["power", "PowerPanel", ink, "mic", "MIC", "muted"]])
+            panel(name + "-says-" + kind, file, () => { Target.boxes = []; set(); Ui.open(name); }, () => Ui.say(kind, label, value));
         panel("looks", "LooksPanel", () => Target.boxes = []);
         panel("looks-small", "LooksPanel", none, null, 520);
         panel("looks-mid", "LooksPanel", none, null, 688);
@@ -274,12 +314,14 @@ ShellRoot {
             const card = (name, set) => list.push(["card-" + name + "-" + height, "desk/CaseCard.qml", set, item => item.place = Qt.size(width, height - Theme.barHeight), 0, height]);
             card("none", none);
             card("box", () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
+            card("tail", () => box("10.10.11.42", "puppy", "htb", "medium", true, false));
             card("long", () => box("dead:beef:1234:5678:9abc:def0:1234:5678", "The-Longest-Box-Name-That-Fits32", "ctf", "insane", false, false));
             card("long-address", () => { box("2001:db8:1234:5678:9abc:def0:1234:5678", "", "", "", false, false); Target.started -= 432000; });
         }
         for (const [name, kind, label, value] of [["volume", "volume", "VOLUME", "65"], ["muted", "volume", "MUTED", "65"], ["theme", "theme", "DARK", ""], ["copied", "copied", "LHOST", "10.10.14.7"],
                 ["saved", "copied", "SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], ["address", "copied", "RHOST", "10.10.11.42"], ["target", "target", "TARGET CLEARED", ""], ["quiet", "toggle", "QUIET ON", ""], ["mic", "mic", "MIC", "muted"]])
-            list.push(["message-" + name, "osd/Message.qml", none, item => Object.assign(item, { kind: kind, label: label, value: value })]);
+            list.push(["message-" + name, "osd/Message.qml", none, item => Ui.say(kind, label, value)]);
+        list.push(["message-behind", "osd/Message.qml", () => Ui.open("target"), item => Ui.say("volume", "VOLUME", "65")]);
         list.push(["bar-new", bar, () => box("10.10.11.42", "inkblot", "htb", "hard", false, false)]);
         list.push(["bar-bare", bar, () => { box("10.10.11.42", "inkblot", "", "", false, false); Target.started = 0; }]);
         list.push(["bar-box", bar, () => box("10.10.11.42", "inkblot", "htb", "hard", true, true)]);
@@ -337,11 +379,22 @@ ShellRoot {
         onTriggered: root.live(0)
     }
     Timer {
+        id: quiet
+        interval: 2400
+        onTriggered: {
+            root.told.push({ n: 160, ended: !Ui.saying });
+            store.path = root.out + "/live.json";
+            store.setText(JSON.stringify(root.told));
+            Qt.exit(0);
+        }
+    }
+    Timer {
         id: next
         interval: 30
         onTriggered: {
             if (++root.at >= root.steps.length) return Qt.exit(0);
             const [, what, set] = root.steps[root.at];
+            Ui.close();
             loader.sourceComponent = undefined;
             loader.source = "";
             if (set) set();
@@ -350,6 +403,8 @@ ShellRoot {
             if (!loader.item) { console.error("SCENE", root.steps[root.at][0], "did not load"); return Qt.exit(1); }
             const room = root.steps[root.at][4], after = root.steps[root.at][3];
             if (room) loader.item.room = room;
+            // As the window of the panels does.
+            if (loader.item.said !== undefined) loader.item.said = Qt.binding(() => Ui.aside);
             if (after) after(loader.item);
             settle.start();
         }

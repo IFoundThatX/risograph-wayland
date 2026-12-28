@@ -15,7 +15,9 @@
                                        of its panel; every panel has its full
                                        size on a screen of 1280x720, the looks
                                        panel on one of 1024x600; a message stands
-                                       clear of the desk's card on five screens;
+                                       clear of the desk's card on five screens,
+                                       and while a panel is open in that one's
+                                       title bar and nowhere else;
                                        the bar holds together on five screens, and
                                        with little room its box gives up its parts
                                        in their order
@@ -42,6 +44,10 @@ CHIPS = {"BarChip", "TargetChip", "Lhost"}
 BAR = 48
 WALLS = ["bone-skull", "blackbird", "duel", "enso", "halftone-sun", "jolly-roger", "kanbara-snow", "lake-suwa", "red-sky", "samurai-cliff", "sunset-peaks"]
 PARTS = ("middle", "lines", "sharp", "whole", "still")
+# What the title bar of a panel says: a sign, what changed, and how it stands.
+SAID = {"target-says-volume": ["volume-1", "VOLUME", " 65%"], "target-says-copied": ["clipboard-copy", "copied · RHOST", "2001:db8:1234:5678:9abc:def0:1234:5678"],
+        "launcher-says-copied": ["clipboard-copy", "copied · SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], "looks-says-volume": ["volume-x", "MUTED", "100%"],
+        "keys-says-theme": ["sun", "theme", "LIGHT"], "power-says-mic": ["mic-off", "microphone", "MUTED"]}
 faults, counts = [], collections.Counter()
 
 
@@ -167,13 +173,23 @@ def middle(where, scene, picture):
     for it in scene["items"]:
         cap = it["t"] == "Raised" and it["p"] in by and by[it["p"]]["t"] == "Kbd"
         if it["t"] == "Raised" and it["p"] in by and by[it["p"]]["t"] == "Plate":
-            # A name on its strip: all that is drawn of it, tails too, both ways.
+            # A name on its strip: sideways by what is drawn, up and down by its capitals. A tail has air under it.
             counts["boxes"] += 1
-            sides = it["x"] + 2, it["y"] + 2, it["x2"] - 2, it["y2"] - 2
-            ink = picture.ink(*sides, 5)
-            off = [((ink[n] - sides[n]) - (sides[n + 2] - ink[n + 2])) / 2 for n in (0, 1)]
-            if max(map(abs, off)) > 0.8:
-                fail("middle", where, "the name on its strip: %.1f px off sideways, %.1f up and down" % tuple(off))
+            left, top, right, bottom = it["x"] + 2, it["y"] + 2, it["x2"] - 2, it["y2"] - 2
+            ink, name = picture.ink(left, top, right, bottom, 5), next(i for i in under(it["i"]) if "text" in i)
+            side, up = ((ink[0] - left) - (right - ink[2])) / 2, name["base"] - name["cap"] / 2 - (top + bottom) / 2
+            if abs(side) > 0.8 or abs(up) > 0.51 or bottom - ink[3] < 2:
+                fail("middle", where, "the name on its strip: %.1f px off sideways, %.1f up and down, %.1f px under it" % (side, up, bottom - ink[3]))
+        if it["t"] == "TermBar" and not it.get("tilt"):
+            # A title bar: its words and signs on one line, through the middle over its rule.
+            mid = (it["y"] + it["y2"] - 2) / 2
+            for i in under(it["i"]):
+                if "text" in i and i["a"] > 0.05:
+                    counts["boxes"] += 1
+                    ink = picture.ink(i["x"], it["y"], i["x2"], it["y2"] - 2) if "icon" in i else None
+                    up = (ink[1] + ink[3]) / 2 - mid if ink else i["base"] - i["cap"] / 2 - mid
+                    if abs(up) > (0.85 if ink else 0.51):
+                        fail("middle", where, "%s in the title bar is %.1f px off mid-height" % (i.get("icon") or i["text"], up))
         if "box" not in it or it.get("tilt") or not (it["t"] in HELD or cap or it["t"] == "Field"):
             continue
         box, inner = it["box"], [i for i in under(it["i"])]
@@ -184,13 +200,16 @@ def middle(where, scene, picture):
         edge, off = box["border"], box["shift"]
         x0, y0, x1, y1 = it["x"] + off + edge, it["y"] + off + edge, it["x2"] + off - edge, it["y2"] + off - edge
         name = "%s %s" % (it["t"] if not cap else "Kbd", " ".join("<%s>" % i["icon"] if "icon" in i else i["text"] for i in texts))
+        # Two lines: from the capitals of the first to the line of the second.
+        words = [t for t in texts if "icon" not in t]
+        two = it["t"] == "Message" or it["t"] == "Btn" and len(words) == 2 and words[0]["x"] == words[1]["x"]
         for i in texts:
             # Capitals at mid-height, or half a pixel off in an odd box.
             if i["text"] == "…":
                 ink = picture.ink(x0 + 1, y0 + 1, x1 - 1, y1 - 1)
                 if not ink or abs((ink[1] + ink[3]) - (y0 + y1)) / 2 > 1:
                     fail("middle", where, "%s: the dots are off mid-height" % name)
-            elif "icon" not in i and i["lines"] == 1 and it["t"] not in ("Tile", "Message") and i["text"] != "★":
+            elif "icon" not in i and i["lines"] == 1 and it["t"] != "Tile" and not two and i["text"] != "★":
                 off_middle = lambda t: t["base"] - t["cap"] / 2 - (y0 + y1) / 2
                 up = off_middle(i)
                 # Smaller type after a label stands on the label's line.
@@ -201,6 +220,11 @@ def middle(where, scene, picture):
                 if ink and abs((ink[1] + ink[3]) - (y0 + y1)) / 2 > 0.85:
                     fail("middle", where, "%s: the icon is %.1f px off mid-height" % (name, ((ink[1] + ink[3]) - (y0 + y1)) / 2))
         if it["t"] == "Field":
+            # Its sign, or what is typed, is as far from the left as the keycap from the right.
+            key = next((by[i["p"]] for i in inner if i["t"] == "Raised" and by[i["p"]]["t"] == "Kbd"), None)
+            sides = key and (min(t["x"] for t in texts) - it["x"], it["x2"] - key["x2"])
+            if key and abs(sides[0] - sides[1]) > 0.51:
+                fail("middle", where, "%s: %g px before the first thing in the field and %g after the keycap" % (name, *sides))
             continue
         corner = max(0, round(box["radius"]) - edge + 1) if box["radius"] else 0
         ink = picture.ink(x0, y0, x1, y1, corner)
@@ -212,10 +236,8 @@ def middle(where, scene, picture):
         ends = max(texts, key=lambda t: t["x2"])
         if abs(side) > (0.6 if it["t"] in CHIPS and holder(ends) is it else 0.8):
             fail("middle", where, "%s: %.1f px to the %s of the middle" % (name, abs(side), "right" if side > 0 else "left"))
-        # Two lines: from the capitals of the first to the line of the second.
-        words = [t for t in texts if "icon" not in t]
         up = (min(t["base"] - t["cap"] for t in words) + max(t["base"] for t in words) - y0 - y1) / 2 if words else 0
-        if it["t"] == "Message" and abs(up) > 0.51:
+        if two and abs(up) > 0.51:
             fail("middle", where, "%s: %.1f px %s the middle" % (name, abs(up), "under" if up > 0 else "over"))
 
 
@@ -317,13 +339,13 @@ def lines(where, frame, inside, keycap, under):
                 fail("lines", where, "the keys go from %g to %g, not from %g to %g" % (hints[0]["x"], hints[-1]["x2"], left, right))
 
 
-def whole(where, inside, clips, under):
-    """Nothing cut, nothing over another."""
+def whole(where, inside, clips, under, may=()):
+    """Nothing cut but what may be, nothing over another."""
     faces = [it for it in inside if "box" in it]
     words = [it for it in inside if "text" in it and it["i"] not in clips and not it.get("tilt")]
     if "long" not in where:
         for it in words:
-            if it.get("cut"):
+            if it.get("cut") and it["i"] not in may:
                 fail("whole", where, "%s is cut" % it["text"])
     spots = [(it["x"], it["base"] - it["cap"] if it["lines"] == 1 else it["y"], it.get("end", it["x2"]), it["base"] if it["lines"] == 1 else it["y2"], it) for it in words]
     for n, (ax, ay, ax2, ay2, a) in enumerate(spots):
@@ -338,15 +360,41 @@ def whole(where, inside, clips, under):
                 fail("whole", where, "two boxes are over each other")
 
 
+def says(where, words):
+    """A message in a panel's title bar, in place of what stands there, clear of the label. A long value gives up its
+    middle, down to the fifteen letters of an address, and only then the label its end."""
+    label, sign, *_ = words
+    told, (*first, value) = [t.get("icon", t["text"]) for t in words[1:]], SAID[where.split("panel-")[1]]
+    head, _, tail = told[-1].partition("…")
+    if told[:-1] != first or not (told[-1] == value or tail and value.startswith(head) and value.endswith(tail)):
+        fail("whole", where, "its title bar says %s" % " ".join(told))
+    if sign["x"] - label["end"] < GUTTER - 0.6:
+        fail("whole", where, "%.0f px between the label and the message" % (sign["x"] - label["end"]))
+    if tail and len(told[-1]) < 15 or label.get("cut") and len(told[-1]) > 15:
+        fail("whole", where, "%d letters of the value, and the label is %s" % (len(told[-1]), "cut" if label.get("cut") else "whole"))
+    counts["said"] += 1
+    return {label["i"]}
+
+
 def panel(where, scene):
     by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
     frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
     inside = seen([it for it in under(frame["i"]) if it["a"] > 0.05], by)
     clips = {i["i"] for it in inside if it.get("clip") for i in under(it["i"])}
     lines(where, frame, inside, {it["i"] for it in inside if by[it["p"]]["t"] == "Kbd"}, under)
-    whole(where, inside, clips, under)
-    # Nothing out of the panel's lines, but for its title bar's own.
     left, right, low = frame["x"] + RULE + PAD, frame["x2"] - RULE - PAD, frame["y2"] - RULE - PAD
+    # The title bar's label, and at its end a path or a message.
+    bar = next(it for it in inside if it["t"] == "TermBar")
+    words = sorted((it for it in under(bar["i"]) if "text" in it and it["a"] > 0.05), key=lambda it: it["x"])
+    may = says(where, words) if "-says-" in where else set()
+    if len(words) > 1:
+        counts["rows"] += 1
+        if abs(words[-1]["end"] - right) > 1:
+            fail("lines", where, "the title bar ends at %g, and the panel's line is at %g" % (words[-1]["end"], right))
+    whole(where, inside, clips, under, may)
+    if "launcher" in where:
+        rows(where, inside, under)
+    # Nothing out of the panel's lines, but for its title bar's own.
     for it in inside:
         if it["i"] in clips or not ("text" in it or "box" in it) or it["y"] <= frame["y"] + 40:
             continue
@@ -356,6 +404,22 @@ def panel(where, scene):
         fail("whole", where, "%g px tall, with %g on the screen" % (frame["y2"] - frame["y"], scene["room"]))
     if frame["x2"] - frame["x"] > 1280 - 2 * GUTTER:
         fail("whole", where, "%g px wide" % (frame["x2"] - frame["x"]))
+
+
+def rows(where, inside, under):
+    """In the launcher the field and each row begin at one distance from their left and end at the same from their right."""
+    ends = set()
+    for it in inside:
+        parts = list(under(it["i"]))
+        if it["t"] == "Field":
+            sign, key = next(i for i in parts if "icon" in i), next(i for i in parts if i["t"] == "Kbd")
+            ends |= {round(sign["x"] - it["x"], 1), round(it["x2"] - key["x2"], 1)}
+        elif it["t"] == "Raised" and abs(it["x2"] - it["x"] - 720) < 0.5:
+            tile, kind = next(i for i in parts if "box" in i), max((i for i in parts if "text" in i), key=lambda i: i["x2"])
+            ends |= {round(tile["x"] - it["x"], 1), round(it["x2"] - kind["end"])}
+            counts["rows"] += 1
+    if max(ends) - min(ends) > 0.51:
+        fail("lines", where, "the field and the rows begin and end %s px from their sides" % " or ".join("%g" % v for v in sorted(ends)))
 
 
 def sheet(where, scene):
@@ -433,7 +497,7 @@ def card(where, scene):
 
 def apart(theme, scenes, lowest):
     """On each screen a message stands clear of the desk's card, as drawn, and of the screen's end."""
-    messages = [s for name, s in scenes.items() if name.startswith("message-")]
+    messages = [s for name, s in scenes.items() if name.startswith("message-") and name != "message-behind"]
     for name, scene in scenes.items():
         if not name.startswith("card-"):
             continue
@@ -536,10 +600,44 @@ def strip(where, bar, there, full):
             fail("lines", where, "the box begins at %g and not at %g, the middle or as near as its neighbours let it" % (box["x"], want))
 
 
+def talk(steps, ended):
+    """Things are said while panels open and close and notices come in. A message has a card, or while a panel is open a
+    place in that one's title bar, never both; a panel that opens or closes ends it. The notices there step aside for a
+    panel until it has closed, and a new one is shown."""
+    before = {"panel": "", "saying": False, "covered": False, "notices": 0, "cards": 0}
+    for step in steps:
+        said = step["said"]
+        what, now, then = said["what"], said["now"], step["then"]
+        where = "state %d, %s" % (step["n"], what + (" " + said["panel"] if what in ("open", "toggle") else ""))
+        want = said["panel"] if what == "open" or what == "toggle" and before["panel"] != said["panel"] else "" if what in ("close", "toggle") else before["panel"]
+        muted = what == "theme" and before["panel"] == "looks"
+        word = "VOLUME %s%%" % said["level"] if what == "say" else "theme DARK"
+        cards = 0 if want and want != before["panel"] else min(4, before["cards"] + (what == "notice"))
+        for wrong, why in (
+                (now["panel"] != want, "the panel is %s, not %s" % (now["panel"] or "none", want or "none")),
+                (want != before["panel"] and now["saying"], "the panel changed and a message goes on"),
+                (what in ("say", "theme") and not muted and (not now["saying"] or now["word"] != word), "%s is not said" % word),
+                (muted and now["saying"] and not before["saying"], "looks shows the theme itself, and it is said as well"),
+                (before["panel"] and not want and not now["covered"], "the panel is taken for gone while it fades"),
+                (now["cards"] != cards, "%d notices on the screen, not %d" % (now["cards"], cards)),
+                (then["covered"] != bool(then["panel"]), "a panel is %s, and the screen counts as %s" % (then["panel"] or "closed", "covered" if then["covered"] else "free")),
+                (not then["panel"] and then["cards"] != then["notices"], "%d notices of %d are back" % (then["cards"], then["notices"]))):
+            if wrong:
+                fail("whole", where, why)
+        for state in (now, then):
+            if state["card"] != (state["saying"] and not state["covered"]) or state["bar"] != (state["saying"] and state["panel"] != "") or state["card"] and state["panel"]:
+                fail("whole", where, "a message with %s has %s and %s in a title bar" % (state["panel"] or "no panel", "a card" if state["card"] else "no card", "a place" if state["bar"] else "none"))
+        counts["talks"] += 1
+        before = then
+    if not ended:
+        fail("whole", "live", "a message does not end")
+
+
 def live(out):
     """The bar and the desk's card, as they come from one state to the next."""
     with open(os.path.join(out, "live.json"), encoding="utf-8") as f:
-        steps = json.load(f)
+        *steps, last = json.load(f)
+    talk(steps, last.get("ended"))
     boxes = collections.defaultdict(list)
     for step in steps:
         ip, name, level, user, rooted = step["box"]
@@ -562,6 +660,15 @@ def live(out):
         gives("live %s %s" % (ip, name), chips, ("user",) * user + ("root",) * rooted)
     if len(steps) < 160:
         fail("", "live", "%d states of 160" % len(steps))
+
+
+def wired():
+    """The windows need a session and are not drawn here: what ties them to what is said is read from their files."""
+    for path, line in (("panels/PanelHost.qml", "item.said = Qt.binding(() => Ui.aside);"), ("osd/Osd.qml", "visible: !Ui.covered && (Ui.saying || card.opacity > 0)"),
+                       ("osd/Owned.qml", 'if (Ui.panel !== "") root.shown = false;'), ("notices/Notices.qml", "visible: Notifs.cards.length > 0 && !Session.locked"), ("notices/Notices.qml", "values: Notifs.cards")):
+        with open(os.path.join(REPO, "shell", path), encoding="utf-8") as f:
+            if line not in f.read():
+                fail("whole", path, "it does not have the line %s" % line)
 
 
 def look(job):
@@ -590,6 +697,9 @@ def look(job):
         elif name.startswith("card-"):
             card(where, scene)
             lowest[name[:-5]] = picture.lowest() - 16
+        elif name == "message-behind.json":
+            if scene["items"]:
+                fail("whole", where, "a card is drawn while a panel is open")
         elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
@@ -601,12 +711,28 @@ def look(job):
         if name.startswith("bar-room-"):
             under = within(scene["items"])
             gives("%s %s" % (theme, name), [(it, list(under(it["i"]))) for it in scene["items"] if "room" in it])
+    # A name's strip is as tall for one name as for the next.
+    tall = collections.defaultdict(set)
+    for scene in (scenes[name] for name in scenes if name.startswith("card-")):
+        by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
+        for it in scene["items"]:
+            if it["t"] == "Raised" and it["p"] in by and by[it["p"]]["t"] == "Plate":
+                tall[next(i["size"] for i in under(it["i"]) if "text" in i)].add(round(it["y2"] - it["y"], 1))
+    for size, high in tall.items():
+        if len(high) > 1:
+            fail("lines", theme, "names of %d px stand on strips %s px tall" % (size, " and ".join("%g" % v for v in sorted(high))))
     # What a scene shows, in the panel's own words. The launcher marks the letters that match.
-    for name, says in (("target-error", "An address first: 10.10.11.42 or box.htb"), ("target-refused", "Not an address: clear the box"), ("target-back", "blackfield"), ("target-again", "old clock"), ("launcher-again", "Back to the old clock")):
-        if not any(re.sub("<[^>]*>", "", it.get("text", "")) == says for it in scenes["panel-" + name]["items"]):
-            fail("still", "%s panel-%s" % (theme, name), "it does not say %s" % says)
+    for name, word in (("target-error", "An address first: 10.10.11.42 or box.htb"), ("target-refused", "Not an address: clear the box"), ("target-back", "network-services-2"), ("target-again", "the old clock"), ("target-first", "The-Longest-Box-Name-That-Fits32"), ("launcher-again", "Back to the old clock")):
+        if not any(re.sub("<[^>]*>", "", it.get("text", "")) == word for it in scenes["panel-" + name]["items"]):
+            fail("still", "%s panel-%s" % (theme, name), "it does not say %s" % word)
+    # Nor does anything in it move for an error.
+    frames = lambda name: [(it["t"], it["x"], it["y"], it["x2"], it["y2"]) for it in scenes["panel-" + name]["items"] if "box" in it]
+    for name in ("target-error", "target-refused", "target-slip"):
+        counts["states"] += 1
+        if frames(name) != frames("target-box"):
+            fail("still", "%s panel-%s" % (theme, name), "the fields and buttons are not where they are without the error")
     # A panel is placed by the height it says it has settled on.
-    for first, *others in (("target-box", "target-rooted", "target-error", "target-refused", "target-back", "target-again"), ("launcher", "launcher-typed", "launcher-nothing", "launcher-again")):
+    for first, *others in (("target-box", "target-rooted", "target-error", "target-refused", "target-slip", "target-back", "target-again", "target-says-volume"), ("launcher", "launcher-typed", "launcher-nothing", "launcher-again")):
         for name in others:
             a, b = scenes["panel-" + first]["settled"], scenes["panel-" + name]["settled"]
             counts["states"] += 1
@@ -629,13 +755,14 @@ def main():
             for wrong, seen_there in pool.map(look, folders):
                 faults.extend(wrong)
                 counts.update(seen_there)
+    wired()
     told = [line for part, line in faults if part in ("", *wanted)]
     for line in told[:40]:
         print("FAIL  " + line)
     if len(told) > 40:
         print("      and %d more" % (len(told) - 40))
     said = {"middle": "%d boxes with their contents in the middle" % counts["boxes"], "lines": "%d rows from line to line" % counts["rows"],
-            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message, %d bars, %d rooms for the box" % (counts["places"], counts["bars"], counts["rooms"]), "still": "%d states in their panel's place, %d one after the other" % (counts["states"], counts["steps"])}
+            "sharp": "%d frames on whole pixels, %d corners closed" % (counts["frames"], counts["corners"]), "whole": "nothing cut or covered, %d places of a message and %d in a panel's title bar, %d turns of what is said, %d bars, %d rooms for the box" % (counts["places"], counts["said"], counts["talks"], counts["bars"], counts["rooms"]), "still": "%d states in their panel's place, %d one after the other" % (counts["states"], counts["steps"])}
     print("%s  %d scenes: %s" % ("FAIL" if told else "ok  ", counts["scenes"], ", ".join(said[p] for p in wanted)))
     return 1 if told else 0
 
