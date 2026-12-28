@@ -393,6 +393,7 @@ python3 verify/rollback.py   # the rollback leaves your own lines alone
 python3 verify/spacing.py    # every gap in the shell is one of the scale's
 python3 verify/centred.py    # labels and icons in the middle, rows on two lines
 python3 verify/printed.py    # one left edge, one column of names, titles that fit
+python3 verify/spiral.py     # each window opens at its place in the spiral
 ```
 
 `centred.py` draws the shell's parts, its panels, the bar, the desk card, the
@@ -403,6 +404,10 @@ was there before. Meanwhile panels open and close, and no message or notice
 may lie under one or over it. The owned stamp needs a session: it was measured
 on virtual screens from 1280x720 to 2560x1440, in both themes, and so was
 everything else.
+
+`spiral.py` starts sways of its own without a screen, opens real windows in
+them and presses the keys at random. After each step it compares every window
+with its place, and with a second sway where the same splits are made by hand.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
 it has, drawn in software, on virtual screens: `flags`, too, was typed there
