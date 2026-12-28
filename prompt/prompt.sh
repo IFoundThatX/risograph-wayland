@@ -76,8 +76,8 @@ if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ]; then
     while IFS= read -r _riso_c; do
         case $_riso_c in
             font=*:size=[1-9]*)
-                _riso_c=${_riso_c##*=}
-                _riso_cell=$(((${_riso_c%%[!0-9]*} * 8 + 5) / 10))
+                _riso_c=${_riso_c#*:size=}
+                case $_riso_c in [1-9]*) _riso_cell=$(((${_riso_c%%[!0-9]*} * 8 + 5) / 10)) ;; esac
                 break ;;
         esac
     done < "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"

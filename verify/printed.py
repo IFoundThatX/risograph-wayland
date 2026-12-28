@@ -488,6 +488,15 @@ def titles():
                     want = shortened(name, text, room(columns, points), folder)
                     if title != want:
                         fail("%s at %d points, %d columns: a title is not %s" % (shell, points, columns, want), title)
+            # A font line of someone's own: the first size in it counts, or a letter is taken for 10 px. Nothing is said of it.
+            for font, wide in (("JetBrains Mono:size=16:weight=bold,Noto Color Emoji:size=9", 13), ("A:size=,B:size=9", 10), ("A:pixelsize=22", 10)):
+                write(top + "/config/foot/foot.ini", "font=%s\n" % font)
+                p = subprocess.run([shell, "--norc" if shell == "bash" else "-f", "-i"], input=(". '%s/prompt/prompt.sh'; echo \"cell=$_riso_cell\"\nexit\n" % REPO).encode(),
+                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+                out, count = p.stdout.decode(errors="replace"), count + 1
+                if "cell=%d\n" % wide not in out or re.search("error|bad math|expected", out):
+                    fail("%s: font=%s is not read as letters of %d px" % (shell, font, wide), out)
+            write(top + "/config/foot/foot.ini", "font=JetBrains Mono:size=32\n")
             # The size is 32 now: a command that is typed, and the folder it is typed in.
             for columns in (24, 47, 90):
                 ours, its = pty.openpty()
