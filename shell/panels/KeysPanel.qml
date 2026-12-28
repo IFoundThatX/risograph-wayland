@@ -5,7 +5,8 @@ import qs.ui
 
 // Every key binding, read from the installed keys.conf and then your
 // ~/.config/sway/config.d/*.conf: a `## Group: What` line describes the
-// bindsym under it, `##! Group: What = KEYS` a family.
+// bindsym under it, `##! Group: What = KEYS` a family, and `##! Group: What`
+// is a caption beside the group's name.
 Sheet {
     id: root
 
@@ -49,6 +50,7 @@ Sheet {
     // unbindsym takes it away; bindings inside a mode { } are not listed.
     function parse(text: string): void {
         const entries = [];
+        const captions = {};
         const live = {};
         let pending = null;
         let inMode = false;
@@ -72,6 +74,8 @@ Sheet {
                 pending = null;
                 continue;
             }
+            m = line.match(/^##!\s*([^:]+):\s*(.+)$/);
+            if (m) captions[m[1].trim()] = m[2].trim();
             m = line.match(/^##\s*([^:!]+):\s*(.+)$/);
             if (m) {
                 pending = { group: m[1].trim(), what: m[2].trim() };
@@ -100,7 +104,7 @@ Sheet {
         for (const e of entries) {
             if (e.dead) continue;
             if (!byName[e.group]) {
-                byName[e.group] = { name: e.group, rows: [] };
+                byName[e.group] = { name: e.group, caption: captions[e.group] || "", rows: [] };
                 out.push(byName[e.group]);
             }
             const rows = byName[e.group].rows;
@@ -192,7 +196,7 @@ Sheet {
             return col.map(g => {
                 const at = give.indexOf(g);
                 const more = at < 0 ? 0 : Math.floor((at + 1) * spare / give.length) - Math.floor(at * spare / give.length);
-                return { name: g.name, rows: g.rows.map((r, i) => ({ what: r.what, keys: r.keys, gap: i === 0 ? nameGap + more : lineGap })) };
+                return { name: g.name, caption: g.caption, rows: g.rows.map((r, i) => ({ what: r.what, keys: r.keys, gap: i === 0 ? nameGap + more : lineGap })) };
             });
         });
     }
@@ -226,6 +230,12 @@ Sheet {
                             Meta {
                                 text: group.modelData.name
                                 color: Theme.red
+
+                                Meta {
+                                    x: rows.width - width
+                                    width: Math.min(implicitWidth, rows.width - parent.implicitWidth - Theme.gutter)
+                                    text: group.modelData.caption
+                                }
                             }
                             Repeater {
                                 model: group.modelData.rows

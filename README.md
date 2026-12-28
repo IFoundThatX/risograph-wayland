@@ -35,7 +35,9 @@ its address, its name and how long you have been at it.
   when not. When one closes, its neighbour takes the room back and the others
   stay where they are. `SUPER B` or `V` picks the side of the next one by
   hand; `SUPER W` puts them all in tabs, `SUPER S` in a stack, and `SUPER E`
-  brings the spiral back.
+  gives each its place back, with the size it had. No window is too small to
+  be halved: at 1280x800 the sixth terminal is down to one line, so take the
+  next workspace before that.
 - **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), the key sheet
   (`SUPER F1`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
   them work from the keyboard; `Esc` closes. The launcher marks the letters
@@ -218,7 +220,7 @@ ones for the job:
 | `SUPER F` | fullscreen |
 | `SUPER B` / `V` | the next window opens beside this one / under it |
 | `SUPER W` / `S` | all windows in tabs / in a stack |
-| `SUPER E` | toggle the split; from tabs or a stack, back to the spiral |
+| `SUPER E` | turn the split this window is in, not those inside it; out of tabs or a stack, back to how they stood |
 | `SUPER F1` | the key sheet |
 
 Rebind anything in `~/.config/sway/config.d/` (`unbindsym` first, then
