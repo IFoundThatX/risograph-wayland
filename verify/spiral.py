@@ -50,6 +50,7 @@ WALKS, STEPS = int(os.environ.get("WALKS", "24")), int(os.environ.get("STEPS", "
 FROM = int(os.environ.get("FROM", "1"))
 JOBS = int(os.environ.get("JOBS", str(max(2, min(8, (os.cpu_count() or 2) // 2)))))
 SHORT = {"splith": "H", "splitv": "V", "tabbed": "T", "stacked": "S"}
+GROUPS = ("tabbed", "stacked")
 BELOW, BESIDE = "_spiral_below", "_spiral_beside"
 
 
@@ -96,7 +97,7 @@ class Client:
         self.registry = registry = self.new("registry")
         self.send(1, 1, registry)
         self.sync()
-        self.mouse = None
+        self.mouse, self.locked = None, False
         self.compositor, self.shm, self.base, self.seat, self.layers, self.locker, self.output, self.scaler, keyboards = (
             self.bind(registry, name, version) for name, version in (
                 ("wl_compositor", 4), ("wl_shm", 1), ("xdg_wm_base", 1), ("wl_seat", 1),
@@ -295,7 +296,7 @@ class Client:
     def unlock_screen(self):
         with self.lock:
             lock, role, surface = self.lock_parts
-            self.kind[role] = None
+            self.kind[role], self.locked = None, False
             self.send(lock, 2)
             self.send(role, 0)
             self.send(surface, 0)
@@ -403,8 +404,9 @@ def text(node):
 
 def stands(node):
     """How the windows of a node stand to each other, without the levels that
-    hold only one thing."""
-    while len(node["nodes"]) == 1:
+    hold only one thing. Tabs with one tab, and that a group, are to be seen:
+    there is one more bar."""
+    while len(node["nodes"]) == 1 and not (node["layout"] in GROUPS and node["nodes"][0]["nodes"]):
         node = node["nodes"][0]
     return node.get("app_id") or SHORT.get(node["layout"], "?") + "(" + " ".join(stands(kid) for kid in node["nodes"]) + ")"
 
@@ -423,15 +425,16 @@ def way(room):
 
 def drags(r, space, shown):
     """A drag at random: how, which window, onto which, and where in it (parts
-    of 160: near its edges, or in the middle). None for the two that sway
-    itself cannot take: to resize what fills the screen (see `waits`), and to
+    of 160: near its edges, or in the middle; never just between two halves of
+    a title bar, where a pixel decides). None for the two that sway itself
+    cannot take: to resize what fills the screen (see `waits`), and to
     drop the tab of a whole group on a window deep in that group, which ends
     sway 1.10."""
     how = r.choice(("move", "move", "title", "size"))
     drag = (how, r.choice(shown), r.choice(shown),
-            r.choice(((6, 80), (154, 80), (80, 8), (80, 152), (80, 80), (r.randrange(160), r.randrange(160)))))
+            r.choice(((6, 80), (154, 80), (93, 8), (80, 152), (80, 80), (r.randrange(1, 160, 2), r.randrange(160)))))
     if how == "size" and any(node["fullscreen_mode"] for node in every(space) if node is not space) or how == "title" and any(
-            kid["nodes"] for node in every(space) if node["layout"] in ("tabbed", "stacked") for kid in node["nodes"]):
+            kid["nodes"] for node in every(space) if node["layout"] in GROUPS for kid in node["nodes"]):
         return None
     return drag
 
@@ -631,6 +634,9 @@ class Desk:
             found.append("a split has the focus, and no window")
         if space and node is space and names(space) and space["name"] != self.whole:
             found.append("the workspace has the focus, and no window")
+        if (space and node["focused"] and space["nodes"] and space["layout"] in GROUPS
+                and not any(other["fullscreen_mode"] for other in every(space) if other is not space)):
+            found.append("the workspace is in tabs itself, and no key gets it out")
         if space and node is not space and (node["type"] == "floating_con" or node in leaves(space)):
             if node["type"] == "floating_con":
                 node = next((leaf for leaf in leaves(space) if leaf["app_id"] == self.last(space)), None)
@@ -665,7 +671,7 @@ class Desk:
             tree = self.tree()
             naps = self.naps()
             self.read_events()
-            self.floated |= {node["app_id"] for node in every(tree) if node["type"] == "floating_con" and node.get("app_id")}
+            self.floated |= {name for node in every(tree) if node["type"] == "floating_con" for name in names(node)}
             left = self.unrest(tree) if self.helper else []
             looks = looks + 1 if calm == (tree, naps) else 0
             if not left and naps is not None and looks == 2:
@@ -803,7 +809,7 @@ class Model:
             return by(node)
         if node is None or isinstance(node, str):
             return node
-        if node[0] in ("tabbed", "stacked"):
+        if node[0] in GROUPS:
             kids = [kid for kid in node[1:] for kid in ([kid] if kid != name else by(kid, node))]
             return [node[0], *kids] if kids else None
         first, second = (self.change(kid, name, by) for kid in node[1:])
@@ -813,7 +819,9 @@ class Model:
         node = self.spaces.get(space)
         if node is None:
             self.spaces[space] = name
-        elif not isinstance(node, str) and node[0] in ("tabbed", "stacked"):
+        elif node in (["tabbed"], ["stacked"]):     # they wait for their first window
+            self.spaces[space] = [*node, name]
+        elif not isinstance(node, str) and node[0] in GROUPS:
             self.spaces[space] = self.change(node, last, lambda window, _: [window, name])
         else:
             direction = direction or way(self.rooms(node, room)[last])
@@ -869,7 +877,7 @@ class Walk:
 
     def grouped(self, space):
         node = self.model.spaces.get(space)
-        return isinstance(node, list) and node[0] in ("tabbed", "stacked")
+        return isinstance(node, list) and node[0] in GROUPS
 
     def check(self, focus=None):
         """What there is against what there must be."""
@@ -927,15 +935,16 @@ class Walk:
         if self.grouped(space["name"]) and node["type"] == "floating_con":
             self.arrived = last
         tree = self.check(focus=last)
-        if count == 1 and once and not self.grouped(space["name"]):
-            # Drawn once, at its place; one other window made room.
+        if count == 1 and once:
+            # Drawn once, at its place; one other window made room, or in tabs
+            # and a stack all of them.
             sizes = {name: sizes[len(drawn.get(name, [])):] for name, sizes in desk.drawn().items()}
             # A size that does not divide evenly may be rounded the other way:
             # one pixel for a window that has no part in it.
-            here = names(spaces(tree)[space["name"]])
+            here = set() if self.grouped(space["name"]) else names(spaces(tree)[space["name"]])
             moved = {name: new for name, new in sizes.items() if new and name in here and name not in (last, split)
                      and not (len(new) == 1 and drawn[name] and near(new[0], drawn[name][-1], 1))}
-            if len(sizes[last]) != 1 or moved or len(sizes.get(split, [])) > 1:
+            if any(len(sizes[name]) > 1 for name in sizes) or not sizes[last] or moved:
                 raise Wrong(f"{last} was drawn at {sizes[last]}, {split} at {sizes.get(split)}, others {moved}\n      {show(tree)}")
         return tree
 
@@ -955,6 +964,9 @@ class Walk:
 
     def go(self, space):
         self.said.append(f"workspace {space}")
+        home = self.desk.at(self.desk.rest())[0]["name"]
+        if str(space) != home and self.grouped(home) and not self.model.names(self.model.spaces[home]):
+            self.model.spaces.pop(home)         # it is empty: sway forgets it, tabs and all
         self.desk.press(f"super {space}")
         return self.check()
 
@@ -1016,9 +1028,11 @@ class Walk:
     def toggle(self):
         tree = self.desk.rest()
         space, node = self.desk.at(tree)
-        name, home, desk = node["app_id"], space["name"], self.desk
-        self.said.append(f"SUPER e on {name}")
-        if self.grouped(home):
+        name, home, desk = node.get("app_id"), space["name"], self.desk
+        self.said.append(f"SUPER e on {name or 'an empty workspace'}")
+        if not name:
+            self.model.spaces.pop(home, None)
+        elif self.grouped(home):
             self.model.spaces[home] = self.model.back(home, self.room(home, tree))
         elif name in desk.hand or self.model.spaces[home] == name:
             now = desk.hand.get(name) or way(self.room(home, tree))
@@ -1032,14 +1046,14 @@ class Walk:
         tree = self.desk.rest()
         space, node = self.desk.at(tree)
         self.said.append(f"SUPER {key}")
-        tabs = self.model.names(self.model.spaces[space["name"]])
+        tabs = self.model.names(self.model.spaces.get(space["name"]))
         for name in tabs:
             self.desk.hand.pop(name, None)
         if not self.grouped(space["name"]):
-            self.model.before[space["name"]] = self.model.spaces[space["name"]]
+            self.model.before[space["name"]] = self.model.spaces.get(space["name"])
         self.model.spaces[space["name"]] = [{"w": "tabbed", "s": "stacked"}[key], *tabs]
         self.desk.press(f"super {key}")
-        return self.check(focus=node["app_id"])
+        return self.check(focus=node.get("app_id"))
 
     def front(self):
         """The tab you are on is moved to the first place."""
@@ -1126,12 +1140,14 @@ class Walk:
             can = can[2:]
         if here:
             can += [("focus", 4), ("shut", 3 + len(here) / 2)]
+        else:
+            can += [("group", 1.5)] + [("toggle", 1)] * self.grouped(home)
         if name:
             can += [("send", 1), ("float", 1), ("beside", 1)]
         if on and not self.grouped(home):
             can += [("by hand", 1), ("toggle", 1)] + [("group", 1)] * (not single) + [("cover", .8), ("lock", .5)] * (len(tiled) < 7)
         elif on:
-            can += [("toggle", 3)]
+            can += [("toggle", 3), ("lock", .5)]
         what = r.choices([one for one, _ in can], [weight for _, weight in can])[0]
         if what == "open": self.open()
         elif what == "burst": self.open(count := r.randint(2, 4), pauses=moments(r, count))
@@ -1385,7 +1401,8 @@ def wild(seed):
                     act(there, what)
                     alone = [one["nodes"][0] for one in every(space) if len(one["nodes"]) == 1 and one["layout"] in ("splith", "splitv")]
                     if what in ("super b", "super v") or what == "super e" and alone and (node is space or node["id"] == alone[-1]["id"]):
-                        desk.hand |= {key(one): "?" for one in every(space)}
+                        # Of a whole workspace sway makes a new group for it.
+                        desk.hand |= {key(one): "?" for one in (*every(space), *every(desk.tree()))}
                 desk.there(there)
                 desk.rest()
         except Wrong as error:
@@ -1636,7 +1653,11 @@ def twins(seed, plan=None):
     with Desk() as desk, Desk(helper=None, native=True) as plain:
         def tabs(space, node):
             """Is it a tab? A window dropped on a title bar makes some."""
-            return any(node in one["nodes"] and one["layout"] in ("tabbed", "stacked") for one in every(space))
+            return any(node in one["nodes"] and one["layout"] in GROUPS for one in every(space))
+
+        def bar(space, node):
+            """Is there a bar with one tab over the group that it is in?"""
+            return any(node in list(every(one)) and one["layout"] in GROUPS and len(one["nodes"]) == 1 for one in every(space))
 
         def tidy():
             """What closing and moving leave behind goes there too, and the
@@ -1650,6 +1671,14 @@ def twins(seed, plan=None):
                     plain.command(f"[con_id={node['id']}] split none")
                 if not alone:
                     break
+            space, node = plain.at(plain.tree())
+            if space["nodes"] and space["layout"] in GROUPS:
+                # Tabs that the workspace is itself become a group in it.
+                one = f"[con_id={space['nodes'][0]['id']}]"
+                there, back = ([], []) if node is space else (
+                    ["mark --add y", f"{one} focus parent"], ["[con_mark=y] focus", "unmark y"])
+                plain.command("; ".join([*there, f"layout split{way(box(space))}", *back,
+                                         f"{one} layout {space['layout'].replace('stacked', 'stacking')}"]))
             plain.read_events()
             space, node = plain.at(plain.tree())
             if (node["type"] == "con" and node["nodes"] and plain.seen and plain.seen[0] not in [leaf["app_id"] for leaf in leaves(node)]
@@ -1721,7 +1750,8 @@ def twins(seed, plan=None):
             if what in ("super shift 1", "super shift 2"):      # what sway makes of a group has no twin (see `waits`)
                 return not (group or whole) and what
             if what in ("super b", "super v", "super e"):       # from tabs to the spiral is riso-spiral's own
-                return not (group or whole or node["type"] != "con" or what == "super e" and tabs(space, node)) and what
+                return not (group or whole or node["type"] != "con"
+                            or what == "super e" and (tabs(space, node) or bar(space, node))) and what
             return what
 
         try:
@@ -1781,11 +1811,11 @@ def peeks(seed):
     r, said, count = random.Random(seed), [], 0
 
     def tabs(space):
-        return [one for one in every(space) if one["layout"] in ("tabbed", "stacked")]
+        return [one for one in every(space) if one["layout"] in GROUPS]
 
     def see(desk):
         """How they stand, where, which of them you see, and who has the
-        keyboard; and if one is smaller than what a size can be set to. A tab
+        keyboard; and if one is not larger than what a size can be set to. A tab
         that is a split counts as new to sway when it is made again: then
         another one of these tabs may be in front."""
         tree = desk.rest()
@@ -1793,7 +1823,7 @@ def peeks(seed):
         fronts = not any(kid["nodes"] for one in tabs(space) for kid in one["nodes"])
         return (stands(space), {leaf["app_id"]: box(leaf) for leaf in leaves(space)},
                 [leaf["app_id"] for leaf in leaves(space) if leaf["visible"] and fronts], node.get("app_id")), any(
-                    box(one)[2] < 100 or box(one)[3] < 60 for one in every(space) if one is not space)
+                    box(one)[2] <= 100 or box(one)[3] <= 60 for one in every(space) if one is not space)
 
     def same(one, other, what, by=5, seen=True):
         """What was measured to a pixel in a small room may be some more off
@@ -1863,6 +1893,7 @@ def peeks(seed):
             if gone:
                 do("close", *gone)
                 do("focus", r.choice(there))
+            lone = any(len(one["nodes"]) == 1 for one in tabs(other.at(other.rest())[0]))
             trade = r.random() < .3 and len(there) > 1
             if trade:
                 at = r.randrange(len(there) - 1)
@@ -1880,10 +1911,15 @@ def peeks(seed):
             small, left = small or one_small or two_small, tabs(other.at(other.tree())[0])
             # sway keeps tabs with one left, this does not. And when tabs are all
             # that is left, SUPER E is to leave them.
-            if not (small or two[0][0] in "TS" or any(len(one["nodes"]) == 1 for one in left)):
+            if not (small or lone or two[0][0] in "TS"):
                 # To close or to trade one may bring another of some tabs to the front.
                 same(one, two, "in tabs, and where they stand", seen=not (gone or trade))
-            if small or left:
+            # Once in tabs all of it stands in a group of its own. Where one
+            # window was left alone in between that one is gone: then a drop
+            # at the edge and a move out of the row find one place less.
+            around = {(space["layout"], [bool(kid["nodes"]) for kid in space["nodes"]] == [True])
+                      for space, _ in (one.at(one.tree()) for one in (desk, other))}
+            if small or left or len(around) > 1:
                 do("close", *one[1])
             else:
                 for name in r.sample(sorted(one[1]), len(one[1])):
@@ -1895,7 +1931,7 @@ def peeks(seed):
                     step()
                 space, node = desk.at(desk.rest())
                 own = [kid["app_id"] for one in every(space) if one["layout"] in ("splith", "splitv") for kid in one["nodes"] if kid.get("app_id")]
-                if not own:                         # nothing, or nothing but tabs
+                if not own or stands(space)[0] in "TS":     # nothing, or tabs around it all
                     continue
                 if node.get("app_id") not in own:
                     do("focus", own[0])
@@ -1913,6 +1949,13 @@ def groups(_):
             desk.there(names(desk.tree()) | {desk.new().name})
             desk.rest()
 
+    def split(desk, *keys):
+        """The window you are on, by hand, and what is pressed after it."""
+        desk.hand[desk.at(desk.tree())[1]["app_id"]] = "?"
+        for key in keys:
+            desk.press("super " + key)
+            desk.rest()
+
     with Desk() as desk:
         def now(what, want, focus):
             space, node = desk.at(desk.rest())
@@ -1922,7 +1965,7 @@ def groups(_):
         # Tabs of your own for the second window, and one more in them. All of
         # it in tabs, and one more there: it goes to its neighbour's tabs.
         new(desk, 2)
-        desk.press("super b", "super w")
+        split(desk, "b", "w")
         new(desk)
         now("tabs inside the spiral", "H(w1 T(w2 w3))", "w3")
         before = desk.boxes()
@@ -1954,6 +1997,43 @@ def groups(_):
         desk.press("super w", "super 2", "super e")
         now("the first one", "H(w5 H(w6 w7))", "w7")
 
+    # A split in one of your own tabs has less room than they have, by their
+    # title bars: it comes back with the sizes it had.
+    for letter, tabs in ("w", "T"), ("s", "S"):
+        with Desk() as desk:
+            new(desk, 2)
+            split(desk, "b", letter)
+            new(desk)
+            split(desk, "v")
+            new(desk)
+            desk.press("super r", *"kkkkkk", "super r")
+            now("a split in a tab", f"H(w1 {tabs}(w2 V(w3 w4)))", "w4")
+            before = desk.boxes()
+            for _ in range(3):
+                desk.press("super w", "super e")
+                now("SUPER W and E", f"H(w1 {tabs}(w2 V(w3 w4)))", "w4")
+            # Picked with SUPER A, it alone goes into tabs in that tab and back.
+            desk.press("super a", "super w")
+            now("SUPER A and W", f"H(w1 {tabs}(w2 T(w3 w4)))", None)
+            desk.press("super e")
+            now("SUPER E", f"H(w1 {tabs}(w2 V(w3 w4)))", None)
+            after = desk.boxes()
+            if any(not near(after[name], before[name], 1) for name in before):
+                raise Wrong(f"a split in a tab came back as {after}, not {before}")
+    # Six title bars in a stack leave a room that is still a bit higher than
+    # wide: a window that comes from elsewhere goes under the last one there.
+    with Desk() as desk:
+        new(desk, 2)
+        split(desk, "b", "s")
+        new(desk, 5)
+        split(desk, "b")
+        new(desk)
+        desk.press("super r", *"llllllllllll", "super r", "super 2")
+        desk.rest()
+        new(desk)
+        desk.press("super shift 1", "super 1")
+        now("one sent into a split in a stack", "H(w1 S(w2 w3 w4 w5 w6 H(w7 V(w8 w9))))", "w9")
+
     # A window that was in tabs, and is moved out of its split later, gets as
     # much of the row as one that never was in them.
     for last in ("w1", "w5"):
@@ -1971,7 +2051,99 @@ def groups(_):
                 one, two = desk.boxes(), other.boxes()
                 if any(not near(one[key], two[key], 3) for key in two):
                     raise Wrong(f"{name} moved out of its split, with {last} in front of the tabs before: {one}, not {two}")
-    return 14
+
+    # sway keeps a share of the width and one of the height for each window and
+    # each split. The one that does not count where they stand counts when they
+    # move out: SUPER E leaves none, not from before the tabs (here one narrow
+    # window gives its width to a split), and not from while it was at work.
+    for name, steps, want, way in (
+            ("w3", [2, "w1", *"h" * 20, "e", "w2", 1, "w1", 1, "w3", "w e", "close w2", "shift l"], "H(w4 w1 w3)", 2),
+            ("w4", [4, *"k" * 6, "w e", "shift j"], "H(w1 V(w2 w3 w4))", 3)):
+        with Desk() as desk:
+            for step in steps:
+                if isinstance(step, int):
+                    new(desk, step)
+                elif step in names(desk.tree()):
+                    desk.focus(step)
+                elif step.startswith("close"):
+                    desk.shut(step.split()[1])
+                elif step in "hk":
+                    desk.press("super r", step, "super r")
+                else:
+                    desk.press(*("super " + key for key in ([step] if "shift" in step else step.split())))
+                desk.rest()
+            now(f"{name} moved out", want, name)
+            row = [box[way] for key, box in desk.boxes().items() if key != "w1" or way == 2]
+            if max(row) - min(row) > 2:
+                raise Wrong(f"{name} moved out of its split has an old share: {desk.boxes()}")
+    return 29
+
+
+# Tabs or a stack around all there is, whoever made them, and the way out: a
+# number of windows that open, keys (with SUPER), or what there must be then.
+BARS = (
+    # On an empty workspace SUPER W is for the windows to come.
+    (["w", 3, "T(w1 w2 w3)", "s", "S(w1 w2 w3)", "e", "H(w1 V(w2 w3))", 1, "H(w1 V(w2 H(w3 w4)))"]),
+    (["s", 1, "e", 2, "H(w1 V(w2 w3))"]),
+    (["w", "e", 2, "H(w1 w2)"]),
+    (["w", 2, "close w1", "close w2", 2, "H(w3 w4)"]),
+    # Of two windows one is dropped on the title bar of the other.
+    ([2, "drop w2 w1", "T(w1 w2)", "e", "H(w1 w2)", 1, "H(w1 V(w2 w3))"]),
+    ([2, "drop w2 w1", "close w1", "close w2", 2, "H(w3 w4)"]),
+    # The windows open while the launcher has the keyboard, or behind the lock.
+    (["w", "panel", 2, "e", "H(w1 w2)", "panel", 1, "H(w1 V(w2 w3))"]),
+    (["w", "lock", 2, "lock", "T(w1 w2)", "e", "H(w1 w2)"]),
+    # A tab holds a split, and the other tabs close: a bar with one tab. It
+    # goes with the first of the three keys.
+    ([2, "w", "v", 1, "close w1", "T(V(w2 w3))", "e", "V(w2 w3)", "e", "H(w2 w3)"]),
+    ([2, "w", "v", 1, "close w1", "w", "T(w2 w3)", "e", "V(w2 w3)"]),
+    ([2, "w", "v", 1, "close w1", "s", "S(w2 w3)", "e", "V(w2 w3)"]),
+    # From that split you pick the tabs around it.
+    ([2, "w", "v", 1, "a", "a", "e", "H(w1 V(w2 w3))"]),
+    # The keys come before riso-spiral had a look at the windows.
+    (["w", "wait", 2, "e", "wait", "H(w1 w2)"]),
+)
+
+
+def bars(number):
+    """No bar is there to stay: what SUPER E and the other two make of it."""
+    said, panel, waits = [], None, False
+    with Desk() as desk:
+        for step in BARS[number]:
+            said.append(str(step))
+            what, *those = str(step).split()
+            if isinstance(step, int):
+                for _ in range(step):
+                    desk.there(names(desk.tree()) | {desk.new().name})
+                    waits or desk.rest()
+            elif "(" in step:
+                space, node = desk.at(desk.rest())
+                last = max(names(space), key=lambda name: int(name[1:]))
+                if (stands(space), node.get("app_id") or [leaf["app_id"] for leaf in leaves(node)][-1]) != (step, last):
+                    raise Wrong(f"{text(space)}, not {step} with the focus on {last}\n      after: {', '.join(said)}")
+            elif what == "close":
+                desk.shut(*those)
+            elif what == "drop":
+                desk.drag("title", *those, (80, 4))
+            elif what == "panel":
+                panel = desk.client.close_panel(panel) if panel else desk.client.panel()
+                desk.until(lambda: bool(panel) != any(node["focused"] for node in every(desk.tree())), "the panel has the keyboard, or not")
+            elif what == "lock":
+                if desk.client.locked:
+                    desk.client.unlock_screen()
+                else:
+                    desk.client.lock_screen()
+                    desk.until(lambda: desk.client.locked, "the screen is locked")
+            elif what == "wait":
+                with open(desk.pid_file) as file:
+                    os.kill(int(file.read()), signal.SIGCONT if waits else signal.SIGSTOP)
+                waits = not waits
+            else:
+                if what == "v":
+                    desk.hand[desk.at(desk.tree())[1]["app_id"]] = "v"
+                desk.press("super " + step)
+                waits or desk.rest()
+    return len(said)
 
 
 def stand_in(tree, event):
@@ -2188,7 +2360,7 @@ PARTS = {
               (walk, range(FROM, FROM + WALKS))],
     "rest": [(wild, range(FROM, FROM + WALKS))],
     "waits": [(waits, [0])],
-    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (groups, [0]),
+    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (groups, [0]), (bars, range(len(BARS))),
              (peeks, range(FROM, FROM + WALKS))],
     "holds": [(kept, [0]), (remains, [("left", True), ("left", False), ("right", True)]),
               (still, range(FROM, FROM + WALKS))],

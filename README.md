@@ -379,6 +379,10 @@ They live in `~/.config/risograph/settings`.
   tries again, `SUPER W`, `S` and `E` do what they do in plain sway: they
   change the row or column you are in, not all windows. `riso doctor` says
   whether it runs.
+- **A window opens or lands where you did not expect it.** Dropped on the
+  title bar of another one, a window makes tabs with it: `SUPER E` takes them
+  apart. And after `SUPER A`, which picks the whole group around a window,
+  the next one opens beside or under that group, as one more column or row.
 - If the shell dies while the screen is locked, sway keeps the screen
   locked; the shell comes back and takes the lock again, or `swaylock` does
   if the shell keeps failing. `SUPER Esc` locks with `swaylock` too when the
