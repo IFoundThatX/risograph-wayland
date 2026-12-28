@@ -3,7 +3,7 @@ import qs.services
 
 // .input: a raised text field; focus turns the frame and its shadow cyan,
 // an invalid value red. The site's selection: yellow ink under near-black
-// type.
+// type. A text too long for it, as a whole IPv6 address is, is set smaller.
 Raised {
     id: root
 
@@ -55,7 +55,7 @@ Raised {
         selectedTextColor: Theme.stampInk
         selectByMouse: true
         font.family: root.mono ? Theme.mono : Theme.sans
-        font.pixelSize: Theme.sizeText
+        font.pixelSize: full.advanceWidth > width - Theme.hair ? Theme.sizeSmall : Theme.sizeText
         font.weight: root.mono ? Theme.bold : Font.Medium
         cursorDelegate: Caret {
             width: Theme.hair
@@ -63,6 +63,14 @@ Raised {
             blinking: input.activeFocus
         }
         onAccepted: root.accepted()
+    }
+    // What is typed, at its usual size. The caret stands after it.
+    TextMetrics {
+        id: full
+        text: input.text
+        font.family: input.font.family
+        font.weight: input.font.weight
+        font.pixelSize: Theme.sizeText
     }
     Label {
         id: empty

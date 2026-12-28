@@ -369,10 +369,11 @@ def whole(where, inside, clips, under, may=()):
     """Nothing cut but what may be, nothing over another."""
     faces = [it for it in inside if "box" in it]
     words = [it for it in inside if "text" in it and it["i"] not in clips and not it.get("tilt")]
-    if "long" not in where:
-        for it in words:
-            if it.get("cut") and it["i"] not in may:
-                fail("whole", where, "%s is cut" % it["text"])
+    for it in words:
+        if it.get("cut") and it["i"] not in may and "long" not in where:
+            fail("whole", where, "%s is cut" % it["text"])
+        if it["t"] == "QQuickTextInput" and it["end"] > it["x2"] + 0.5:
+            fail("whole", where, "%s does not fit its field" % it["text"])
     spots = [(it["x"], it["base"] - it["cap"] if it["lines"] == 1 else it["y"], it.get("end", it["x2"]), it["base"] if it["lines"] == 1 else it["y2"], it) for it in words]
     for n, (ax, ay, ax2, ay2, a) in enumerate(spots):
         for bx, by, bx2, by2, b in spots[n + 1:]:
