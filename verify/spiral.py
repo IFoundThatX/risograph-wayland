@@ -18,12 +18,14 @@
           over
   keys    a walk of keys and drags leaves the windows where a sway without
           riso-spiral has them, with the same splits made by hand before each
-          opening
+          opening; and out of tabs or a stack they come back to where they
+          would be had they never gone in, with the sizes you gave them
   holds   after each step of a walk a change of theme and new titles in all
           windows move nothing, and the focus stays where it is; and to press
           the mouse on a window that has just closed does not end sway
   lives   riso session brings a killed riso-spiral back, has one at a time,
-          and leaves none when sway has ended
+          and leaves none when sway has ended; one that cannot run is given
+          up in so many words, and its keys do what sway has for them
 
 It needs sway and nothing else: each run starts one of its own without a
 screen, in a temporary folder. The windows, the panel, the lock, the keyboard
@@ -399,6 +401,14 @@ def text(node):
     return SHORT.get(node["layout"], "?") + star + marks + "(" + " ".join(text(kid) for kid in node["nodes"]) + ")" + floating
 
 
+def stands(node):
+    """How the windows of a node stand to each other, without the levels that
+    hold only one thing."""
+    while len(node["nodes"]) == 1:
+        node = node["nodes"][0]
+    return node.get("app_id") or SHORT.get(node["layout"], "?") + "(" + " ".join(stands(kid) for kid in node["nodes"]) + ")"
+
+
 def show(tree):
     return "   ".join(f"{name}: {text(space)}" for name, space in spaces(tree).items())
 
@@ -524,6 +534,21 @@ class Desk:
 
     def __exit__(self, *_):
         self.close()
+
+    def ours(self, word):
+        """The processes of this desk that have a word in their command."""
+        found = []
+        for path in glob.glob("/proc/[0-9]*"):
+            try:
+                with open(path + "/environ", "rb") as env, open(path + "/cmdline", "rb") as line:
+                    if self.dir.encode() in env.read() and word in line.read().replace(b"\0", b" ").decode(errors="replace"):
+                        found.append(int(path[6:]))
+            except OSError:
+                pass                # not ours, or gone by now
+        return found
+
+    def marks(self):
+        return [mark for node in every(self.tree()) for mark in node.get("marks", [])]
 
     def alive(self):
         """sway runs, and riso-spiral if it did (`lives` starts its own)."""
@@ -1729,6 +1754,139 @@ def twins(seed, plan=None):
     return len(said)
 
 
+def peeks(seed):
+    """Tabs and a stack are only another look at the windows. On one desk you
+    go into them, close some, move one, open others and come back; on the
+    other you came back at once and do the same where they stand. Then they
+    lie at the same places, with the sizes that you gave them by hand."""
+    r, said, count = random.Random(seed), [], 0
+
+    def tabs(space):
+        return [one for one in every(space) if one["layout"] in ("tabbed", "stacked")]
+
+    def see(desk):
+        """How they stand, where, which of them you see, and who has the
+        keyboard; and if one is smaller than what a size can be set to. A tab
+        that is a split counts as new to sway when it is made again: then
+        another one of these tabs may be in front."""
+        tree = desk.rest()
+        space, node = desk.at(tree)
+        fronts = not any(kid["nodes"] for one in tabs(space) for kid in one["nodes"])
+        return (stands(space), {leaf["app_id"]: box(leaf) for leaf in leaves(space)},
+                [leaf["app_id"] for leaf in leaves(space) if leaf["visible"] and fronts], node.get("app_id")), any(
+                    box(one)[2] < 102 or box(one)[3] < 62 for one in every(space) if one is not space)
+
+    def same(one, other, what, by=5, seen=True):
+        """What was measured to a pixel in a small room may be some more off
+        in a large one."""
+        if (one[0] != other[0] or seen and one[2] != other[2] or one[3] != other[3]
+                or not all(near(one[1][name], other[1][name], by) for name in one[1])):
+            raise Wrong(f"{what}:\n      {one}\n      {other}")
+
+    with Desk() as desk, Desk() as other:
+        def do(what, *words, on=(desk, other)):
+            """The same on both, or on one. New windows have the same names."""
+            said.append(" ".join(map(str, (what, *words))))
+            for one in on:
+                if what == "open":
+                    one.there(names(one.tree()) | {one.new().name})
+                elif what == "trade":           # of a command sway tells nobody: a key does
+                    one.command(f'[app_id="^{words[0]}$"] mark x; [app_id="^{words[1]}$"] swap container with mark x; unmark x')
+                    one.press("super r", "super r")
+                else:
+                    {"close": one.shut, "focus": one.focus, "press": one.press, "drag": one.drag}[what](*words)
+                one.rest()
+
+        def step():
+            """Any windows, moved about and resized by hand."""
+            space, node = desk.at(desk.rest())
+            there = [leaf["app_id"] for leaf in leaves(space)]
+            what = r.choice(["open"] * 5 + ["size"] * 5 + ["move", "drag"] * 2 + ["close", "hand", "turn"])
+            if len(there) < 2 or what == "open" and len(there) < 7:
+                do("open")
+            elif what == "close" or what in ("open", "hand") and len(there) > 6:
+                do("close", there.pop(r.randrange(len(there))))
+                do("focus", r.choice(there))    # which one it goes to depends on where you were
+            elif what == "hand" and node.get("app_id"):
+                for one in (desk, other):
+                    one.hand[node["app_id"]] = "?"
+                do("press", "super " + r.choice("bv"))
+                do("open")
+            elif what == "size":
+                do("press", "super r", *["hjkl"[r.randrange(4)]] * r.randint(1, 6), "super r")
+            elif what == "drag" and (drag := drags(r, space, [leaf["app_id"] for leaf in leaves(space) if leaf["visible"]])):
+                do("drag", *drag)
+            elif what in ("move", "turn"):
+                do("press", "super e" if what == "turn" else r.choice(KEYS))
+            (one, one_small), (two, two_small) = see(desk), see(other)
+            if one_small or two_small:
+                do("close", *one[1])
+            else:
+                same(one, two, "two desks and the same steps")
+
+        def peek():
+            """There and back at once on the other desk, then all the rest."""
+            space, node = desk.at(desk.rest())
+            into = ["super " + key for key in r.choice(("w", "s", "sw", "wsw"))]
+            (before, small), times = see(other), r.choice((1, 1, 4))
+            for _ in range(times):
+                do("press", *into, "super e", on=[other])
+            if not small:
+                # With four side by side half a pixel falls this way or that.
+                even = max([len(one["nodes"]) for one in every(space) if len(one["nodes"]) in (4, 6, 8)], default=0)
+                same(before, see(other)[0], "into tabs and back", by=1 + even * times)
+            do("press", *into, on=[desk])
+            # Some close, then one tab changes places with the next, then some
+            # open next to one of them.
+            there = [leaf["app_id"] for leaf in leaves(space)]
+            gone = r.sample(there, min(r.choice((0, 0, 1, 2)), len(there) - 1))
+            there = [name for name in there if name not in gone]
+            if gone:
+                do("close", *gone)
+                do("focus", r.choice(there))
+            trade = r.random() < .3 and len(there) > 1
+            if trade:
+                at = r.randrange(len(there) - 1)
+                do("focus", there[at])
+                do("press", "super shift l" if into[-1] == "super w" else "super shift j", on=[desk])
+                do("trade", there[at], there[at + 1], on=[other])
+            if r.random() < .5:
+                do("focus", r.choice(there))
+                for _ in range(r.randint(1, 2)):
+                    _, _, width, height = other.boxes()[other.at(other.rest())[1]["app_id"]]
+                    if abs(width - height) > 8:     # else either side will do
+                        do("open")
+            do("press", "super e", on=[desk])
+            (one, one_small), (two, two_small) = see(desk), see(other)
+            small, left = small or one_small or two_small, tabs(other.at(other.tree())[0])
+            # sway keeps tabs with one left, this does not. And when tabs are all
+            # that is left, SUPER E is to leave them.
+            if not (small or two[0][0] in "TS" or any(len(one["nodes"]) == 1 for one in left)):
+                # To close or to trade one may bring another of some tabs to the front.
+                same(one, two, "in tabs, and where they stand", seen=not (gone or trade))
+            if small or left:
+                do("close", *one[1])
+            else:
+                for name in r.sample(sorted(one[1]), len(one[1])):
+                    do("focus", name)               # where a move goes depends on where you were
+
+        try:
+            for _ in range(max(1, STEPS // 8)):
+                for _ in range(r.randint(4, 12)):
+                    step()
+                space, node = desk.at(desk.rest())
+                own = [kid["app_id"] for one in every(space) if one["layout"] in ("splith", "splitv") for kid in one["nodes"] if kid.get("app_id")]
+                if not own:                         # nothing, or nothing but tabs
+                    continue
+                if node.get("app_id") not in own:
+                    do("focus", own[0])
+                peek()
+                count += 1
+        except Wrong as error:
+            raise Wrong(f"peeks {seed}: {error}\n      after: {', '.join(said[-14:])}") from None
+    return count
+
+
 def stand_in(tree, event):
     """Beside riso-spiral stands something that answers as sway would with
     these windows open, tells it one event, and breaks off as a sway that has
@@ -1801,23 +1959,8 @@ def lives(_):
         def another(pid):
             return running() if running() != pid else None
 
-        def ours(word):
-            """The processes of this desk that have a word in their command."""
-            found = []
-            for path in glob.glob("/proc/[0-9]*"):
-                try:
-                    with open(path + "/environ", "rb") as env, open(path + "/cmdline", "rb") as line:
-                        if desk.dir.encode() in env.read() and word in line.read().replace(b"\0", b" ").decode(errors="replace"):
-                            found.append(int(path[6:]))
-                except OSError:
-                    pass                # not ours, or gone by now
-            return found
-
         def one_of_each():
-            return len(ours("bin/riso-spiral")) == len(ours("session --spiral")) == 1
-
-        def marked():
-            return [mark for node in every(desk.tree()) for mark in node.get("marks", [])]
+            return len(desk.ours("bin/riso-spiral")) == len(desk.ours("session --spiral")) == 1
 
         try:
             pid = desk.until(running, "riso session starts riso-spiral")
@@ -1837,8 +1980,8 @@ def lives(_):
             os.kill(keeper.pid, signal.SIGSTOP)
             os.kill(pid, signal.SIGTERM)
             desk.until(lambda: not running(), "it ends")
-            if marked():
-                raise Wrong(f"its mark stays when it ends: {marked()}")
+            if desk.marks():
+                raise Wrong(f"its mark stays when it ends: {desk.marks()}")
             tree = desk.tree()
             row = next(node["id"] for node in every(tree) if any(kid["focused"] for kid in node["nodes"]))
             new = desk.new().name
@@ -1852,9 +1995,9 @@ def lives(_):
             # Started anew while it runs, and when nothing of it does any more.
             for left in (True, False):
                 if not left:
-                    for old in ours("session --spiral") + ours("bin/riso-spiral"):
+                    for old in desk.ours("session --spiral") + desk.ours("bin/riso-spiral"):
                         os.kill(old, signal.SIGKILL)
-                    desk.until(lambda: not ours("-spiral"), "nothing of it runs")
+                    desk.until(lambda: not desk.ours("-spiral"), "nothing of it runs")
                 subprocess.run([*riso, "--spiral-now"], env=desk.env, timeout=10, check=True)
                 pid = desk.until(lambda: another(pid), "it is started anew")
                 desk.until(one_of_each, "one runs, and one keeps it running")
@@ -1868,7 +2011,7 @@ def lives(_):
                 desk.command("exit")
             except Wrong:
                 pass                    # it left without an answer
-            desk.until(lambda: not ours("-spiral"), "all of it ends with sway")
+            desk.until(lambda: not desk.ours("-spiral"), "all of it ends with sway")
             for log in ("/log", "/state/risograph/shell.log"):
                 with open(desk.dir + log, errors="replace") as file:
                     if "== riso-spiral" in (said := file.read()):
@@ -1876,28 +2019,81 @@ def lives(_):
             count += 6
         finally:
             desk.helper = None
-            for left in ours("session --spiral") + ours("bin/riso-spiral"):
+            for left in desk.ours("session --spiral") + desk.ours("bin/riso-spiral"):
                 os.kill(left, signal.SIGKILL)
             keeper.wait()
-    # One that cannot run is given up, and said once.
-    with Desk(helper=None) as desk, tempfile.TemporaryDirectory(prefix="spiral.") as home:
-        shutil.copy(REPO + "/bin/riso", home + "/riso")
-        for body, path, said in (("raise SystemExit(1)", None, "failed 5 times in a row"), ("", "/nowhere", "needs python3")):
-            with open(home + "/riso-spiral", "w") as file:
-                file.write(body + "\n")
-            env = dict(desk.env)
-            if path:                    # a PATH with all it calls but python3
-                os.makedirs(home + "/bin", exist_ok=True)
-                for tool in ("dirname", "readlink", "mkdir", "date", "sleep", "cat", "id"):
-                    os.symlink(shutil.which(tool), f"{home}/bin/{tool}")
-                env["PATH"] = home + "/bin"
-            done = subprocess.run([shutil.which(shell), home + "/riso", "session", "--spiral"], env=env, timeout=20,
-                                  capture_output=True, text=True)
-            log = open(desk.dir + "/state/risograph/shell.log").read()
-            if done.returncode or log.count(said) != 1:
-                raise Wrong(f"not said once: {said}\n      {log[-400:]}")
-            count += 1
     return count
+
+
+def given_up(python):
+    """One that cannot run is given up. That is said once, in the log and in
+    a notice as soon as there is a shell to show it. Its mark goes, windows
+    open in columns, and its keys do what sway has for them, until it runs
+    again."""
+    shell = shutil.which(os.environ.get("RISO_SH", "sh"))
+    with Desk(helper=None) as desk, tempfile.TemporaryDirectory(prefix="spiral.") as home:
+        os.mkdir(home + "/bin")
+        shutil.copy(REPO + "/bin/riso", home + "/riso")
+        with open(home + "/riso-spiral", "w") as file:
+            file.write("raise SystemExit(1)\n")
+        # The shell answers the second time only; a notice is written down.
+        for name, body in (("qs", f'echo "$*" >>{home}/asked; [ "$(cat {home}/asked | wc -l)" -gt 1 ]'),
+                           ("notify-send", f'printf "%s\\n" "$*" >>{home}/told')):
+            with open(f"{home}/bin/{name}", "w") as file:
+                file.write(f"#!{shell}\n{body}\n")
+            os.chmod(f"{home}/bin/{name}", 0o755)
+        if not python:                  # a PATH with all it calls but python3
+            for tool in ("dirname", "readlink", "mkdir", "date", "sleep", "cat", "id", "wc", "swaymsg"):
+                os.symlink(shutil.which(tool), f"{home}/bin/{tool}")
+        said = "failed 5 times" if python else "needs python3"
+        env = dict(desk.env, PATH=home + "/bin" + (":" + desk.env["PATH"]) * python)
+        log, told = (lambda name=name: open(name).read() if os.path.exists(name) else ""
+                     for name in (desk.dir + "/state/risograph/shell.log", home + "/told"))
+
+        def opens(count):
+            for _ in range(count):
+                there = names(desk.tree()) | {desk.new().name}
+                desk.there(there)
+            return desk.rest()
+
+        def now(what, want):
+            desk.until(lambda: text(spaces(desk.tree())["1"]).replace("*", "") == want, f"{what}: {want}")
+
+        opens(2)
+        desk.command(f"[con_id={desk.at(desk.tree())[1]['id']}] mark --add {BELOW}")
+        keeper = subprocess.Popen([shell, home + "/riso", "session", "--spiral"], env=env, stdout=desk.log, stderr=desk.log,
+                                  stdin=subprocess.DEVNULL, start_new_session=True)
+        try:
+            desk.until(lambda: said in log() and not desk.marks(), "it is given up, and its mark is gone", 10)
+            opens(1)
+            now("a window without it", "H(w1 w2 w3)")
+            desk.until(told, "a notice says so", 10)
+            for key, want in (("w", "H(T(w1 w2 w3))"), ("s", "H(S(w1 w2 w3))"), ("e", "H(H(w1 w2 w3))"), ("e", "H(V(w1 w2 w3))")):
+                desk.press("super " + key)
+                now("SUPER " + key, want)
+            if log().count(said) != 1 or told().count("Windows open in columns") != 1 or said not in told():
+                raise Wrong(f"not said once: {said}\n      {log()[-400:]}\n      {told()}")
+            # It can run again: from then on the keys are its own.
+            shutil.copy(HELPER, home + "/riso-spiral")
+            subprocess.run([shell, home + "/riso", "session", "--spiral-now"], env=dict(env, PATH=desk.env["PATH"]), timeout=10, check=True)
+            desk.until(desk.marks, "it runs again")
+            desk.shut("w1", "w2", "w3")
+            opens(3)
+            now("a window with it", "H(w4 V(w5 w6~_spiral_beside))")
+            desk.press("super w")
+            now("SUPER w", "H(T(w4 w5 w6))")
+            desk.press("super e")
+            now("SUPER e", "H(H(w4 V(w5 w6~_spiral_beside)))")
+            try:
+                desk.command("exit")
+            except Wrong:
+                pass                    # it left without an answer
+            desk.until(lambda: not desk.ours("riso"), "all of it ends with sway")
+        finally:
+            for left in desk.ours("riso"):
+                os.kill(left, signal.SIGKILL)
+            keeper.wait()
+    return 12
 
 
 PARTS = {
@@ -1905,10 +2101,10 @@ PARTS = {
               (walk, range(FROM, FROM + WALKS))],
     "rest": [(wild, range(FROM, FROM + WALKS))],
     "waits": [(waits, [0])],
-    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS))],
+    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (peeks, range(FROM, FROM + WALKS))],
     "holds": [(kept, [0]), (remains, [("left", True), ("left", False), ("right", True)]),
               (still, range(FROM, FROM + WALKS))],
-    "lives": [(lives, [0])],
+    "lives": [(lives, [0]), (given_up, [True, False])],
 }
 
 

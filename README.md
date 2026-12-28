@@ -412,6 +412,8 @@ everything else.
 `spiral.py` starts sways of its own without a screen, opens real windows in
 them and presses the keys at random. After each step it compares every window
 with its place, and with a second sway where the same splits are made by hand.
+One desk goes into tabs and back while another stays as it is: both must end
+alike.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
 it has, drawn in software, on virtual screens: `flags`, too, was typed there
