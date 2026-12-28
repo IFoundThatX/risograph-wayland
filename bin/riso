@@ -2506,7 +2506,7 @@ sway_alive() {
 # has stopped for good does not take it along.
 spiral_keep() {
     _sk=$(own_program riso-spiral) && have python3 || {
-        log_line "riso-spiral needs python3: windows open in columns"
+        spiral_less "riso-spiral needs python3"
         return 0
     }
     _sf=0
@@ -2522,11 +2522,35 @@ spiral_keep() {
                 _sf=$((_sf + 1))
                 log_line "riso-spiral exited with status $_sr"
                 [ "$_sf" -lt 5 ] || {
-                    log_line "riso-spiral failed 5 times in a row: windows open in columns (riso restart tries again)"
+                    spiral_less "riso-spiral failed 5 times"
                     return 0
                 } ;;
         esac
         sleep 0.2
+    done
+}
+
+# Without it. Says so, in a notice once the shell is up; takes its mark off,
+# or sway would go on to split the window that has one; and answers its three
+# keys with what sway has for them. That ends with sway, or when the file
+# names another: riso-spiral when it runs again, or a later one of these.
+spiral_less() { # why
+    log_line "$1: windows open in columns (riso restart tries again)"
+    have swaymsg || return 0
+    printf 'none, %s\n' "$$" > "$RRUN/spiral.pid"
+    swaymsg "unmark _spiral_below; unmark _spiral_beside" >/dev/null 2>&1
+    (
+        _i=0
+        until ipc ping || [ "$_i" -ge 20 ]; do sleep 1; _i=$((_i + 1)); done
+        notify normal "Windows open in columns" "$1. riso restart tries again."
+    ) &
+    swaymsg -r -t subscribe -m '["binding"]' 2>/dev/null | while read -r _ev; do
+        [ "$(cat "$RRUN/spiral.pid" 2>/dev/null)" = "none, $$" ] || break
+        case $_ev in
+            *'"nop riso windows tabbed"'*) swaymsg layout tabbed ;;
+            *'"nop riso windows stacked"'*) swaymsg layout stacking ;;
+            *'"nop riso windows split"'*) swaymsg layout toggle split ;;
+        esac >/dev/null 2>&1
     done
 }
 

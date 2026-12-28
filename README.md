@@ -373,10 +373,12 @@ They live in `~/.config/risograph/settings`.
 - The log is `~/.local/state/risograph/shell.log` (the session before is
   `shell.log.1`); `riso restart` starts the shell again (the session restarts
   it by itself if it crashes).
-- **Windows open in columns**, and `SUPER W`, `S` and `E` do nothing. Then
-  `riso-spiral`, which gives them their place, is not running. The session
-  starts it again by itself, up to five times in a row, and so does
-  `riso restart`; `riso doctor` says whether it runs.
+- **Windows open in columns.** Then `riso-spiral`, which gives them their
+  place, is not running. The session starts it again by itself; after five
+  failures in a row it gives up, and a notice says so. Until `riso restart`
+  tries again, `SUPER W`, `S` and `E` do what they do in plain sway: they
+  change the row or column you are in, not all windows. `riso doctor` says
+  whether it runs.
 - If the shell dies while the screen is locked, sway keeps the screen
   locked; the shell comes back and takes the lock again, or `swaylock` does
   if the shell keeps failing. `SUPER Esc` locks with `swaylock` too when the
