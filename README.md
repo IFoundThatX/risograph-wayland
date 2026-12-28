@@ -388,8 +388,9 @@ messages and a notice without a screen, and measures them by the ink that is
 seen. The bar and the desk card also go through 160 states one after the
 other, beside new ones made in each: how they look must not depend on what
 was there before. Meanwhile panels open and close, and no message or notice
-may be left under one. The owned stamp and the lock need a session: those were
-measured on virtual screens from 1280x720 to 2560x1440, in both themes.
+may lie under one or over it. The owned stamp and the lock need a session:
+those were measured on virtual screens from 1280x720 to 2560x1440, in both
+themes.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
 it has, drawn in software, on virtual screens: `flags`, too, was typed there
