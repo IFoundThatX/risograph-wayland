@@ -23,7 +23,7 @@ ShellRoot {
 
     // ── What is drawn ─────────────────────────────────────────────────────
     readonly property var words: ["Set target", "Clear", "Open", "Later", "Update target", "Notes", "Folder", "RHOST", "BACK TO INKBLOT", "USER IN 33m", "ROOT IN 1h 10m", "+5 more", "Hosts", "Undo", "Show"]
-    readonly property var names: ["blackfield", "the old clock", "Environment", "MonitorsThree", "code", "network-services-2", "insanityhosting", "Puppy", "10.10.11.7", "OnlyForYou"]
+    readonly property var names: ["blackfield", "the old clock", "Environment", "MonitorsThree", "code", "network-services-2", "insanityhosting", "Puppy", "10.10.11.7", "OnlyForYou", "bufferoverflowprep", "introductorynetworking"]
     readonly property var icons: ["crosshair", "x", "history", "check", "flag", "crown", "terminal", "server", "notebook-pen", "folder-open", "clipboard-copy", "rotate-ccw", "bell"]
     readonly property var caps: ["SUPER", "SHIFT", "CTRL", "ALT", "ENTER", "SPACE", "ESC", "TAB", "PRTSC", "F1", "T", "L", "E", "R", "S", "W", "J", "1", "0", "-", ">", "/", "←", "→", "↑", "↓"]
 
@@ -284,7 +284,7 @@ ShellRoot {
         // longest of what riso itself says there.
         panel("target-refused", "TargetPanel", ink, item => { find(item, "input").text = "clear the box"; item.submit(); });
         panel("target-slip", "TargetPanel", ink, item => item.error = "\"medum\" looks like a slip for \"medium\" (if not: CLEAR first)");
-        panel("target-back", "TargetPanel", () => { ink(); left("network-services-2"); });
+        panel("target-back", "TargetPanel", () => { ink(); left("introductorynetworking"); });
         panel("target-again", "TargetPanel", () => { ink(); left("Inkblot"); });
         panel("target-first", "TargetPanel", () => { none(); left("The-Longest-Box-Name-That-Fits32"); });
         // A message while a panel is open. A path gives up its middle, and

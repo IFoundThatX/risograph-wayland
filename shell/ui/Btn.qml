@@ -30,6 +30,16 @@ Raised {
 
     readonly property int around: 2 * (Theme.border + (small || over !== "" ? Theme.apart : Theme.gutter))
     readonly property real beside: (icon !== "" ? sign.width + row.spacing : 0) + (key !== "" ? cap.width + row.spacing : 0)
+    readonly property real most: width - around - beside
+
+    // A name too long for its button is set smaller before it is cut.
+    TextMetrics {
+        id: named
+        text: root.text
+        font.family: Theme.sans
+        font.weight: Font.DemiBold
+        font.pixelSize: Theme.sizeSmall
+    }
 
     Keys.onReturnPressed: if (enabled) clicked()
     Keys.onEnterPressed: if (enabled) clicked()
@@ -74,10 +84,11 @@ Raised {
                 id: label
                 text: root.text
                 visible: text !== ""
-                width: Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside)
+                width: Math.min(Math.ceil(implicitWidth), root.most)
                 elide: root.over !== "" ? Text.ElideMiddle : Text.ElideRight
                 color: root.variant === "default" ? Theme.redInk : Theme.fg
-                size: root.small || root.over !== "" ? Theme.sizeSmall : Theme.sizeText
+                size: root.over !== "" && named.advanceWidth > root.most ? Theme.sizeTiny
+                    : (root.small || root.over !== "" ? Theme.sizeSmall : Theme.sizeText)
                 font.capitalization: root.caps && root.over === "" ? Font.AllUppercase : Font.MixedCase
                 font.letterSpacing: root.over !== "" ? 0 : size * 0.025
                 font.weight: root.over !== "" ? Font.DemiBold : Theme.bold

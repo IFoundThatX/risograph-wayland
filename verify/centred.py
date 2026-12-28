@@ -723,7 +723,7 @@ def look(job):
         if len(high) > 1:
             fail("lines", theme, "names of %d px stand on strips %s px tall" % (size, " and ".join("%g" % v for v in sorted(high))))
     # What a scene shows, in the panel's own words. The launcher marks the letters that match.
-    for name, word in (("target-error", "An address first: 10.10.11.42 or box.htb"), ("target-refused", "Not an address: clear the box"), ("target-back", "network-services-2"), ("target-again", "the old clock"), ("target-first", "The-Longest-Box-Name-That-Fits32"), ("launcher-again", "Back to the old clock")):
+    for name, word in (("target-error", "An address first: 10.10.11.42 or box.htb"), ("target-refused", "Not an address: clear the box"), ("target-back", "introductorynetworking"), ("target-again", "the old clock"), ("target-first", "The-Longest-Box-Name-That-Fits32"), ("launcher-again", "Back to the old clock")):
         if not any(re.sub("<[^>]*>", "", it.get("text", "")) == word for it in scenes["panel-" + name]["items"]):
             fail("still", "%s panel-%s" % (theme, name), "it does not say %s" % word)
     # Nor does anything in it move for an error.
