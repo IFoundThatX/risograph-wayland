@@ -1217,6 +1217,13 @@ def kept(_):
             time.sleep(0.03)
             one.check(focus=name)
         one.open(once=False)            # without a mark: put into its place a moment later
+        # A terminal that floated for a while keeps the mark away only until
+        # it has a new title. The next one is at its place at once again.
+        one.shut(name)
+        one.float()
+        one.float()
+        one.reload()
+        one.open()
         return one.steps
 
 
@@ -1380,7 +1387,7 @@ def waits(_):
         desk.focus(first)
         desk.press("super a", "super shift 4")
         sent = spaces(desk.rest())["4"]
-        if sent["layout"] != "splitv" or len(leaves(sent)) != 2:
+        if sent["layout"] != "splitv" or [key(kid) for kid in sent["nodes"]] != [first, "w8"]:
             raise Wrong(f"a split that was sent is not what it was: {text(sent)}")
         count += one.steps + 2
     with Desk() as desk:
@@ -1706,6 +1713,55 @@ def twins(seed, plan=None):
     return len(said)
 
 
+def stand_in(tree, event):
+    """Beside riso-spiral stands something that answers as sway would with
+    these windows open, tells it one event, and breaks off as a sway that has
+    crashed does: its socket stays behind. sway 1.10 says at times that no
+    workspace has the focus: riso-spiral goes on, and ends without a word."""
+    with tempfile.TemporaryDirectory(prefix="spiral.") as folder, socket.socket(socket.AF_UNIX) as door:
+        door.bind(folder + "/sway")
+        door.listen()
+        door.settimeout(PATIENCE)
+        helper = subprocess.Popen([sys.executable, HELPER], env=dict(os.environ, SWAYSOCK=folder + "/sway"),
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        answers = {0: [{"success": True}], 2: {"success": True}, 4: tree}
+
+        def frame(kind, body):
+            return struct.pack("=6sII", b"i3-ipc", len(body), kind) + body
+
+        def talk():
+            """Answers until it has nothing to ask for a while; how often it asked."""
+            asked = 0
+            while ready := select.select(lines, [], [], 0.3)[0]:
+                for line in ready:
+                    head = line.recv(14, socket.MSG_WAITALL)
+                    if not head:
+                        raise Wrong(f"it ended: {helper.communicate()[0]}")
+                    _, size, kind = struct.unpack("=6sII", head)
+                    if size:
+                        line.recv(size, socket.MSG_WAITALL)
+                    line.sendall(frame(kind, json.dumps(answers[kind]).encode()))
+                    asked += 1
+            return asked
+
+        try:
+            lines = [door.accept()[0] for _ in range(2)]
+            talk()
+            lines[1].sendall(frame(1 << 31, json.dumps(event).encode()))
+            if not talk():
+                raise Wrong(f"it did not look after {event}")
+            for one in (*lines, door):
+                one.close()
+            said = helper.communicate(timeout=PATIENCE)[0]
+            if helper.returncode or said:
+                raise Wrong(f"sway broke off, and it ended with status {helper.returncode}: {said}")
+        except (TimeoutError, subprocess.TimeoutExpired):
+            raise Wrong("it does not run beside something that answers like sway, or does not end with it") from None
+        finally:
+            helper.kill()
+            helper.wait()
+
+
 def lives(_):
     """riso session --spiral, the loop that keeps it running, and --spiral-now,
     with which riso restart and an update start it anew."""
@@ -1787,6 +1843,9 @@ def lives(_):
                 pid = desk.until(lambda: another(pid), "it is started anew")
                 desk.until(one_of_each, "one runs, and one keeps it running")
                 one.open(once=False)
+            # What only some versions of sway do, told by something else.
+            stand_in(desk.rest(), {"change": "focus", "old": None, "current": None})
+            count += 1
             # sway ends: both end.
             desk.helper = None
             try:
@@ -1794,9 +1853,10 @@ def lives(_):
             except Wrong:
                 pass                    # it left without an answer
             desk.until(lambda: not ours("-spiral"), "all of it ends with sway")
-            with open(desk.dir + "/log", errors="replace") as file:
-                if "== riso-spiral" in (said := file.read()):
-                    raise Wrong("it broke off: " + said[said.index("== riso-spiral"):][:600])
+            for log in ("/log", "/state/risograph/shell.log"):
+                with open(desk.dir + log, errors="replace") as file:
+                    if "== riso-spiral" in (said := file.read()):
+                        raise Wrong("it broke off: " + said[said.index("== riso-spiral"):][:600])
             count += 6
         finally:
             desk.helper = None
