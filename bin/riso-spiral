@@ -170,6 +170,13 @@ def covered(space):
     return any(node["fullscreen_mode"] for node in every(space) if node is not space)
 
 
+def endless(space):
+    """sway has lost count there: a window that filled the screen was resized
+    with the mouse while others had opened behind it. No command brings the
+    sizes back, and with more splits sway 1.10 would crash."""
+    return any(abs(node["rect"][side]) > 1 << 24 for node in every(space) for side in ("width", "height"))
+
+
 # ── Rooms ──────────────────────────────────────────────────────────────────
 def size(node):
     """Width and height; sway counts a window's title bar apart."""
@@ -350,7 +357,7 @@ class Spiral:
 
     def todo(self, tree):
         spaces = workspaces(tree)
-        free = [space for space in spaces if not covered(space)]
+        free = [space for space in spaces if not covered(space) and not endless(space)]
         tiled = {window["id"]: space["id"] for space in spaces for window in windows(space)}
         came = {key for key, space in tiled.items() if self.tiled.get(key) != space}
         self.sent = came & self.tiled.keys() | self.sent & self.late
@@ -488,7 +495,7 @@ class Spiral:
         at = self.beside(space, focused)
         want = {}
         if (at and not at["nodes"] and at["up"]["layout"] in SPLITS and len(at["up"]["nodes"]) > 1
-                and not covered(space) and not self.unruled & tiled.keys()
+                and not covered(space) and not endless(space) and not self.unruled & tiled.keys()
                 and re.fullmatch(r"[\w:-]+", space["name"])):
             want = {MARK[way(size(at))]: at["id"]}
         have = {mark: node["id"] for node in every(tree)
@@ -510,7 +517,7 @@ class Spiral:
         space, focused = active(self.tree())
         if layout is None or space is None or covered(space):
             return
-        if not space["nodes"] or floats(focused):
+        if not space["nodes"] or floats(focused) or endless(space):
             # An empty workspace takes it for the windows to come, a group
             # that floats for itself. A window that floats alone has none.
             self.run([f"layout {layout}"])
