@@ -46,14 +46,15 @@ Head {
             opacity: root.said ? 0 : 1
         }
         // The value takes the room the label leaves, and at least that of an
-        // address: of a long path the middle goes. It is cut here and not by
-        // its Text, which would leave a gap at the end of the line.
+        // address: of a long path the middle goes, of what a notice says the
+        // end. It is cut here and not by its Text, which would leave a gap at
+        // the end of the line.
         TextMetrics {
             id: fitted
             // A level keeps room for 100%, and the words before it stand.
             text: !root.said ? "" : (root.said.meter ? root.said.big.padStart(4) : root.said.big)
             font: value.font
-            elide: Text.ElideMiddle
+            elide: root.said && root.said.kind === "notice" ? Text.ElideRight : Text.ElideMiddle
             elideWidth: Math.max(120, line.width - name.x - name.implicitWidth - Theme.gutter - value.x)
         }
         Row {

@@ -37,7 +37,9 @@ Singleton {
     // What riso has to say, for a moment: on a card at the bottom of the
     // screen, or, while a panel is open, at the end of that one's title bar.
     // The two never cover each other: a panel that opens or closes ends the
-    // message there is, and a card waits until the panel has faded.
+    // message there is, and a card waits until the panel has faded. A notice
+    // that comes with a panel open is told there too, for as long as it takes
+    // to read one; its card comes when the panel has closed.
     readonly property Said said: Said {}
     readonly property bool saying: hush.running
     readonly property bool covered: panel !== "" || fading.running
@@ -63,7 +65,7 @@ Singleton {
     }
     Timer {
         id: hush
-        interval: 1600
+        interval: root.said.kind === "notice" ? 4000 : 1600
     }
     Timer {
         id: fading

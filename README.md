@@ -41,8 +41,9 @@ its address, its name and how long you have been at it.
   counts the rest, and they come in when it ends). An on-screen display for
   volume, microphone, theme and copies, and a stamp slammed across the
   screen when a flag falls: USER OWNED in cyan, ROOT OWNED in red. A panel
-  that opens clears all of them away: the notices come back when it closes,
-  and what is copied or turned up meanwhile stands in its title bar.
+  that opens has the screen for itself: the notices step aside until it
+  closes, and what comes meanwhile, a notice or a copy, is told in its title
+  bar.
 - **The lock.** A CLASSIFIED card over the wallpaper with the persona on it
   (never your account name) and the box in its footer, password by PAM. It
   says when Caps Lock is on, and when PAM says why it refuses (an account

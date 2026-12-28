@@ -21,20 +21,13 @@ Singleton {
     property var arrived: ({})
     property var shown: ({})
 
-    // The cards on the screen. A panel that opens would lie over half of them:
-    // they step aside until it has closed, and pop in again with all their
-    // time. One that comes meanwhile is shown at once, over the panel.
-    property var away: []
-    readonly property var cards: popups.filter(n => away.indexOf(n) < 0)
+    // The cards on the screen. A panel has it for itself: they step aside for
+    // one that opens, and pop in with all their time when it has closed.
+    readonly property var cards: Ui.covered ? [] : popups
     Connections {
         target: Ui
-        function onPanelChanged() {
-            if (Ui.panel !== "") root.away = root.popups.slice();
-        }
         function onCoveredChanged() {
-            if (Ui.covered) return;
-            root.away.forEach(n => root.shown[n.id] = Date.now());
-            root.away = [];
+            if (!Ui.covered) root.popups.forEach(n => root.shown[n.id] = Date.now());
         }
     }
 
@@ -69,7 +62,6 @@ Singleton {
         delete shown[n.id];
         if (waiting.indexOf(n) >= 0) waiting = waiting.filter(w => w !== n);
         if (next.indexOf(n) >= 0) next = next.filter(w => w !== n);
-        if (away.indexOf(n) >= 0) away = away.filter(w => w !== n);
         if (popups.indexOf(n) < 0) return;
         const left = popups.filter(p => p !== n);
         if (next.length > 0 && left.length < maxPopups) {
@@ -79,7 +71,8 @@ Singleton {
         place(left);
     }
     function place(cards: var): void {
-        const now = Date.now();
+        // Nobody has seen one that has its card while a panel is open.
+        const now = Ui.covered ? Infinity : Date.now();
         for (const n of cards) if (!(n.id in shown)) shown[n.id] = now;
         popups = newestFirst(cards);
     }
@@ -111,6 +104,14 @@ Singleton {
         while (all.length > maxPopups) out.push(all.splice(leaving(all), 1)[0]);
         place(all);
         wait(out);
+        if (Ui.panel !== "") tell(fresh);
+    }
+
+    // Who sent it and what it says, in the title bar of the panel that is open.
+    function tell(fresh: var): void {
+        const line = text => text.replace(/\s+/g, " ").trim(), n = fresh[0];
+        if (fresh.length > 1) Ui.say("notice", "notices", String(fresh.length));
+        else Ui.say("notice", line(n.appName || "Notice").slice(0, 24), line(n.summary));
     }
 
     // The column runs off a short screen: one card makes way (Notices asks

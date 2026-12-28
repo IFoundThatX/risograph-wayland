@@ -5,7 +5,7 @@ import QtQuick
 QtObject {
     id: root
 
-    property string kind: ""      // volume brightness mic theme copied toggle target
+    property string kind: ""      // volume brightness mic theme copied toggle target notice
     property string label: ""
     property string value: ""
 
@@ -24,6 +24,7 @@ QtObject {
         case "copied": return "clipboard-copy";
         case "target": return "crosshair";
         case "toggle": return label.endsWith("ON") ? "bell-off" : "bell";
+        case "notice": return "bell";
         }
         return "info";
     }
