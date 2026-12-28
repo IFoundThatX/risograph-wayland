@@ -1880,8 +1880,8 @@ cmd_copy() {
         esac
     fi
     printf '%s' "$_v" | wl-copy 2>/dev/null || die "could not reach the clipboard"
-    # A long value is cut short on the screen; the clipboard holds all of it.
-    osd_call copied "$_what" "$(short "$(plain "$_v")" 48 …)"
+    # What is long is cut short on the screen; the clipboard holds all of it.
+    osd_call copied "$(short "$(plain "$_what")" 24 …)" "$(short "$(plain "$_v")" 48 …)"
     say "$_v"
 }
 
