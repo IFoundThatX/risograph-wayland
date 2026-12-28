@@ -150,7 +150,7 @@ ShellRoot {
     readonly property var wides: [1024, 1280, 1366, 1920, 2560]
     readonly property var boxes: [["10.10.11.42", "inkblot", "htb", "hard"], ["chal.example-ctf.org", "gauntlet", "ctf", "hard"], ["dead:beef:0000:0000:0250:56ff:feb9:1234", "solidstateenterprise", "htb", "medium"],
         ["2001:db8:1234:5678:9abc:def0:1234:5678", "superlongmachinename", "htb", "insane"], ["2001:db8:1234:5678:9abc:def0:1234:5678", "", "", ""], ["10.129.231.194", "The-Longest-Box-Name-That-Fits32", "thm", "easy"], ["", "", "", ""]]
-    readonly property var nets: [["192.168.1.48", "wlp0s20f3", false], ["10.10.14.7", "tun0", true], ["", "", false], ["10.0.2.15", "eth0", false]]
+    readonly property var nets: [["192.168.1.20", "wlp0s20f3", false], ["10.10.14.7", "tun0", true], ["", "", false], ["10.0.2.15", "eth0", false]]
     property var rooms: [0, 0, 0, 0, 0, 0]
     property var tabs: []
     property var told: []
