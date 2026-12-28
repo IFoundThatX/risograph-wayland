@@ -243,6 +243,19 @@ def middle(where, scene, picture):
             fail("middle", where, "%s: %.1f px %s the middle" % (name, abs(up), "under" if up > 0 else "over"))
 
 
+def notice(where, scene):
+    """What a notice says, however little, begins and ends a pad from the strip over it and from the card's end."""
+    items, card = scene["items"], scene["items"][0]
+    strip = next(it for it in items if it["t"] == "Head")
+    said = [it for it in items if it["y"] >= strip["y2"] and it["a"] > 0.05 and ("box" in it or it.get("text", "").strip())]
+    counts["boxes"] += 1
+    if not said:
+        return fail("middle", where, "the notice says nothing")
+    over, under = min(it["y"] for it in said) - strip["y2"], card["y2"] - card["box"]["border"] - max(it["y2"] for it in said)
+    if max(abs(over - PAD), abs(under - PAD)) > 0.51:
+        fail("middle", where, "%g px over what the notice says and %g under it, not %d" % (over, under, PAD))
+
+
 def seen(items, by):
     """The items without what a list or a field hides: those beyond its end."""
     kept = []
@@ -614,7 +627,7 @@ def talk(steps, last):
         want = said["panel"] if what == "open" or what == "toggle" and before["panel"] != said["panel"] else "" if what in ("close", "toggle") else before["panel"]
         came += said["many"]
         muted = what == "theme" and before["panel"] == "looks"
-        word = {"say": "VOLUME %s%%" % said["level"], "theme": "theme DARK", "notice": "notices 2" if said["many"] == 2 else "nmap Scan %d" % came}.get(what)
+        word = {"say": "VOLUME %s%%" % said["level"], "theme": "theme DARK", "notice": "notices 2" if said["many"] == 2 else "nmap " + ("Scan %d" if came % 3 else "Ports of scan %d") % came}.get(what)
         silent = muted or what == "notice" and not want
         for wrong, why in (
                 (now["panel"] != want, "the panel is %s, not %s" % (now["panel"] or "none", want or "none")),
@@ -707,6 +720,8 @@ def look(job):
             if scene["items"]:
                 fail("whole", where, "a card is drawn while a panel is open")
         elif name.startswith(("notice", "bar-", "message-")) and "room" not in name:
+            if name.startswith("notice"):
+                notice(where, scene)
             under = within(scene["items"])
             whole(where, seen(scene["items"], {it["i"]: it for it in scene["items"]}), set(), under)
     if len(scenes) < 60:

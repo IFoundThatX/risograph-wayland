@@ -111,7 +111,7 @@ Singleton {
     function tell(fresh: var): void {
         const line = text => text.replace(/\s+/g, " ").trim(), n = fresh[0];
         if (fresh.length > 1) Ui.say("notice", "notices", String(fresh.length));
-        else Ui.say("notice", line(n.appName || "Notice").slice(0, 24), line(n.summary));
+        else Ui.say("notice", line(n.appName || "Notice").slice(0, 24), line(n.summary) || line(n.body));
     }
 
     // The column runs off a short screen: one card makes way (Notices asks

@@ -205,7 +205,7 @@ ShellRoot {
         for (let i = 0; i < many; i++) {
             const id = ++came;
             Notifs.arrived[id] = new Date(id * 1000);
-            fresh.push({ id: id, urgency: 1, expireTimeout: 0, appName: "nmap", summary: "Scan\n " + id, expire: () => { if (!met[id]) unseen.push(id); }, dismiss: () => {} });
+            fresh.push({ id: id, urgency: 1, expireTimeout: 0, appName: "nmap", summary: id % 3 ? "Scan\n " + id : "", body: "Ports of\n scan " + id, expire: () => { if (!met[id]) unseen.push(id); }, dismiss: () => {} });
         }
         Notifs.show(fresh);
     }
@@ -346,6 +346,9 @@ ShellRoot {
         list.push(["bar-none", bar, () => { none(); Settings.values = Object.assign({}, Settings.values, { DND: "on" }); }]);
         list.push(["notice", notice, none]);
         list.push(["notice-long", notice, () => { message.appName = "An application with a name that is longer than its strip"; message.summary = "A summary that goes on for longer than a line of the card and so takes two"; message.body = "And a body of some lines, as a chat would send: the port is open, the service answers, and nobody has looked at it since the box came out.\nA second one."; }]);
+        // One that says little: a summary and no more, or a body and no more.
+        list.push(["notice-summary", notice, () => { message.appName = "nmap"; message.summary = "Scan finished"; message.body = " "; message.actions = []; }]);
+        list.push(["notice-body", notice, () => { message.summary = " "; message.body = "3 open ports"; }]);
         // The whole bar: quiet, then with all it can hold, the tabs closer
         // together for that, and on a wide screen.
         list.push(["bar-whole-first", strip, () => { none(); workspaces(1, 0, -1); }, null, 1280]);

@@ -169,8 +169,11 @@ Raised {
             width: parent.width - x
             spacing: Theme.apart
 
+            // Either may be all there is: an empty line would push the other
+            // out of the middle.
             Label {
                 width: parent.width
+                visible: text.trim() !== ""
                 text: root.n.summary
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -181,7 +184,7 @@ Raised {
             }
             Label {
                 width: parent.width
-                visible: text !== ""
+                visible: text.trim() !== ""
                 // Plain text, as the server tells apps it takes: shown as
                 // sent, tags and all (a payload in a body is not cut), never
                 // run.
