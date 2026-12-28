@@ -36,7 +36,7 @@ its address, its name and how long you have been at it.
   stay where they are. `SUPER B` or `V` picks the side of the next one by
   hand; `SUPER W` puts them all in tabs, `SUPER S` in a stack, and `SUPER E`
   gives each its place back, with the size it had. No window is too small to
-  be halved: at 1280x800 the sixth terminal is down to one line, so take the
+  be halved: at 1280x800 the seventh terminal has one line left, so take the
   next workspace before that.
 - **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), the key sheet
   (`SUPER F1`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
