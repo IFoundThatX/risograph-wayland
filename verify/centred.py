@@ -495,8 +495,9 @@ def sheet(where, scene):
             rows = sorted(((t, keys[t["p"]]) for t in under(it["i"]) if "text" in t and t["p"] in keys), key=lambda r: r[0]["y"])
             over = [b["y"] - max(k["y2"], a["y2"] + (k["y2"] - k["y"] - a["base"] + a["y"]) / 2) for (a, k), (b, _) in zip(rows, rows[1:])]
             counts["rows"] += len(over)
-            if over and max(over) - min(over) > 0.6:
-                fail("lines", where, "from %g px to %g px over the lines of a group" % (min(over), max(over)))
+            steps.update(over)
+    if max(steps) - min(steps) > 0.6:
+        fail("lines", where, "from %g px to %g px over the lines of the groups" % (min(steps), max(steps)))
     tall = lambda groups: sum(groups) + GUTTER * (len(groups) - 1)
     longest, shortest = max(columns.values(), key=tall), min(columns.values(), key=tall)
     counts["rows"] += 1

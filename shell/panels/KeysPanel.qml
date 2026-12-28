@@ -136,7 +136,7 @@ Sheet {
     // ── Three columns ─────────────────────────────────────────────────────
     // A group is a small panel: its name, and a line for each of its keys.
     readonly property int groupPad: Theme.border + Theme.pad
-    readonly property int nameGap: Theme.apart
+    readonly property int nameGap: Theme.pad
     readonly property int lineGap: Theme.near
     Meta { id: aName; visible: false }
     Kbd { id: aKey; visible: false; text: "T" }
@@ -179,25 +179,20 @@ Sheet {
         return best.sort((a, b) => first(a) - first(b));
     }
 
-    // Each line with the gap over it. A column a little shorter than the
-    // longest has its lines a pixel or two further apart, so that all three
-    // end together; a much shorter one is left as it is. The lower groups
-    // give way first: the lines of the first ones stand beside each other.
+    // Each line with the gap over it: the same everywhere. What a column is
+    // shorter than the longest goes under the names of its groups, so that all
+    // three end together, unless that would be much; then it is left as it is.
+    // The lower groups give way first: the lines of the first ones stand
+    // beside each other.
     readonly property var columns: {
         const cols = deal(groups), longest = Math.max(...cols.map(tall));
-        const count = some => some.reduce((sum, g) => sum + g.rows.length, 0);
         return cols.map(col => {
             const spare = longest - tall(col);
-            const give = [col.slice(1), col].find(some => spare <= 2 * count(some)) || [];
-            // As much over each line, and what is left over under the names.
-            const each = Math.floor(spare / count(give)), left = spare % count(give);
+            const give = [col.slice(1), col].find(some => spare <= Theme.near * some.length) || [];
             return col.map(g => {
                 const at = give.indexOf(g);
-                const line = at < 0 ? 0 : each;
-                const name = at < 0 ? 0 : Math.floor((at + 1) * left / give.length) - Math.floor(at * left / give.length);
-                return { name: g.name, rows: g.rows.map((r, i) => ({
-                    what: r.what, keys: r.keys, gap: line + (i === 0 ? nameGap + name : lineGap)
-                })) };
+                const more = at < 0 ? 0 : Math.floor((at + 1) * spare / give.length) - Math.floor(at * spare / give.length);
+                return { name: g.name, rows: g.rows.map((r, i) => ({ what: r.what, keys: r.keys, gap: i === 0 ? nameGap + more : lineGap })) };
             });
         });
     }
