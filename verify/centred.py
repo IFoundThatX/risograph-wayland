@@ -520,9 +520,12 @@ def card(where, scene):
     small = [it for it in faces if it["t"] in ("Tag", "Stamp")]
     rest = [it for it in faces if it not in small]
     if "none" in where:
-        first, tile, start = sorted(rest, key=lambda it: (round(it["y"] / 40), it["x"]))[:3]
-        if abs(first["x"] - start["x"]) > 0.5 or abs(tile["x2"] - start["x2"]) > 0.5:
-            fail("lines", where, "the name goes from %g to %g, the card under it from %g to %g" % (first["x"], tile["x2"], start["x"], start["x2"]))
+        # The name and its tile, then the card under them: as wide, unless the name is a short one, and then in its middle.
+        start = max(rest, key=lambda it: it["y"])
+        first, last = min(it["x"] for it in rest if it is not start), max(it["x2"] for it in rest if it is not start)
+        apart_by = max(abs(first - start["x"]), abs(last - start["x2"])) if "short" not in where else abs(first + last - start["x"] - start["x2"]) / 2
+        if apart_by > 0.51:
+            fail("lines", where, "the name goes from %g to %g, the card under it from %g to %g" % (first, last, start["x"], start["x2"]))
         # What to do at the left, the keys at the right, as far from the yellow rule as from the frame.
         inside = list(under(start["i"]))
         words, keys = [it for it in inside if "text" in it and it["size"] == max(i["size"] for i in inside if "text" in i)], [it for it in inside if it["t"] == "Kbd"]
@@ -778,6 +781,15 @@ def look(job):
         if name.startswith("bar-room-"):
             under = within(scene["items"])
             gives("%s %s" % (theme, name), [(it, list(under(it["i"]))) for it in scene["items"] if "room" in it])
+    # The card of an empty desk is no wider than a box's with its clock, whoever's name is on it.
+    def wide(scene):
+        faces = [it for it in scene["items"] if "box" in it]
+        return max(it["x2"] for it in faces) - min(it["x"] for it in faces)
+    for name in scenes:
+        if name.startswith("card-none-"):
+            box = scenes["card-box-" + name.split("-")[-1]]
+            if wide(scenes[name]) > wide(box):
+                fail("whole", "%s %s" % (theme, name), "%d px wide, and a box's card is %d" % (wide(scenes[name]), wide(box)))
     # A name's strip is as tall for one name as for the next.
     tall = collections.defaultdict(set)
     for scene in (scenes[name] for name in scenes if name.startswith("card-")):

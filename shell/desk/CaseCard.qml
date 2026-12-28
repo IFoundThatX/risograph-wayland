@@ -229,15 +229,19 @@ Item {
         visible: !Target.active
         spacing: Theme.gutter
 
+        // No wider than the card of a box with its clock: a long name is set
+        // smaller, and what to do stays beside its keys. A short one stands in
+        // the middle over them.
         Brand {
             id: masthead
+            anchors.horizontalCenter: parent.horizontalCenter
             plate: true
             size: root.u(76)
-            room: root.room
+            room: Math.min(root.room, root.u(640))
         }
 
-        // .caption-box: a card with a thick yellow rule on the left, as wide
-        // as the masthead above it. What to do stands at its left line and the
+        // .caption-box: a card with a thick yellow rule on the left, at least
+        // as wide as the masthead above it. What to do stands at its left line and the
         // keys for it at its right one, as on the key sheet.
         Raised {
             id: start

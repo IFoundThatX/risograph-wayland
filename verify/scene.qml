@@ -283,7 +283,8 @@ ShellRoot {
         const now = Math.floor(Date.now() / 1000), start = ip === "" ? 0 : now - 4330;
         Object.assign(Target, { name: name, platform: platform, level: level, started: start, ownUser: user ? start + 1980 : 0, ownRoot: rooted ? start + 4200 : 0, caseDir: "/ctf/" + name, ip: ip });
     }
-    function none(): void { box("", "", "", "", false, false); }
+    function none(): void { box("", "", "", "", false, false); persona("IFoundThatX"); }
+    function persona(name: string): void { Settings.values = Object.assign({}, Settings.values, { MASTHEAD: name }); }
     function ink(): void { box("10.10.11.42", "inkblot", "htb", "hard", true, false); }
     // The box before this one, left after ten minutes.
     function left(name: string): void { Target.boxes = [[String(Target.started), "10.10.11.7", name, "htb", "easy", String(Target.started - 600), "", "", ""]]; }
@@ -356,6 +357,8 @@ ShellRoot {
         for (const [width, height] of screens) {
             const card = (name, set) => list.push(["card-" + name + "-" + height, "desk/CaseCard.qml", set, item => item.place = Qt.size(width, height - Theme.barHeight), 0, height]);
             card("none", none);
+            card("none-long", () => { none(); persona("W".repeat(24)); });
+            card("none-short", () => { none(); persona("0xdf"); });
             card("box", () => box("10.10.11.42", "inkblot", "htb", "hard", true, true));
             card("tail", () => box("10.10.11.42", "puppy", "htb", "medium", true, false));
             card("long", () => box("dead:beef:1234:5678:9abc:def0:1234:5678", "The-Longest-Box-Name-That-Fits32", "ctf", "insane", false, false));
