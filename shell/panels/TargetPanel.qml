@@ -18,7 +18,6 @@ Sheet {
         caps: false
         color: Theme.termText
     }
-    settled: implicitHeight - Theme.elevLarge - (error !== "" ? problem.height + form.spacing : 0)
 
     property string platform: Target.platform
     property string level: Target.level
@@ -44,6 +43,7 @@ Sheet {
     // columns of the panel, so all begin and end on the same two lines.
     component Labeled: Column {
         property alias label: head.text
+        property alias caption: head
         spacing: Theme.near
         Meta { id: head }
     }
@@ -88,34 +88,51 @@ Sheet {
         // ── Address and name ──────────────────────────────────────────────
         // Tab goes through the fields, the chips and the buttons in order:
         // a text input is not in that chain unless it asks to be.
-        Row {
-            spacing: Theme.gutter
+        Item {
+            width: parent.width
+            height: who.height
 
-            Labeled {
-                label: "rhost"
-                Field {
-                    id: ip
-                    width: Theme.span(2)
-                    mono: true
-                    icon: "target"
-                    placeholder: "10.10.11.42"
-                    invalid: root.error !== ""
-                    input.focus: true
-                    input.activeFocusOnTab: true
-                    onAccepted: root.submit()
-                    onTextChanged: root.error = ""
+            Row {
+                id: who
+                spacing: Theme.gutter
+
+                Labeled {
+                    label: "rhost"
+                    caption.opacity: root.error === "" ? 1 : 0
+                    Field {
+                        id: ip
+                        width: Theme.span(2)
+                        mono: true
+                        icon: "target"
+                        placeholder: "10.10.11.42"
+                        invalid: root.error !== ""
+                        input.focus: true
+                        input.activeFocusOnTab: true
+                        onAccepted: root.submit()
+                        onTextChanged: root.error = ""
+                    }
+                }
+                Labeled {
+                    label: "name"
+                    caption.opacity: root.error === "" || problem.width <= ip.width ? 1 : 0
+                    Field {
+                        id: name
+                        width: Theme.span(2)
+                        icon: "hash"
+                        placeholder: "inkblot"
+                        input.activeFocusOnTab: true
+                        onAccepted: root.submit()
+                    }
                 }
             }
-            Labeled {
-                label: "name"
-                Field {
-                    id: name
-                    width: Theme.span(2)
-                    icon: "hash"
-                    placeholder: "inkblot"
-                    input.activeFocusOnTab: true
-                    onAccepted: root.submit()
-                }
+            // What is wrong, in the place of the caption, so that nothing moves
+            // for it. A long one runs on over the other field.
+            Meta {
+                id: problem
+                width: Math.min(Math.ceil(implicitWidth), parent.width)
+                text: root.error
+                caps: false
+                color: Theme.red
             }
         }
 
@@ -158,18 +175,6 @@ Sheet {
                     }
                 }
             }
-        }
-
-        Meta {
-            id: problem
-            visible: root.error !== ""
-            width: parent.width
-            text: root.error
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            lineHeight: 1.2
-            color: Theme.red
-            caps: false
         }
 
         // The buttons there are share the four columns; CLEAR is always the
