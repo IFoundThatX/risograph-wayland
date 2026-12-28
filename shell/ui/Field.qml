@@ -24,7 +24,8 @@ Raised {
     implicitWidth: Theme.span(2)
 
     readonly property int inset: Theme.border + Theme.apart
-    // Where the icon and the text start: the launcher sets them over its rows'.
+    // Where the icon and the text start: the launcher sets them over its
+    // rows'. The keycap ends as far from the other side.
     property int iconX: inset
     property int textX: icon !== "" ? iconX + lead.width + Theme.near : inset
 
@@ -75,12 +76,12 @@ Raised {
         elide: Text.ElideRight
     }
 
-    // As far from the right as from above and below.
+    // As far from the right as the icon is from the left.
     Kbd {
         id: kbd
         visible: root.hint !== ""
         anchors.right: parent.right
-        anchors.rightMargin: Theme.border + Theme.near
+        anchors.rightMargin: root.iconX
         anchors.verticalCenter: parent.verticalCenter
         text: root.hint
         quiet: true

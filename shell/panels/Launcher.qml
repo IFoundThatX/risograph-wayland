@@ -11,8 +11,9 @@ Sheet {
     label: "launch · apps, actions, > runs a command"
     settled: implicitHeight - Theme.elevLarge + (shown - Math.max(1, Math.min(shown, results.length))) * pitch
 
-    // Eight rows, as far apart as the parts in them. A row's icon stands
-    // under the field's, and its name under what is typed.
+    // Eight rows, as far apart as the parts in them. A row's icon begins
+    // where the field's does, its name under what is typed, and what kind it
+    // is ends under the field's keycap: as far from one side as from the other.
     readonly property int shown: 8
     readonly property int tileSize: 32
     readonly property int rowHeight: tileSize + 2 * Theme.near
@@ -249,7 +250,7 @@ Sheet {
             icon: root.runMode ? "terminal" : "search"
             placeholder: "Search apps and actions, or > to run a command"
             hint: "ESC"
-            iconX: root.tileX + Math.round((root.tileSize - 17) / 2)
+            iconX: root.tileX
             textX: root.textX
             input.focus: true
             // The list's keys come first: the field reads Ctrl+K as delete
