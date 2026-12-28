@@ -1041,6 +1041,16 @@ class Walk:
         self.desk.press(f"super {key}")
         return self.check(focus=node["app_id"])
 
+    def front(self):
+        """The tab you are on is moved to the first place."""
+        space, node = self.desk.at(self.desk.rest())
+        name, tabs = node["app_id"], self.model.spaces[space["name"]]
+        self.said.append(f"{name} moved to the front of its tabs")
+        self.desk.press(*["super shift " + {"tabbed": "h", "stacked": "k"}[tabs[0]]] * (tabs.index(name) - 1))
+        tabs.remove(name)
+        tabs.insert(1, name)
+        return self.check(focus=name)
+
     def cover(self, count):
         """A window fills the screen, others open behind it, it comes back."""
         desk, tree = self.desk, self.desk.rest()
@@ -1143,7 +1153,9 @@ class Walk:
 
 # ── The parts ──────────────────────────────────────────────────────────────
 def screen(size):
-    """Seven windows on a screen: the spiral itself."""
+    """Seven windows on a screen: the spiral itself. In tabs all close but
+    two: those come back as halves of it, though one was a pixel larger than
+    the other when they were small."""
     with Desk(size) as desk:
         walk = Walk(desk)
         for _ in range(7):
@@ -1155,6 +1167,12 @@ def screen(size):
         ways = "".join("v" if one[0] == other[0] else "h" for one, other in zip(half, half[1:]))
         if ways not in ("hvhvhv", "vhvhvh"):
             raise Wrong(f"no spiral on {size}: {ways}")
+        walk.group("w")
+        walk.shut("w1", "w2", "w5", "w6", "w7")
+        walk.toggle()
+        one, other = (desk.boxes()[name] for name in ("w3", "w4"))
+        if not near(one[2:], other[2:], 1):
+            raise Wrong(f"no halves on {size}: {one}, {other}")
         return walk.steps
 
 
@@ -1455,6 +1473,7 @@ def waits(_):
             one.group(letter)
             one.open()
             one.open(2)
+            one.front()
             one.toggle()
             one.shut(*one.model.names(one.model.spaces["1"])[4:])
         # Under the launcher, one at a time and many in one instant.
@@ -1774,7 +1793,7 @@ def peeks(seed):
         fronts = not any(kid["nodes"] for one in tabs(space) for kid in one["nodes"])
         return (stands(space), {leaf["app_id"]: box(leaf) for leaf in leaves(space)},
                 [leaf["app_id"] for leaf in leaves(space) if leaf["visible"] and fronts], node.get("app_id")), any(
-                    box(one)[2] < 102 or box(one)[3] < 62 for one in every(space) if one is not space)
+                    box(one)[2] < 100 or box(one)[3] < 60 for one in every(space) if one is not space)
 
     def same(one, other, what, by=5, seen=True):
         """What was measured to a pixel in a small room may be some more off
@@ -1885,6 +1904,74 @@ def peeks(seed):
         except Wrong as error:
             raise Wrong(f"peeks {seed}: {error}\n      after: {', '.join(said[-14:])}") from None
     return count
+
+
+def groups(_):
+    """What the random walks of `peeks` seldom come to."""
+    def new(desk, count=1):
+        for _ in range(count):
+            desk.there(names(desk.tree()) | {desk.new().name})
+            desk.rest()
+
+    with Desk() as desk:
+        def now(what, want, focus):
+            space, node = desk.at(desk.rest())
+            if (stands(space), node.get("app_id")) != (want, focus):
+                raise Wrong(f"{what}: {stands(space)} with {node.get('app_id')} in front, not {want} with {focus}")
+
+        # Tabs of your own for the second window, and one more in them. All of
+        # it in tabs, and one more there: it goes to its neighbour's tabs.
+        new(desk, 2)
+        desk.press("super b", "super w")
+        new(desk)
+        now("tabs inside the spiral", "H(w1 T(w2 w3))", "w3")
+        before = desk.boxes()
+        desk.press("super w")
+        now("SUPER W", "T(w1 w2 w3)", "w3")
+        desk.focus("w2")
+        new(desk)
+        now("one more next to w2", "T(w1 w2 w4 w3)", "w4")
+        desk.press("super e")
+        now("SUPER E", "H(w1 T(w2 w4 w3))", "w4")
+        after = desk.boxes()
+        if any(not near(after[name], before[name], 1) for name in before) or after["w4"] != after["w2"]:
+            raise Wrong(f"tabs inside the spiral came back as {after}, not {before}")
+        # In front comes the tab you were on last, not one that w4 traded
+        # places with on its way.
+        desk.press("super w")
+        desk.shut("w4")
+        now("SUPER W, and w4 closed", "T(w1 w2 w3)", "w2")
+        # Two workspaces in tabs at once: each comes back as it stood.
+        for space, letter, three in ((2, "w", "w5 w6 w7"), (3, "s", "w8 w9 w10")):
+            first, *pair = three.split()
+            desk.press(f"super {space}")
+            new(desk, 3)
+            desk.press("super e")
+            now("a pair turned", f"H({first} H({' '.join(pair)}))", pair[1])
+            desk.press("super " + letter)
+        desk.press("super e")
+        now("the last one that went into tabs", "H(w8 H(w9 w10))", "w10")
+        desk.press("super w", "super 2", "super e")
+        now("the first one", "H(w5 H(w6 w7))", "w7")
+
+    # A window that was in tabs, and is moved out of its split later, gets as
+    # much of the row as one that never was in them.
+    for last in ("w1", "w5"):
+        with Desk() as desk, Desk() as other:
+            for there in (desk, other):
+                new(there, 5)
+                there.focus(last)
+            desk.press("super w", "super e")
+            for name, way_out in (("w4", "h"), ("w2", "l")):
+                for there in (desk, other):
+                    there.rest()
+                    there.focus(name)
+                    there.press("super shift " + way_out)
+                    there.rest()
+                one, two = desk.boxes(), other.boxes()
+                if any(not near(one[key], two[key], 3) for key in two):
+                    raise Wrong(f"{name} moved out of its split, with {last} in front of the tabs before: {one}, not {two}")
+    return 14
 
 
 def stand_in(tree, event):
@@ -2101,7 +2188,8 @@ PARTS = {
               (walk, range(FROM, FROM + WALKS))],
     "rest": [(wild, range(FROM, FROM + WALKS))],
     "waits": [(waits, [0])],
-    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (peeks, range(FROM, FROM + WALKS))],
+    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (groups, [0]),
+             (peeks, range(FROM, FROM + WALKS))],
     "holds": [(kept, [0]), (remains, [("left", True), ("left", False), ("right", True)]),
               (still, range(FROM, FROM + WALKS))],
     "lives": [(lives, [0]), (given_up, [True, False])],
