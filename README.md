@@ -123,7 +123,9 @@ backup and keeps your settings.
    `$CASE` are set in it, and in every terminal already open at the next
    prompt. `extractPorts nmap/allPorts` lists the open ports of an nmap
    scan (`-oG` or `-oN`, or one piped into it), copies them and prints the
-   targeted scan to run next.
+   targeted scan to run next. Where that command fits only without its
+   indent, as in half of a 1280 pixel screen, it starts at the left edge: it
+   stays on one line.
 3. **Hosts** in the target panel (or `riso target hosts`) adds `inkblot.htb`
    to `/etc/hosts` inside a marked block, with sudo: it lists what it adds
    and takes out before it asks for the password. Run it again on the next
