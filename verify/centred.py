@@ -30,10 +30,10 @@
     python3 verify/centred.py FOLDER   the same, and the pictures stay there
 
 Quickshell draws the shell's parts, its panels, the bar, the desk's card, the
-messages and a notice (verify/scene.qml) in a home made for it, without a screen,
-in both themes. The pictures are measured by the ink that is seen. The lock needs
-a session: it is made of the same parts. Needs qs (Quickshell). Standard library
-only."""
+messages, a notice and the lock (verify/scene.qml) in a home made for it, without
+a screen, in both themes. The pictures are measured by the ink that is seen. A
+lock is a session's own: what it shows is drawn on a plain rectangle here. Needs
+qs (Quickshell). Standard library only."""
 import collections, json, math, os, re, shutil, subprocess, sys, tempfile, types
 from multiprocessing import Pool
 
@@ -66,6 +66,11 @@ def draw(theme, out):
             os.makedirs(d)
         os.mkdir(run, 0o700)
         shutil.copytree(os.path.join(REPO, "shell"), top + "/shell")
+        # The lock's screen belongs to a session: here it is a rectangle, and nothing else in it is changed.
+        with open(top + "/shell/lock/LockSurface.qml", encoding="utf-8") as f:
+            surface = f.read()
+        with open(top + "/shell/lock/LockSurface.qml", "w", encoding="utf-8") as f:
+            f.write(surface.replace("\nWlSessionLockSurface {", "\nRectangle {"))
         shutil.copy(os.path.join(REPO, "verify", "scene.qml"), top + "/shell/shell.qml")
         shutil.copytree(os.path.join(REPO, "themes"), kept + "/themes")
         shutil.copy(os.path.join(REPO, "sway", "keys.conf"), kept + "/sway")
@@ -443,12 +448,43 @@ def rows(where, inside, under):
         fail("lines", where, "the field and the rows begin and end %s px from their sides" % " or ".join("%g" % v for v in sorted(ends)))
 
 
+LOCKED = {"lock-box": "case · inkblot · 10.10.11.42", "lock-none": "type to unlock", "lock-name": "case · The-Longest-Box-Name-That-Fits32", "lock-address": "2001:db8:1234:5678:9abc:def0:1234:5678"}
+
+
+def lock(where, scene, picture):
+    """The lock's card: its field from line to line, every line of text in the middle by its ink, the clock at any minute,
+    what is typed at the field's mid-height, and of the box as much as fits whole."""
+    by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
+    card = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE and not it.get("tilt"))
+    inside = [it for it in under(card["i"]) if it["a"] > 0.05]
+    lines(where, card, inside, {it["i"] for it in inside if by[it["p"]]["t"] == "Kbd"}, under)
+    whole(where, inside, set(), under)
+    field = next(it for it in inside if it["t"] == "Field")
+    held = {it["i"] for it in under(field["i"])}
+    for it in inside:
+        if it["t"] in ("Caret", "QQuickRectangle") and it["i"] in held and by[it["p"]]["t"] == "QQuickRow":
+            counts["boxes"] += 1
+            up = (it["y"] + it["y2"] - field["y"] - field["y2"]) / 2
+            if abs(up) > 0.51:
+                fail("middle", where, "a part of what is typed is %.1f px off the field's mid-height" % up)
+        if "text" not in it or it.get("tilt") or it["i"] in held or it["y"] < card["y"] + 40:
+            continue
+        counts["boxes"] += 1
+        ink = picture.ink(card["x"] + RULE, it["y"], card["x2"] - RULE, it["y2"])
+        side = (ink[0] + ink[2] - card["x"] - card["x2"]) / 2
+        if abs(side) > 0.8:
+            fail("middle", where, "%s is %.1f px to the %s of the middle" % (it["text"], abs(side), "right" if side > 0 else "left"))
+    word = LOCKED.get(where.split()[1])
+    if word and word not in [it.get("text") for it in inside]:
+        fail("whole", where, "it does not say %s" % word)
+
+
 def sheet(where, scene):
     """The groups of keys over their three columns: moving one from the longest to the shortest would not even them out,
-    and what the three at the top hold stands on the same lines."""
+    what the three at the top hold stands on the same lines, and one line is as far from the next in every group."""
     by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
     frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
-    columns, top = {}, {}
+    columns, top, steps = {}, {}, set()
     for it in seen(under(frame["i"]), by):
         if it["t"] == "Raised" and it["x2"] - it["x"] > 300:
             columns.setdefault(it["x"], []).append(it["y2"] - it["y"])
@@ -719,6 +755,8 @@ def look(job):
             panel(where, scene)
             if "keys" in name:
                 sheet(where, scene)
+        elif name.startswith("lock-"):
+            lock(where, scene, picture)
         elif name.startswith("card-"):
             card(where, scene)
             lowest[name[:-5]] = picture.lowest() - 16

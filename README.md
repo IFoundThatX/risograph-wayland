@@ -380,17 +380,17 @@ python3 verify/ports.py      # extractPorts lists each open port once
 python3 verify/rollback.py   # the rollback leaves your own lines alone
 python3 verify/spacing.py    # every gap in the shell is one of the scale's
 python3 verify/centred.py    # labels and icons in the middle, rows on two lines
-python3 verify/printed.py    # one left edge and one column of names, tmux's foot
+python3 verify/printed.py    # one left edge, one column of names, titles that fit
 ```
 
 `centred.py` draws the shell's parts, its panels, the bar, the desk card, the
-messages and a notice without a screen, and measures them by the ink that is
-seen. The bar and the desk card also go through 160 states one after the
-other, beside new ones made in each: how they look must not depend on what
+messages, a notice and the lock without a screen, and measures them by the ink
+that is seen. The bar and the desk card also go through 160 states one after
+the other, beside new ones made in each: how they look must not depend on what
 was there before. Meanwhile panels open and close, and no message or notice
-may lie under one or over it. The owned stamp and the lock need a session:
-those were measured on virtual screens from 1280x720 to 2560x1440, in both
-themes.
+may lie under one or over it. The owned stamp needs a session: it was measured
+on virtual screens from 1280x720 to 2560x1440, in both themes, and so was
+everything else.
 
 They run on Debian 13, the base of Parrot 7, in containers with the versions
 it has, drawn in software, on virtual screens: `flags`, too, was typed there

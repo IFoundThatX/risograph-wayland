@@ -7,6 +7,7 @@ import qs.bar
 import qs.desk
 import qs.notices
 import qs.panels
+import qs.lock
 
 // What verify/centred.py measures: the shell's parts, its panels, the desk's
 // card and a notice, drawn one after the other without a screen. Of each it
@@ -124,6 +125,22 @@ ShellRoot {
     Component {
         id: notice
         NoticeCard { width: 396; modelData: message }
+    }
+    // The lock's screen, which centred.py makes a plain rectangle of, and what
+    // the lock tells it.
+    QtObject {
+        id: locker
+        property string typed: ""
+        property bool checking: false
+        property string message: ""
+        property string detail: ""
+        property int fails: 0
+        signal rejected()
+        function submit(): void {}
+    }
+    Component {
+        id: locked
+        LockSurface { width: 1280; height: 720; lock: locker }
     }
 
     // ── Live ──────────────────────────────────────────────────────────────
@@ -270,15 +287,16 @@ ShellRoot {
     function ink(): void { box("10.10.11.42", "inkblot", "htb", "hard", true, false); }
     // The box before this one, left after ten minutes.
     function left(name: string): void { Target.boxes = [[String(Target.started), "10.10.11.7", name, "htb", "easy", String(Target.started - 600), "", "", ""]]; }
-    // The first thing in a panel that has a property of that name.
-    function find(item: var, property: string): var {
-        if (item[property] !== undefined) return item[property];
+    // The first thing in a panel that is like that, or has a property of that name.
+    function seek(item: var, like: var): var {
+        if (like(item)) return item;
         for (let i = 0; i < item.children.length; i++) {
-            const found = find(item.children[i], property);
+            const found = seek(item.children[i], like);
             if (found) return found;
         }
         return null;
     }
+    function find(item: var, property: string): var { return seek(item, i => i[property] !== undefined)[property]; }
 
     Component.onCompleted: {
         Settings.values = Object.assign({}, Settings.defaults, { THEME: theme, MOTION: "off" });
@@ -326,6 +344,15 @@ ShellRoot {
         panel("launcher-typed", "Launcher", ink, item => item.query = "copy");
         panel("launcher-nothing", "Launcher", ink, item => item.query = "no such thing");
         panel("launcher-again", "Launcher", () => { ink(); left("inkblot"); }, item => item.query = "back");
+        // The lock at the minutes that have the most and the least air at
+        // their sides, and with little or much to say of the box.
+        const longest = "The-Longest-Box-Name-That-Fits32";
+        for (const [name, time, set, typed, message] of [["box", "12:54", ink, "", ""], ["none", "03:33", none, "secret", ""], ["name", "11:11", () => box(ipv6, longest, "htb", "hard", false, false), "", ""],
+                ["address", "20:04", () => box(ipv6, "", "", "", false, false), "much longer than the field has room for, as it is", ""], ["refused", "00:00", ink, "", "access denied"]])
+            list.push(["lock-" + name, locked, set, item => {
+                Object.assign(locker, { typed: typed, message: message, detail: message ? "The account is locked due to 3 failed logins." : "", fails: message ? 2 : 0 });
+                seek(item, i => i.size === 72).text = time;
+            }, 0, 720]);
         for (const [width, height] of screens) {
             const card = (name, set) => list.push(["card-" + name + "-" + height, "desk/CaseCard.qml", set, item => item.place = Qt.size(width, height - Theme.barHeight), 0, height]);
             card("none", none);

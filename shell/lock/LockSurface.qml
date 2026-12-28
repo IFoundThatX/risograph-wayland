@@ -140,15 +140,19 @@ WlSessionLockSurface {
                 spacing: Theme.pad
 
                 Column {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width
                     spacing: Theme.gutter
+                    // In the middle by what is drawn: every figure takes as
+                    // much width, and a 1 has more air around it than a 5.
                     Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        id: clock
+                        x: Math.round((parent.width - face.from - face.to) / 2)
                         text: Time.hhmm
                         size: 72
                         font.family: Theme.display
                         font.letterSpacing: -2
                         font.features: { "tnum": 1 }
+                        Drawn { id: face; word: clock; font.features: clock.font.features }
                     }
                     Meta {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -178,6 +182,7 @@ WlSessionLockSurface {
                         Repeater {
                             model: Math.max(0, Math.min(root.lock.typed.length, Math.floor((field.input.width - caret.width) / (blocks.block + blocks.spacing))))
                             Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
                                 width: blocks.block
                                 height: 15
                                 radius: 2
@@ -240,12 +245,19 @@ WlSessionLockSurface {
                         }
                         Meta {
                             id: hint
+                            // The box as far as it fits whole: the address
+                            // goes before its name is cut.
+                            readonly property string box: {
+                                const all = ["case", Target.name, Target.ip].filter(s => s !== "");
+                                const ways = [all, all.slice(0, 2), all.slice(-1)].map(s => s.join(" · "));
+                                return ways.find(s => s.length * letter.advanceWidth <= width) || ways[2];
+                            }
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideMiddle
                             visible: root.lock.message === ""
-                            text: root.lock.checking ? "checking…"
-                                : (Target.active ? ["case", Target.name, Target.ip].filter(s => s !== "").join(" · ") : "type to unlock")
+                            text: root.lock.checking ? "checking…" : (Target.active ? box : "type to unlock")
+                            TextMetrics { id: letter; font: hint.font; text: "0" }
                         }
                     }
                     // PAM's own words: a locked or expired account wants more
