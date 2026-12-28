@@ -2381,11 +2381,13 @@ cmd_session() {
     unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID
     mkdir -p "$RRUN" "$RSTATE"
     SHELL_LOG=$RSTATE/shell.log
-    if [ "${1:-}" = --spiral ]; then
-        exec 2>>"$SHELL_LOG"
-        spiral_keep
-        return
-    fi
+    case ${1:-} in
+        --spiral)
+            exec 2>>"$SHELL_LOG"
+            spiral_keep
+            return ;;
+        --spiral-now) spiral_now; return ;;
+    esac
     [ -f "$SHELL_LOG" ] && mv -f "$SHELL_LOG" "$SHELL_LOG.1"
     exec 2>>"$SHELL_LOG"
     if [ "${1:-}" != --shell ]; then
@@ -2527,6 +2529,20 @@ spiral_keep() {
         sleep 0.2
     done
 }
+
+# Starts riso-spiral anew: riso restart, and an update inside the session.
+# Ended, it is started again by what keeps it running, or by a new keeper if
+# that has given up or never was (a session older than riso-spiral). sway has
+# one at a time.
+spiral_now() {
+    if _hp=$(spiral_pid); then
+        kill "$_hp" 2>/dev/null
+        _i=0
+        while kill -0 "$_hp" 2>/dev/null && [ "$_i" -lt 20 ]; do sleep 0.1; _i=$((_i + 1)); done
+    fi
+    [ -z "${SWAYSOCK:-}" ] || setsid -f "$0" session --spiral >/dev/null 2>&1 </dev/null
+}
+
 # Its process, while it runs.
 spiral_pid() {
     _pid=$(cat "$RRUN/spiral.pid" 2>/dev/null) && [ -n "$_pid" ] &&
@@ -2665,14 +2681,7 @@ nag_close() {
 
 cmd_restart() {
     mkdir -p "$RRUN"
-    # riso-spiral first: ended, it is started again by what keeps it running,
-    # or by a new keeper if that has given up. sway has one at a time.
-    if _hp=$(spiral_pid); then
-        kill "$_hp" 2>/dev/null
-        _i=0
-        while kill -0 "$_hp" 2>/dev/null && [ "$_i" -lt 20 ]; do sleep 0.1; _i=$((_i + 1)); done
-    fi
-    [ -z "${SWAYSOCK:-}" ] || setsid -f "$0" session --spiral >/dev/null 2>&1 </dev/null
+    spiral_now
     _sp=$(cat "$RRUN/session.pid" 2>/dev/null || true)
     if [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null; then
         # Read first: once the shell quits, the supervisor writes the next

@@ -574,6 +574,10 @@ ok "theme: sway colours, foot, GTK ($("$RDATA/bin/riso" get THEME))"
 # VM's screen would open at the hypervisor's default, 1280x800 on QEMU.
 run_riso display init 2>&1 | while IFS= read -r l; do ok "screen $l"; done
 
+# Inside Risograph (an upgrade) the new keys count by now, and three of them
+# ask riso-spiral. It starts here, not only at the next login.
+if riso_here; then run_riso session --spiral-now; fi
+
 if [ "$PROMPT" = 1 ]; then
     # Where this install put the prompt, from $HOME when it is in your home.
     case $RDATA in "$HOME"/*) prompt='$HOME/'"${RDATA#"$HOME"/}/prompt.sh" ;; *) prompt=$RDATA/prompt.sh ;; esac
