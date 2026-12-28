@@ -99,7 +99,7 @@ tilde_lines() {
 
 [ "$(id -u)" != 0 ] || die "run it as your user, not root: it installs into your home and asks sudo when it must"
 : "${HOME:?HOME is not set}"
-for f in bin/riso bin/riso-htb bin/extractPorts shell/shell.qml sway/config themes/dark.theme templates/foot.ini; do
+for f in bin/riso bin/riso-htb bin/riso-spiral bin/extractPorts shell/shell.qml sway/config themes/dark.theme templates/foot.ini; do
     [ -f "$REPO/$f" ] || die "incomplete checkout: $f is missing"
 done
 
@@ -509,7 +509,7 @@ cp "$REPO/prompt/prompt.sh" "$RDATA/prompt.sh"
 cp "$REPO/config/tmux.conf" "$RDATA/tmux.conf"
 # Through a new file and a rename: a riso that is running (the session's)
 # reads its script as it goes, and keeps the old one whole.
-for b in riso riso-htb extractPorts; do
+for b in riso riso-htb riso-spiral extractPorts; do
     { cp "$REPO/bin/$b" "$RDATA/bin/$b.new" && chmod 755 "$RDATA/bin/$b.new" &&
         mv -f "$RDATA/bin/$b.new" "$RDATA/bin/$b"; } || die "could not install $(tilde "$RDATA/bin/$b")"
 done

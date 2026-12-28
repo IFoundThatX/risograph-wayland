@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""riso-spiral: new windows open in a spiral, as in Omarchy.
+
+A window that opens takes half of the one you are on: beside it when that one
+is wider than high, under it when not. The first fills the screen, the second
+takes the right half, the third the lower half of that, the fourth the right
+half of that, and so on towards the corner. When one closes, its neighbour
+takes the room back and the others stay where they are.
+
+sway alone puts every new window in one more column. What this does is what
+you could do by hand before each one: SUPER V or SUPER B, whichever fits. Two
+window rules do it while a window is being opened and nothing of it has been
+drawn, so that each window has its place from the first frame: they split the
+window that carries the mark _spiral_below or _spiral_beside, and put the new
+one in. This program keeps that mark on the window you are on: it listens to
+sway and looks at the windows after each event. Between two openings sway's
+tree holds nothing extra, so keys, mouse and scripts find it as they know it.
+
+It also answers three keys, which in a spiral would only reach the last pair
+of windows (`nop riso windows ...` in keys.conf): all of them in tabs, all of
+them in a stack, and back to the spiral.
+
+`riso session` keeps it running. Without it windows open in columns.
+
+    riso-spiral [FILE]    FILE gets its process id, for riso restart and doctor
+"""
+
+import json
+import os
+import re
+import select
+import signal
+import socket
+import struct
+import sys
+import traceback
+
+# ── What sway is told ──────────────────────────────────────────────────────
+# Marks that begin with _ are not shown in title bars. A rule finds a mark by
+# a part of its name, so none of these may be a part of another.
+BELOW, BESIDE = "_spiral_below", "_spiral_beside"
+HERE, NEW, FRONT = "_spiral_here", "_spiral_new", "_spiral_front"
+MARK = {"v": BELOW, "h": BESIDE}
+
+# A rule runs once for each window, when it opens. This one makes the new
+# window known by a mark, for as long as the next one needs.
+FIRST_RULE = f'for_window [all] "mark --add {NEW}; unmark {NEW}"'
+
+
+def second_rule(space):
+    """Puts the new window in its place, on one workspace. It leaves alone
+    what floats, and what opens on another workspace than the marked window:
+    a browser that takes its time comes up where you started it.
+
+    When this runs, sway has just had one window more in that row, and each
+    share of it is less. The marked window would keep the small one and be
+    too narrow the day you move it out of its split. sway forgets a share
+    when a window is moved, and hands it on when two trade places: so they
+    trade, and the new one moves in again. Twice, because the window that
+    fills the screen, if the new one does, is then the new one again."""
+    return (f'for_window [con_mark={NEW} tiling workspace=^{space}$] "'
+            f'[con_mark={BELOW} workspace=^{space}$] splitv, mark --add {HERE}, unmark {BELOW}; '
+            f'[con_mark={BESIDE} workspace=^{space}$] splith, mark --add {HERE}, unmark {BESIDE}; '
+            f'move container to mark {HERE}; '
+            + 2 * f'swap container with mark {HERE}; move container to mark {HERE}; ' +
+            f'[con_mark={HERE}] unmark {HERE}"')
+
+
+ALREADY = 3    # the exit status when this sway has one running
+
+SPLITS = ("splith", "splitv")
+GROUPS = ("tabbed", "stacked")
+
+
+# ── Talking to sway ────────────────────────────────────────────────────────
+class Gone(Exception):
+    """sway has ended."""
+
+
+HEAD = struct.Struct("=6sII")    # "i3-ipc", the length, the kind
+RUN, SUBSCRIBE, TREE = 0, 2, 4
+WORKSPACE, WINDOW, BINDING, SHUTDOWN = (1 << 31 | n for n in (0, 3, 5, 6))
+
+
+class Line:
+    """One connection to sway's socket."""
+
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+
+    def take(self, size):
+        data = b""
+        while len(data) < size:
+            part = self.sock.recv(size - len(data))
+            if not part:
+                raise Gone
+            data += part
+        return data
+
+    def receive(self):
+        _, size, kind = HEAD.unpack(self.take(HEAD.size))
+        # A window's title may hold any bytes.
+        return kind, json.loads(self.take(size).decode("utf-8", "replace"))
+
+    def ask(self, kind, text=""):
+        body = text.encode()
+        self.sock.sendall(HEAD.pack(b"i3-ipc", len(body), kind) + body)
+        return self.receive()[1]
+
+    def waiting(self):
+        return bool(select.select([self.sock], [], [], 0)[0])
+
+
+# ── The tree ───────────────────────────────────────────────────────────────
+def link(node, up=None):
+    """Each node gets to know the one that holds it."""
+    node["up"] = up
+    for kid in node["nodes"] + node["floating_nodes"]:
+        link(kid, node)
+    return node
+
+
+def every(node):
+    """A node and all it holds."""
+    yield node
+    for kid in node["nodes"] + node["floating_nodes"]:
+        yield from every(kid)
+
+
+def windows(node):
+    """The tiled windows of a node, in their order."""
+    if node["nodes"]:
+        return [window for kid in node["nodes"] for window in windows(kid)]
+    return [node] if node["type"] == "con" else []
+
+
+def splits(node):
+    """A workspace and the splits, tabs and stacks in it, the outer first."""
+    found = [node]
+    for kid in node["nodes"]:
+        if kid["nodes"]:
+            found += splits(kid)
+    return found
+
+
+def workspaces(tree):
+    return [space for output in tree["nodes"] if not output["name"].startswith("__")
+            for space in output["nodes"]]
+
+
+def active(tree):
+    """The workspace you are on, and what has the focus there."""
+    space = focused = next((node for node in every(tree) if node["focused"]), None)
+    while space and space["type"] != "workspace":
+        space = space["up"]
+    return space, focused
+
+
+def floats(node):
+    while node and node["type"] != "workspace":
+        if node["type"] == "floating_con":
+            return True
+        node = node["up"]
+    return False
+
+
+def covered(space):
+    """A window fills the screen: what is behind it can wait."""
+    return any(node["fullscreen_mode"] for node in every(space) if node is not space)
+
+
+# ── Rooms ──────────────────────────────────────────────────────────────────
+def size(node):
+    """Width and height; sway counts a window's title bar apart."""
+    return node["rect"]["width"], node["rect"]["height"] + node["deco_rect"]["height"]
+
+
+def gap(node):
+    """The gap between two windows: sway leaves the same one at the edge."""
+    while node["type"] != "workspace":
+        node = node["up"]
+    return max(0, node["rect"]["x"] - node["up"]["rect"]["x"])
+
+
+def way(room):
+    """Where the next window goes in this room: h beside, v below."""
+    width, height = room
+    return "h" if width > height else "v"
+
+
+def half(room, direction, between):
+    # sway gives up the gap before a window gets narrower than 100 or lower
+    # than 60.
+    width, height = room
+    if direction == "h":
+        return (width - min(between, max(0, width - 200))) / 2, height
+    return width, (height - min(between, max(0, height - 120))) / 2
+
+
+# ── Commands ───────────────────────────────────────────────────────────────
+# sway takes the focus from a window that it moves. So the window with the
+# focus stays where it is, and the others are laid around it. It keeps it when
+# two windows trade places; but then one has to have it: on an empty workspace
+# a swap elsewhere would leave the keyboard with nobody.
+def pivot(row):
+    """Which window of a row stays, and how to name it. When it has the focus
+    its commands count only if it still has it as sway reads them: a window
+    that opened since the tree was read would find them out of date. The first
+    command ends the whole message when no window has the focus any more."""
+    at = next((n for n, window in enumerate(row) if window["focused"]), None)
+    if at is None:
+        return 0, f"[con_id={row[0]['id']}]", []
+    return at, f"[con_id={row[at]['id']} con_mark={FRONT}]", [f"mark --add {FRONT}"]
+
+
+def swap(who, window):
+    return f"{who} swap container with con_id {window['id']}"
+
+
+def follow(who, window):
+    """Puts a window right after another, wherever that one is."""
+    return [f"{who} mark --add {HERE}", f"[con_id={window['id']}] move container to mark {HERE}"]
+
+
+def bring(window, other):
+    """Puts a window right after another, from elsewhere."""
+    _, who, commands = pivot([window])
+    if window["focused"]:
+        commands += [swap(who, other), *follow(who, other), swap(who, other)]
+    else:
+        commands += follow(f"[con_id={other['id']}]", window)
+    return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
+
+
+def gather(row):
+    """Brings windows into one row, in their order."""
+    at, who, commands = pivot(row)
+    names = [f"[con_id={window['id']}]" for window in row]
+    names[at] = who
+    if at:
+        commands += [*follow(who, row[0]), swap(who, row[0])]
+    for n in range(1, len(row)):
+        if n != at:
+            commands += follow(names[n - 1], row[n])
+    return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
+
+
+def spiral(row, room, between):
+    """Lays windows that stand in one row into a spiral, where the first one
+    is: each split in two with those after it."""
+    at, who, commands = pivot(row)
+    if at:
+        commands.append(swap(who, row[0]))
+    for n in range(len(row) - 1):
+        direction = way(room)
+        room = half(room, direction, between)
+        name, back = who, []
+        if n < at:
+            step = [*follow(who, row[n]), swap(who, row[n])]
+        else:
+            if n > at:
+                name = f"[con_id={row[n]['id']}]"
+            step = follow(name, row[n + 1])
+            back = [swap(name, row[n + 1])] if row[at]["focused"] else follow(f"[con_id={row[n + 1]['id']}]", row[n])
+        commands += [f"{name} split{direction}", *step]
+        if n == 0:
+            # Once more: the first one still has the small share that it had
+            # in the whole row (see `second_rule`).
+            commands += [*back, *step]
+    return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
+
+
+# ── The program ────────────────────────────────────────────────────────────
+class Spiral:
+    def __init__(self, path):
+        self.sway = Line(path)
+        self.events = Line(path)
+        self.events.ask(SUBSCRIBE, json.dumps(["window", "workspace", "output", "binding", "shutdown"]))
+        self.heard = []          # events that came in and are still to be dealt with
+        self.tiled = {}          # each tiled window and its workspace, at the last look
+        self.late = set()        # came, and still to be put in their place
+        self.sent = set()        # those of them that came from another workspace
+        self.astray = set()      # those that sway may have put at the wrong place
+        self.seen = []           # the windows you were on, the last one first
+        self.picked = None       # the group picked with SUPER A
+        self.by_hand = set()     # split by hand, and still alone in it
+        self.floated = set()     # windows that float, or did
+        self.told = set()        # the workspaces whose rule sway knows
+        self.unruled = set()     # open since before the first rule, and not yet past it
+        self.panel = False       # the launcher, another panel or the lock has the keyboard
+        self.front = None        # what has the focus, or gets it back after that
+
+    def run(self, commands):
+        return self.sway.ask(RUN, "; ".join(commands))
+
+    def tree(self):
+        """While the launcher, another panel or the lock has the keyboard, no
+        window has the focus in sway's tree. The one that had it last gets it
+        back, and a new window opens next to that one."""
+        tree = link(self.sway.ask(TREE))
+        focused = next((node for node in every(tree) if node["focused"]), None)
+        if focused:
+            self.front = focused["id"]
+        # What the tree shows may be newer than the events dealt with so far.
+        # By now sway has sent those too: who had the focus must be known.
+        while self.events.waiting():
+            self.take()
+        self.panel = focused is None
+        if self.panel:
+            for node in every(tree):
+                node["focused"] = node["id"] == self.front
+        return tree
+
+    def tell_rules(self):
+        """sway forgets rules it was told when its config is read again, and
+        every change of theme does that. To windows already open a rule is
+        new: it would run at their next change of title and pull them over to
+        the window with the mark. See `rule_old_windows`."""
+        self.run([f"unmark {BELOW}", f"unmark {BESIDE}", FIRST_RULE])
+        self.told = set()
+        self.unruled = {node["id"] for node in every(self.tree())}
+
+    # ── Where you are ──
+    def last(self, node, but=()):
+        """The window you were on last in a workspace or a group."""
+        found = {window["id"]: window for window in windows(node) if window["id"] not in but}
+        order = [key for key in self.seen if key in found] + list(reversed(found))
+        return found[order[0]] if order else None
+
+    def beside(self, space, focused):
+        """What sway puts a new window next to: the tiled window you are on,
+        or were on before a floating one; or the group you picked with SUPER
+        A. None on an empty workspace, when you picked all of it, and in a
+        group that floats: that one is sway's alone."""
+        if space is None or focused is space:
+            return None
+        if focused["type"] == "floating_con":
+            return self.last(space)
+        return None if floats(focused) else focused
+
+    # ── After each event ──
+    def look(self):
+        """Puts right what is not, step by step, until nothing is left."""
+        for _ in range(12):
+            commands = self.todo(self.tree())
+            if not commands:
+                return
+            self.run(commands)
+
+    def todo(self, tree):
+        spaces = workspaces(tree)
+        free = [space for space in spaces if not covered(space)]
+        tiled = {window["id"]: space["id"] for space in spaces for window in windows(space)}
+        came = {key for key, space in tiled.items() if self.tiled.get(key) != space}
+        self.sent = came & self.tiled.keys() | self.sent & self.late
+        self.astray = came & (self.tiled.keys() | self.floated) | self.astray & self.late
+        came |= self.late & tiled.keys()
+        self.tiled = tiled
+        self.floated |= {node["id"] for node in every(tree) if floats(node)}
+        _, focused = active(tree)
+        if focused and focused["nodes"]:
+            self.picked = focused["id"]
+        elif not came:
+            self.picked = None
+        commands = (self.rule_old_windows(tiled) or self.wake(focused)
+                    or next(filter(None, (self.lost(space, split, came) for space in free
+                                          for split in splits(space))), None)
+                    or [command for space in free for split in splits(space)
+                        for command in self.place(split, came)]
+                    or self.tidy(free) or self.turn(free))
+        if commands:
+            # Nothing is done with a window until a look finds it in its place.
+            self.late = came
+            return commands
+        self.late = came - {window["id"] for space in free for window in windows(space)}
+        # A split by hand is done with once it holds a second window.
+        self.by_hand &= {split["nodes"][0]["id"] for space in spaces for split in splits(space)
+                         if len(split["nodes"]) == 1}
+        return self.arm(tree, tiled)
+
+    def rule_old_windows(self, tiled):
+        """Sends windows that were open before the rules through them, while
+        none has the mark. Not one that floated and was tiled by hand: its
+        own rules would run again too, and it would float again. While one of
+        those has not been through them, the mark stays away (`arm`)."""
+        old = (self.unruled & tiled.keys()) - self.floated
+        self.unruled -= old
+        return ([f"unmark {BELOW}", f"unmark {BESIDE}", *(f"[con_id={key}] mark --add {NEW}" for key in old),
+                 f"unmark {NEW}"] if old else [])
+
+    def wake(self, focused):
+        """When a floating window goes to another workspace, sway may give the
+        focus to the split it once was in, and the keys go nowhere. It goes on
+        to the window you were on last there. Not when you picked the split
+        with SUPER A: then that window is still in it."""
+        if (self.panel or not focused or focused["type"] == "workspace" or not focused["nodes"]
+                or self.front != focused["id"]):      # by now it has moved on
+            return []
+        inside = {node["id"] for node in every(focused)}
+        return [f"[con_id={self.last(focused)['id']}] focus"] if self.seen and self.seen[0] not in inside else []
+
+    def whole(self, split):
+        """A split that you picked with SUPER A and sent to another workspace:
+        it stays as it is."""
+        return len(split["nodes"]) > 1 and all(kid["id"] in self.sent for kid in split["nodes"])
+
+    def lost(self, space, split, came):
+        """sway may put a window that is sent to a workspace, or tiled again,
+        at the end of a group there: it goes to the window you were on last.
+        Once it was seen where it belongs it is not looked at again: by then
+        others may have opened next to it."""
+        kids, last = split["nodes"], self.last(space, came)
+        if last is None or split["layout"] not in SPLITS or self.picked == space["id"] or self.whole(split):
+            return []
+        for before, kid in zip([None, *kids], kids):
+            if kid["id"] in self.astray:
+                if before and before["id"] in came | {last["id"], self.picked}:
+                    self.astray.remove(kid["id"])
+                elif len(kids) > 2:
+                    return bring(kid, last)
+        return []
+
+    def place(self, split, came):
+        """Windows that came without the mark: several in one instant, or from
+        another workspace. sway has put each in one more column or row, right
+        after the window it belongs to: it goes into a split with that one."""
+        if split["layout"] not in SPLITS or self.whole(split):
+            return []
+        kids, between, direction = split["nodes"], gap(split), way(size(split))
+        rows = []
+        for kid in kids:
+            # When you picked all of it with SUPER A they stand beside it all.
+            if (rows and kid["id"] in came and not rows[-1][0]["nodes"]
+                    and (split["id"] != self.picked or rows[-1][0]["id"] in came)):
+                rows[-1].append(kid)
+            else:
+                rows.append([kid])
+        if len(rows) > 1:
+            return [command for row in rows if len(row) > 1
+                    for command in spiral(row, self.share(split, rows, row, between), between)]
+        # The whole split is theirs: it holds the first one and the rest.
+        commands = []
+        if len(kids) > 1 and split["layout"][-1] != direction and kids[0]["id"] not in self.by_hand:
+            commands.append(f"[con_id={kids[0]['id']}] layout split{direction}")
+        else:
+            direction = split["layout"][-1]
+        if len(kids) > 2:
+            commands += spiral(kids[1:], half(size(split), direction, between), between)
+        return commands
+
+    @staticmethod
+    def share(split, rows, row, between):
+        """The room a row's first window has once the others are out of it."""
+        across = 0 if split["layout"] == "splith" else 1
+        room = list(size(split))
+        whole = sum(size(other[0])[across] for other in rows) or 1
+        room[across] = (room[across] - between * (len(rows) - 1)) * size(row[0])[across] / whole
+        return room
+
+    def tidy(self, spaces):
+        """A split with one window left in it goes: the window has its room,
+        and a key would find a level nobody sees."""
+        return [f"[con_id={split['nodes'][0]['id']}] split none"
+                for space in spaces for split in splits(space)[1:]
+                if len(split["nodes"]) == 1 and split["layout"] in SPLITS
+                and split["nodes"][0]["id"] not in self.by_hand]
+
+    def turn(self, spaces):
+        """The only window of a workspace is split by turning the workspace."""
+        return [f"[con_id={space['nodes'][0]['id']}] split{way(size(space['nodes'][0]))}"
+                for space in spaces
+                if len(space["nodes"]) == 1 and not space["nodes"][0]["nodes"]
+                and space["layout"] in SPLITS and space["nodes"][0]["id"] not in self.by_hand
+                and space["layout"][-1] != way(size(space["nodes"][0]))]
+
+    def arm(self, tree, tiled):
+        """The mark goes to the window you are on, with the side the next one
+        opens on. To none when sway does right by itself: on an empty
+        workspace, in tabs, behind a fullscreen window, next to a group or to
+        a window alone in its split."""
+        space, focused = active(tree)
+        at = self.beside(space, focused)
+        want = {}
+        if (at and not at["nodes"] and at["up"]["layout"] in SPLITS and len(at["up"]["nodes"]) > 1
+                and not covered(space) and not self.unruled & tiled.keys()
+                and re.fullmatch(r"[\w:-]+", space["name"])):
+            want = {MARK[way(size(at))]: at["id"]}
+        have = {mark: node["id"] for node in every(tree)
+                for mark in node.get("marks", []) if mark in MARK.values()}
+        if have == want:
+            return []
+        commands = [f"unmark {mark}" for mark in have]
+        for mark in want:
+            if space["name"] not in self.told:
+                self.told.add(space["name"])
+                commands.append(second_rule(space["name"]))
+            _, who, first = pivot([at])
+            commands += [*first, f"{who} mark --add {mark}", f"unmark {FRONT}"]
+        return commands
+
+    # ── The three keys ──
+    def press(self, what):
+        layout = {"tabbed": "tabbed", "stacked": "stacking", "split": "toggle split"}.get(what)
+        space, focused = active(self.tree())
+        if layout is None or space is None or covered(space):
+            return
+        if not space["nodes"] or floats(focused):
+            # An empty workspace takes it for the windows to come, a group
+            # that floats for itself. A window that floats alone has none.
+            self.run([f"layout {layout}"])
+            return
+        group = focused if focused and focused["nodes"] else space
+        at = self.last(group)
+        name = f"[con_id={at['id']}]"
+        if what != "split":
+            # A window split by hand just now is alone in it: then the tabs
+            # are for that one, and for those that open there.
+            commands = [] if at["id"] in self.by_hand else gather(windows(group))
+            commands.append(f"{name} layout {layout}")
+        elif at["up"]["layout"] in GROUPS:
+            row, room, between = windows(at["up"]), size(at["up"]), gap(space)
+            commands = [*gather(row), f"{name} layout split{way(room)}"]
+            if len(row) > 2:
+                commands += spiral(row[1:], half(room, way(room), between), between)
+        else:
+            if len(at["up"]["nodes"]) == 1:
+                self.by_hand.add(at["id"])
+            commands = [f"{name} layout {layout}"]
+        # A mark tells the shell to draw the shadows again: of a new layout
+        # sway tells nobody. It goes to a window that has been through the
+        # rules: they run with a mark, and one that floated would float again.
+        told = next((window["id"] for window in windows(space) if window["id"] not in self.unruled), at["id"])
+        self.run([*commands, f"[con_id={told}] mark --add {HERE}", f"unmark {HERE}"])
+
+    # ── Events ──
+    def take(self):
+        """Takes one event in, and notes at once who has the focus."""
+        kind, event = self.events.receive()
+        change = event.get("change")
+        if kind == SHUTDOWN:
+            raise Gone
+        if kind == WINDOW and change == "focus":
+            self.front = key = event["container"]["id"]
+            self.seen = [key, *(other for other in self.seen if other != key)]
+        elif kind == WINDOW and change == "close":
+            self.seen = [key for key in self.seen if key != event["container"]["id"]]
+            if self.front == event["container"]["id"]:
+                self.front = next(iter(self.seen), None)
+        elif kind == WORKSPACE and change == "focus":
+            self.front = event["current"]["id"]
+        self.heard.append((kind, event))
+
+    def hear(self, kind, event):
+        """Deals with one event; True when the windows are to be looked at."""
+        change = event.get("change")
+        if kind == WINDOW:
+            if change == "title" and event["container"]["id"] in self.unruled:
+                self.unruled.remove(event["container"]["id"])
+                return True
+            return change not in ("title", "mark", "urgent")
+        if kind == WORKSPACE and change == "reload":
+            self.tell_rules()
+        if kind == BINDING:
+            words = event["binding"]["command"].split()
+            if words[:3] == ["nop", "riso", "windows"]:
+                self.press(words[3] if len(words) > 3 else "")
+            elif words and (words[0] in ("splith", "splitv", "splitt")
+                            or words[0] == "split" and words[1:] not in (["none"], ["n"])):
+                at = self.beside(*active(self.tree()))
+                if at and len(at["up"]["nodes"]) == 1:
+                    self.by_hand.add(at["id"])
+        return True
+
+    def work(self):
+        self.tell_rules()
+        self.tiled = {window["id"]: space["id"] for space in workspaces(self.tree())
+                      for window in windows(space)}
+        self.look()
+        while True:
+            look = False
+            while self.heard or self.events.waiting() or not look:
+                if not self.heard:
+                    self.take()
+                look = self.hear(*self.heard.pop(0)) or look
+            self.look()
+
+
+def main():
+    path = os.environ.get("SWAYSOCK")
+    if not path:
+        sys.exit("riso-spiral: no sway here (SWAYSOCK is not set)")
+    # One for each sway: two would do everything twice, and SUPER E would
+    # toggle a split and back. The name is free again when this ends.
+    only = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        only.bind("\0" + path)
+    except OSError:
+        sys.exit(ALREADY)
+    if len(sys.argv) > 1:
+        with open(sys.argv[1], "w") as file:
+            print(os.getpid(), file=file)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    try:
+        try:
+            Spiral(path).work()
+        finally:
+            # On a line of its own: the signal may have come in mid-answer.
+            Line(path).ask(RUN, f"unmark {BELOW}; unmark {BESIDE}")
+    except (Gone, ConnectionError, FileNotFoundError):
+        return    # the session is over
+    except Exception:
+        # Into the session's log, marked as not the shell's (riso doctor and
+        # the message bar look there for what is wrong with the shell).
+        sys.exit("".join(f"== riso-spiral  {line}\n" for line in traceback.format_exc().splitlines()))
+
+
+if __name__ == "__main__":
+    main()

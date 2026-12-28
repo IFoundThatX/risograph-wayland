@@ -30,6 +30,12 @@ its address, its name and how long you have been at it.
   shadow, cyan under the focused one, with one 16px gutter between them and
   around them. A floating window casts none: the shadows are drawn on the
   wallpaper, under every window, and sway does not tell when one is dragged.
+- **Windows.** They open in a spiral, as in Omarchy. A new one takes half of
+  the window you are on: beside it when that one is wider than high, under it
+  when not. When one closes, its neighbour takes the room back and the others
+  stay where they are. `SUPER B` or `V` picks the side of the next one by
+  hand; `SUPER W` puts them all in tabs, `SUPER S` in a stack, and `SUPER E`
+  brings the spiral back.
 - **Panels.** Target (`SUPER T`), launcher (`SUPER Space`), the key sheet
   (`SUPER F1`), looks (`SUPER Shift W`), session (`SUPER Shift E`). All of
   them work from the keyboard; `Esc` closes. The launcher marks the letters
@@ -210,7 +216,9 @@ ones for the job:
 | `SUPER 1` … `0` | workspaces (with `Shift`: send the window there) |
 | `SUPER Shift Q` | close the window |
 | `SUPER F` | fullscreen |
-| `SUPER B` / `V` / `S` / `W` | split side by side, top and bottom; stacked; tabbed |
+| `SUPER B` / `V` | the next window opens beside this one / under it |
+| `SUPER W` / `S` | all windows in tabs / in a stack |
+| `SUPER E` | toggle the split; from tabs or a stack, back to the spiral |
 | `SUPER F1` | the key sheet |
 
 Rebind anything in `~/.config/sway/config.d/` (`unbindsym` first, then
@@ -357,12 +365,16 @@ They live in `~/.config/risograph/settings`.
   with a line on top that says why, with red buttons to try again, open a
   terminal or read the log; `SUPER Enter` opens a terminal as always.
 - `riso doctor` checks the packages (Quickshell's version, Qt's Wayland
-  plugin), fonts, themes, wallpaper, settings, the running shell and PAM,
-  and prints what the log says when the shell is not running. From a text
-  console (`Ctrl Alt F3`) it reads the last session's log.
+  plugin), fonts, themes, wallpaper, settings, the running shell, the spiral
+  and PAM, and prints what the log says when the shell is not running. From a
+  text console (`Ctrl Alt F3`) it reads the last session's log.
 - The log is `~/.local/state/risograph/shell.log` (the session before is
   `shell.log.1`); `riso restart` starts the shell again (the session restarts
   it by itself if it crashes).
+- **Windows open in columns**, and `SUPER W`, `S` and `E` do nothing. Then
+  `riso-spiral`, which gives them their place, is not running. The session
+  starts it again by itself, up to five times in a row, and so does
+  `riso restart`; `riso doctor` says whether it runs.
 - If the shell dies while the screen is locked, sway keeps the screen
   locked; the shell comes back and takes the lock again, or `swaylock` does
   if the shell keeps failing. `SUPER Esc` locks with `swaylock` too when the

@@ -1724,6 +1724,13 @@ cmd_notes() {
     term_in "$_cd" $_ed notes.md
 }
 
+# A program that is installed next to this one.
+own_program() { # name
+    _op=$(dirname -- "$(readlink -f -- "$0")")/$1
+    [ -f "$_op" ] || _op=$RDATA/bin/$1
+    [ -f "$_op" ] && printf '%s\n' "$_op"
+}
+
 # ---------------------------------------------------------------- hack the box
 # The machines, starting them, flags: a terminal app in Python (riso-htb,
 # next to this file), standard library only.
@@ -1742,9 +1749,7 @@ usage_htb() {
 cmd_htb() {
     case ${1:-} in -h|--help|help) usage_htb; return ;; esac
     have python3 || die "riso htb needs python3"
-    _h=$(dirname -- "$(readlink -f -- "$0")")/riso-htb
-    [ -f "$_h" ] || _h=$RDATA/bin/riso-htb
-    [ -f "$_h" ] || die "riso-htb is missing (run install.sh again)"
+    _h=$(own_program riso-htb) || die "riso-htb is missing (run install.sh again)"
     RISO_BIN=$(readlink -f -- "$0")
     export RISO_BIN
     exec python3 "$_h" "$@"
@@ -2365,9 +2370,10 @@ cmd_start() {
 }
 
 # Started once by sway. Hands the environment to D-Bus, starts the guest
-# agents (sway runs no XDG autostart), then keeps the shell running. Its own
-# messages and the shell's go to ~/.local/state/risograph/shell.log, which
-# outlives the session (the one before it is shell.log.1).
+# agents (sway runs no XDG autostart), then keeps two programs running: the
+# shell, and riso-spiral, which gives new windows their place. The messages
+# of all three go to ~/.local/state/risograph/shell.log, which outlives the
+# session (the one before it is shell.log.1).
 cmd_session() {
     # sway gives what it starts a token, good for one window where it was
     # started. The first program out of the launcher would spend it, and open
@@ -2375,6 +2381,11 @@ cmd_session() {
     unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID
     mkdir -p "$RRUN" "$RSTATE"
     SHELL_LOG=$RSTATE/shell.log
+    if [ "${1:-}" = --spiral ]; then
+        exec 2>>"$SHELL_LOG"
+        spiral_keep
+        return
+    fi
     [ -f "$SHELL_LOG" ] && mv -f "$SHELL_LOG" "$SHELL_LOG.1"
     exec 2>>"$SHELL_LOG"
     if [ "${1:-}" != --shell ]; then
@@ -2434,6 +2445,7 @@ qml_package() { # module
 
 session_login() {
     log_line "login: riso session on ${WAYLAND_DISPLAY:-?}, sway $(sway --version 2>/dev/null | awk '{print $3; exit}')"
+    spiral_keep &
     # A new login starts unlocked, whatever an earlier session left behind.
     rm -f "$RRUN/locked"
     if have dbus-update-activation-environment; then
@@ -2472,6 +2484,55 @@ session_login() {
     fi
 }
 
+# Is our sway still there? Its IPC socket carries its process id; the
+# Wayland socket name alone is reused by the next login's sway.
+sway_alive() {
+    case ${SWAYSOCK:-} in
+        */sway-ipc.*.*.sock)
+            _sa=${SWAYSOCK%.sock}
+            kill -0 "${_sa##*.}" 2>/dev/null && [ -S "$SWAYSOCK" ] ;;
+        *)
+            case ${WAYLAND_DISPLAY:-wayland-0} in
+                /*) [ -S "$WAYLAND_DISPLAY" ] ;;
+                *) [ -S "$RUNTIME/${WAYLAND_DISPLAY:-wayland-0}" ] ;;
+            esac ;;
+    esac
+}
+
+# Windows open in a spiral while riso-spiral runs, and in columns when it
+# does not. It is kept running beside the shell, not under it: a shell that
+# has stopped for good does not take it along.
+spiral_keep() {
+    _sk=$(own_program riso-spiral) && have python3 || {
+        log_line "riso-spiral needs python3: windows open in columns"
+        return 0
+    }
+    _sf=0
+    while sway_alive; do
+        _st=$(date +%s)
+        python3 "$_sk" "$RRUN/spiral.pid"
+        _sr=$?
+        case $_sr in
+            3) return 0 ;;                      # this sway has one already
+            0|143) _sf=0 ;;                     # riso restart, or the end of sway
+            *)
+                [ $(( $(date +%s) - _st )) -lt 30 ] || _sf=0
+                _sf=$((_sf + 1))
+                log_line "riso-spiral exited with status $_sr"
+                [ "$_sf" -lt 5 ] || {
+                    log_line "riso-spiral failed 5 times in a row: windows open in columns (riso restart tries again)"
+                    return 0
+                } ;;
+        esac
+        sleep 0.2
+    done
+}
+# Its process, while it runs.
+spiral_pid() {
+    _pid=$(cat "$RRUN/spiral.pid" 2>/dev/null) && [ -n "$_pid" ] &&
+        grep -qa riso-spiral "/proc/$_pid/cmdline" 2>/dev/null && printf '%s\n' "$_pid"
+}
+
 session_supervise() {
     _log=${SHELL_LOG:-$RSTATE/shell.log}
     nag_close
@@ -2498,20 +2559,6 @@ session_supervise() {
         _it=$(sed -n 's/^gtk-icon-theme-name *= *//p' "$CONF_HOME/gtk-3.0/settings.ini" 2>/dev/null | head -n 1)
         [ -n "$_it" ] && export QS_ICON_THEME="$_it"
     fi
-    case ${WAYLAND_DISPLAY:-wayland-0} in
-        /*) _sock=$WAYLAND_DISPLAY ;;
-        *) _sock=$RUNTIME/${WAYLAND_DISPLAY:-wayland-0} ;;
-    esac
-    # Is our sway still there? Its IPC socket carries its process id; the
-    # Wayland socket name alone is reused by the next login's sway.
-    _swaypid=
-    case ${SWAYSOCK:-} in
-        */sway-ipc.*.*.sock) _swaypid=${SWAYSOCK%.sock}; _swaypid=${_swaypid##*.} ;;
-    esac
-    sway_alive() {
-        if [ -n "$_swaypid" ]; then kill -0 "$_swaypid" 2>/dev/null && [ -S "$SWAYSOCK" ]
-        else [ -S "$_sock" ]; fi
-    }
     _fails=0
     while :; do
         rm -f "$RRUN/restart"
@@ -2618,6 +2665,14 @@ nag_close() {
 
 cmd_restart() {
     mkdir -p "$RRUN"
+    # riso-spiral first: ended, it is started again by what keeps it running,
+    # or by a new keeper if that has given up. sway has one at a time.
+    if _hp=$(spiral_pid); then
+        kill "$_hp" 2>/dev/null
+        _i=0
+        while kill -0 "$_hp" 2>/dev/null && [ "$_i" -lt 20 ]; do sleep 0.1; _i=$((_i + 1)); done
+    fi
+    [ -z "${SWAYSOCK:-}" ] || setsid -f "$0" session --spiral >/dev/null 2>&1 </dev/null
     _sp=$(cat "$RRUN/session.pid" 2>/dev/null || true)
     if [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null; then
         # Read first: once the shell quits, the supervisor writes the next
@@ -2717,6 +2772,9 @@ cmd_doctor() {
     if [ -n "${SWAYSOCK:-}" ]; then
         if ipc ping; then _ok shell "running"; _up=1
         else _no shell "not answering (riso restart tries again)"; fi
+        if spiral_pid >/dev/null; then _ok windows "new ones open in a spiral"
+        elif ! have python3; then _meh windows "new ones open in columns: the spiral needs python3"
+        else _no windows "new ones open in columns: riso-spiral is not running (riso restart tries again)"; fi
     else
         _meh shell "not in a sway session"
     fi
