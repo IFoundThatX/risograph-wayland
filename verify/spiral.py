@@ -7,18 +7,21 @@
           one is wider than high, else under it; no other window changes, and
           each is drawn once, at its place (six screens, two at once, then
           random walks, with several windows almost at once, too)
-  rest    after any walk of keys and drags, one at a time or in a rush, no
-          split holds one window, unless you made it and it waits for its
-          second, no split has the focus unless you picked it, and one window
-          at most has the mark: the one that the next would go to
+  rest    after any walk of keys, drags and clicks beside the windows, one at
+          a time or in a rush, no split holds one window, unless you made it
+          and it waits for its second, a window has the keyboard, unless you
+          picked a group, and one at most has the mark: the one that the next
+          would go to
   waits   behind a floating window, in tabs, under the launcher or the lock,
-          behind a fullscreen window and on another workspace: each opens
-          where it should, and none is pulled over
+          behind a fullscreen window, on another workspace, and just after
+          another has closed: each opens where it should, and none is pulled
+          over
   keys    a walk of keys and drags leaves the windows where a sway without
           riso-spiral has them, with the same splits made by hand before each
           opening
   holds   after each step of a walk a change of theme and new titles in all
-          windows move nothing, and the focus stays where it is
+          windows move nothing, and the focus stays where it is; and to press
+          the mouse on a window that has just closed does not end sway
   lives   riso session brings a killed riso-spiral back, has one at a time,
           and leaves none when sway has ended
 
@@ -33,8 +36,8 @@ In the environment: WALKS and STEPS (how many walks, how many steps in each),
 FROM (the first walk's number: the same number is the same walk), JOBS (how
 many at once), TRACE=1 (print what there is after each step), HELPER=FILE
 (another riso-spiral; HELPER= for none, and then nearly all must fail)."""
-import ctypes, glob, json, os, random, resource, select, shutil, signal, socket, struct, subprocess, sys, tempfile
-import threading, time, traceback
+import ctypes, glob, json, multiprocessing, os, random, resource, select, shutil, signal, socket, struct
+import subprocess, sys, tempfile, threading, time, traceback
 from concurrent.futures import ProcessPoolExecutor
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,12 +51,19 @@ SHORT = {"splith": "H", "splitv": "V", "tabbed": "T", "stacked": "S"}
 BELOW, BESIDE = "_spiral_below", "_spiral_beside"
 
 
-LIBC = ctypes.CDLL(None)
+OPEN = []       # the desks of this process
 
 
 def not_alone():
-    """For a process of ours: when the check is killed it ends too."""
-    LIBC.prctl(1, signal.SIGTERM)       # PR_SET_PDEATHSIG
+    """For a process of the check: when that is killed, this one closes what
+    it has open and ends too."""
+    def end(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)       # it may come twice
+        for desk in OPEN[:]:
+            desk.close()
+        os._exit(1)
+    signal.signal(signal.SIGTERM, end)
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)      # PR_SET_PDEATHSIG
 
 
 class Wrong(Exception):
@@ -69,6 +79,8 @@ def string(text):
 class Window:
     def __init__(self, name):
         self.name, self.sizes, self.scale, self.open = name, [], None, True
+        self.slow = False       # it does not draw itself anew before it is told to
+        self.asked = None       # sway waits for that
 
 
 class Client:
@@ -165,11 +177,9 @@ class Client:
         elif kind == "xdg_wm_base":
             self.send(who, 3, words[0])
         elif kind == "surface role" and code == 0:                  # sway wants the window drawn anew
-            surface, window = what
-            with self.lock:
-                if window.open:
-                    self.send(who, 4, words[0])
-                    self.draw(surface, window)
+            what[1].asked = words[0]
+            if not what[1].slow:
+                self.answer(what[1])
         elif kind == "window" and code == 0:
             if words[0] and words[1] and (not what[0].sizes or what[0].sizes[-1] != words[:2]):
                 what[0].sizes.append(words[:2])
@@ -229,6 +239,15 @@ class Client:
             self.send(surface, 6)
         return window
 
+    def answer(self, window):
+        """The window draws itself at the size that sway asked of it last."""
+        with self.lock:
+            if window.open and window.asked is not None:
+                _, _, role, surface = window.parts
+                self.send(role, 4, window.asked)
+                self.draw(surface, window)
+            window.asked = None
+
     def title(self, window, text):
         self.send(window.parts[1], 2, text)
 
@@ -280,7 +299,8 @@ class Client:
             self.send(surface, 0)
 
     KEYS = dict(zip("1234567890", range(2, 12))) | {
-        "minus": 12, "tab": 15, "w": 17, "e": 18, "r": 19, "a": 30, "s": 31, "f": 33, "h": 35, "j": 36, "k": 37, "l": 38, "c": 46, "v": 47, "b": 48, "space": 57}
+        "minus": 12, "tab": 15, "w": 17, "e": 18, "r": 19, "a": 30, "s": 31, "f": 33, "h": 35, "j": 36, "k": 37, "l": 38,
+        "c": 46, "v": 47, "b": 48, "space": 57}
 
     def drag(self, start, end, screen, button="left", held=True):
         """A mouse button pressed at one place and let go at another, with
@@ -320,9 +340,12 @@ class Ipc:
     def take(self, size):
         data = b""
         while len(data) < size:
-            part = self.sock.recv(size - len(data))
+            try:
+                part = self.sock.recv(size - len(data))
+            except ConnectionError:
+                part = b""
             if not part:
-                raise EOFError
+                raise Wrong("sway ended in the middle of it")
             data += part
         return data
 
@@ -388,11 +411,19 @@ def way(room):
     return "h" if room[2] > room[3] else "v"
 
 
-def drags(r, shown):
+def drags(r, space, shown):
     """A drag at random: how, which window, onto which, and where in it (parts
-    of 160: near its edges, or in the middle)."""
-    return (r.choice(("move", "move", "title", "size")), r.choice(shown), r.choice(shown),
+    of 160: near its edges, or in the middle). None for the two that sway
+    itself cannot take: to resize what fills the screen (see `waits`), and to
+    drop the tab of a whole group on a window deep in that group, which ends
+    sway 1.10."""
+    how = r.choice(("move", "move", "title", "size"))
+    drag = (how, r.choice(shown), r.choice(shown),
             r.choice(((6, 80), (154, 80), (80, 8), (80, 152), (80, 80), (r.randrange(160), r.randrange(160)))))
+    if how == "size" and any(node["fullscreen_mode"] for node in every(space) if node is not space) or how == "title" and any(
+            kid["nodes"] for node in every(space) if node["layout"] in ("tabbed", "stacked") for kid in node["nodes"]):
+        return None
+    return drag
 
 
 def moments(r, count):
@@ -418,8 +449,9 @@ class Desk:
     """A sway with Risograph's own windows rules and keys, on a screen that
     nobody sees, riso-spiral beside it, and windows in it."""
 
-    def __init__(self, size=(1280, 800), helper=HELPER, native=False):
-        self.dir = tempfile.mkdtemp(prefix="spiral.")
+    def __init__(self, size=(1280, 800), helper=HELPER, native=False, wait=200):
+        self.dir, self.helper, self.sway = tempfile.mkdtemp(prefix="spiral."), None, None
+        OPEN.append(self)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.dir, "XDG_RUNTIME_DIR": self.dir, "LANG": "C.UTF-8",
                     "XDG_CONFIG_HOME": self.dir + "/config", "XDG_DATA_HOME": self.dir + "/data",
                     "XDG_STATE_HOME": self.dir + "/state", "XDG_CACHE_HOME": self.dir + "/cache",
@@ -433,12 +465,12 @@ class Desk:
                       .replace("nop riso windows split", "layout toggle split") for line in config]
         with open(self.dir + "/sway.conf", "w") as file:
             file.write("\n".join(config + ["xwayland disable", "output HEADLESS-1 resolution %dx%d" % size]) + "\n")
+        self.pid_file = self.dir + "/pid"
         self.log = open(self.dir + "/log", "w")
-        # It logs when it waited in vain for a window, and waits a second
-        # instead of 0.2: this check's own windows may be slow on a busy machine.
-        self.sway = subprocess.Popen(["sway", "-d", "-Dtxn-timings", "-Dtxn-timeout=1000", "-c", self.dir + "/sway.conf"],
+        # It logs when it waited in vain for a window (see `waited`).
+        self.sway = subprocess.Popen(["sway", "-d", "-Dtxn-timings", f"-Dtxn-timeout={wait}", "-c", self.dir + "/sway.conf"],
                                      env=self.env, stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL,
-                                     start_new_session=True, preexec_fn=not_alone)
+                                     start_new_session=True)
         # If it crashes that is for this check to say, not for the desktop it runs on.
         resource.prlimit(self.sway.pid, resource.RLIMIT_CORE, (1, 1))
         try:
@@ -452,7 +484,8 @@ class Desk:
             self.windows, self.seen, self.came, self.count = {}, [], [], 0
             self.hand = {}          # split by hand, and alone in it: a window and the way of its split
             self.floated, self.stray = set(), set()     # floated once; and was there at a reload since
-            self.helper, self.pid_file = None, self.dir + "/pid"
+            self.whole = None       # the workspace picked with SUPER A, all of it
+            self.closed = 0         # when a window closed last
             if helper:
                 self.start_helper(helper)
         except BaseException:
@@ -473,7 +506,10 @@ class Desk:
         self.windows, self.seen, self.came, self.count = {}, [], [], 0
 
     def close(self):
-        for process in (getattr(self, "helper", None), self.sway):
+        if self not in OPEN:
+            return
+        OPEN.remove(self)
+        for process in (self.helper, self.sway):
             if process and process.poll() is None:
                 process.terminate()
                 try:
@@ -481,7 +517,6 @@ class Desk:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
-        self.log.close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def __enter__(self):
@@ -490,14 +525,20 @@ class Desk:
     def __exit__(self, *_):
         self.close()
 
+    def alive(self):
+        """sway runs, and riso-spiral if it did (`lives` starts its own)."""
+        if self.sway.poll():
+            raise Wrong(f"sway crashed, status {self.sway.returncode}")
+        if isinstance(self.helper, subprocess.Popen) and self.helper.poll() is not None:
+            raise Wrong(f"riso-spiral ended, status {self.helper.returncode}")
+
     def until(self, what, name, seconds=PATIENCE):
         end = time.monotonic() + seconds
         while True:
             found = what()
             if found:
                 return found
-            if self.sway.poll():
-                raise Wrong(f"sway crashed, status {self.sway.returncode}")
+            self.alive()
             if time.monotonic() > end:
                 raise Wrong(f"not after {seconds:g} s: {name}")
             time.sleep(0.003)
@@ -519,6 +560,8 @@ class Desk:
             name = (event.get("container") or {}).get("app_id")
             if event["change"] == "new":
                 self.came.append(name)
+            elif event["change"] == "close":
+                self.closed = time.monotonic()
             elif event["change"] == "focus":
                 self.seen = [name] + [other for other in self.seen if other != name]
 
@@ -529,7 +572,8 @@ class Desk:
 
     def at(self, tree):
         """The workspace you are on, and the node with the focus. Under a
-        panel sway says neither: it is the last one there was."""
+        panel sway says neither: it is the last one there was, or none when
+        that one has ended."""
         for space in spaces(tree).values():
             for node in every(space):
                 if node["focused"]:
@@ -560,6 +604,8 @@ class Desk:
         last = next((name for name in self.seen if name in names(tree)), None)
         if space and node is not space and node["nodes"] and last and last not in names(node):
             found.append("a split has the focus, and no window")
+        if space and node is space and names(space) and space["name"] != self.whole:
+            found.append("the workspace has the focus, and no window")
         if space and node is not space and (node["type"] == "floating_con" or node in leaves(space)):
             if node["type"] == "floating_con":
                 node = next((leaf for leaf in leaves(space) if leaf["app_id"] == self.last(space)), None)
@@ -598,10 +644,14 @@ class Desk:
             left = self.unrest(tree) if self.helper else []
             looks = looks + 1 if calm == (tree, naps) else 0
             if not left and naps is not None and looks == 2:
+                space, node = self.at(tree)
+                if not space or node is not space or space["name"] != self.whole:
+                    self.whole = None
                 alone = {key(node["nodes"][0]) for node in every(tree) if len(node["nodes"]) == 1}
                 self.hand = {name: way for name, way in self.hand.items() if name in alone}
                 return tree
             calm = tree, naps
+            self.alive()
             if time.monotonic() > end:
                 raise Wrong(f"not at rest after {PATIENCE:g} s: {'; '.join(left) or 'it goes on'}\n      {show(tree)}")
             time.sleep(0.002)
@@ -614,6 +664,13 @@ class Desk:
         window = self.windows[name] = self.client.window(name, **how)
         return window
 
+    def shut(self, *those):
+        self.command("; ".join(f'[app_id="^{name}$"] kill' for name in those))
+        self.until(lambda: not names(self.tree()) & set(those), f"close: {those}")
+        for name in those:
+            self.windows.pop(name)
+            self.hand.pop(name, None)
+
     def there(self, these):
         """All of these are open, and no other is."""
         self.until(lambda: names(self.tree()) == these, f"open: {sorted(these)}")
@@ -625,12 +682,19 @@ class Desk:
             self.client.press(key)
             # A round trip: sway has had the key.
             self.client_sync()
+            if key == "super a":
+                space, node = self.at(self.tree())
+                self.whole = space["name"] if space and node is space else None
 
     def drag(self, way, one, other, at):
         """One window dragged onto another: to its left, right, upper or lower
         edge, or its middle, with SUPER or by the title bar; or its size
         changed with SUPER and the right button. `at` is where in it. sway
-        tells nobody of it: riso-spiral sees it at the next key."""
+        does not always tell of it: riso-spiral sees it at the next key.
+
+        Not on what sway still shows of a window that closed: when it was the
+        last one in its split sway crashes, by itself too (see `remains`)."""
+        time.sleep(max(0, self.closed + 0.45 - time.monotonic()))
         tree = self.tree()
         output = next(output for output in tree["nodes"] if output["name"] == "HEADLESS-1")
         boxes = self.boxes(tree)
@@ -641,6 +705,14 @@ class Desk:
         screen = output["rect"]["width"], output["rect"]["height"]
         end = tuple(min(max(1, part), size - 2) for part, size in zip(end, screen))
         self.client.drag(start, end, screen, "right" if way == "size" else "left", way != "title")
+        self.press("super r", "super r")
+
+    def beside(self):
+        """A click beside the windows, into the gap at the screen's edge:
+        sway takes the focus from all of them, and tells nobody."""
+        output = next(output for output in self.tree()["nodes"] if output["name"] == "HEADLESS-1")
+        screen = output["rect"]["width"], output["rect"]["height"]
+        self.client.drag((5, 200), (5, 200), screen, "left", False)
         self.press("super r", "super r")
 
     def client_sync(self):
@@ -828,13 +900,13 @@ class Walk:
                 raise Wrong(f"{last} was drawn at {sizes[last]}, {split} at {sizes.get(split)}, others {moved}\n      {show(tree)}")
         return tree
 
-    def shut(self, name):
-        self.said.append(f"close {name}")
-        self.desk.hand.pop(name, None)
-        self.model.close(name)
-        self.desk.command(f'[app_id="^{name}$"] kill')
-        self.desk.until(lambda: name not in names(self.desk.tree()), f"{name} closes")
-        self.desk.windows.pop(name)
+    def shut(self, *those):
+        """These close, all in one instant."""
+        self.said.append(f"close {' '.join(those)}")
+        for name in those:
+            self.desk.hand.pop(name, None)
+            self.model.close(name)
+        self.desk.shut(*those)
         return self.check()
 
     def focus(self, name):
@@ -883,6 +955,14 @@ class Walk:
         else:
             self.model.floating.setdefault(space["name"], []).append(name)
         self.desk.press("super shift space")
+        return self.check(focus=name)
+
+    def beside(self):
+        """A click beside the windows; with the next key the focus is where
+        it was."""
+        name = self.desk.at(self.desk.rest())[1]["app_id"]
+        self.said.append("a click beside the windows")
+        self.desk.beside()
         return self.check(focus=name)
 
     def by_hand(self, key):
@@ -989,12 +1069,14 @@ class Walk:
         here = tiled + self.model.floating.get(home, [])
         on, single = name in tiled, name in self.desk.hand
         can = [("open", 6), ("burst", 1.2), ("go", 1), ("reload", .5), ("titles", .5), ("screen", .4)]
-        if len(tiled) > 7:
+        # Behind a floating window sway itself says which split of yours, still
+        # empty, the next one belongs to.
+        if len(tiled) > 7 or name not in tiled and self.desk.last(space) in self.desk.hand:
             can = can[2:]
         if here:
             can += [("focus", 4), ("shut", 3 + len(here) / 2)]
         if name:
-            can += [("send", 1), ("float", 1)]
+            can += [("send", 1), ("float", 1), ("beside", 1)]
         if on and not self.grouped(home):
             can += [("by hand", 1), ("toggle", 1)] + [("group", 1)] * (not single) + [("cover", .8), ("lock", .5)] * (len(tiled) < 7)
         elif on:
@@ -1007,6 +1089,7 @@ class Walk:
         elif what == "shut": self.shut(r.choice(here))
         elif what == "send": self.send(str(r.randint(1, 3)))
         elif what == "float": self.float()
+        elif what == "beside": self.beside()
         elif what == "by hand": self.by_hand(r.choice("bv"))
         elif what == "toggle": self.toggle()
         elif what == "group": self.group(r.choice("ws"))
@@ -1044,10 +1127,33 @@ def bursts(seed):
             one.open(2)
             count = r.randint(2, 5)
             one.open(count, pauses=[r.choice((0, r.random() * .003)) for _ in range(count)])
-            steps += one.steps
             for name in list(desk.windows)[::-1]:
-                one.shut(name)
+                desk.shut(name)
+            steps += one.steps
     return steps
+
+
+def races(seed):
+    """You go to one window, and in the next instant to another, where a
+    third one is tiled again: riso-spiral is still busy with the first."""
+    r = random.Random(seed)
+    with Desk() as desk:
+        one = Walk(desk)
+        for _ in range(5):
+            one.open()
+        for _ in range(30):
+            moved, first, then = r.sample(one.model.names(one.model.spaces["1"]), 3)
+            one.focus(moved)
+            one.float()
+            room = one.room("1", desk.rest())
+            one.said.append(f"{moved} tiled again next to {then}, just after {first}")
+            desk.focus(first)
+            time.sleep(r.random() * .002)
+            desk.command(f'[app_id="^{then}$"] focus; [app_id="^{moved}$"] floating disable')
+            one.model.close(moved)
+            one.model.open("1", moved, then, room)
+            one.check(focus=then)
+        return one.steps
 
 
 def two(_):
@@ -1073,7 +1179,9 @@ def two(_):
 
 
 def walk(seed, after=None):
-    with Desk() as desk:
+    # sway waits a second for each window instead of 0.2: this check's own ones
+    # may be slow on a busy machine, and it looks whether that was in vain.
+    with Desk(wait=1000) as desk:
         one, r = Walk(desk), random.Random(seed)
         try:
             for _ in range(STEPS):
@@ -1089,6 +1197,59 @@ def walk(seed, after=None):
 
 def still(seed):
     return walk(seed, Walk.reload)
+
+
+def kept(_):
+    """A window that floats by a rule of base.conf and was tiled by hand: it
+    stays tiled when the theme changes."""
+    with Desk() as desk:
+        one, name = Walk(desk), "nm-connection-editor"
+        for _ in range(2):
+            one.open()
+        desk.new(name)
+        desk.until(lambda: name in names(desk.tree()), "it opens")
+        one.model.floating["1"] = [name]
+        one.check(focus=name)
+        one.float()
+        for _ in range(3):
+            one.said.append("reload")
+            desk.press("super shift c")
+            time.sleep(0.03)
+            one.check(focus=name)
+        one.open(once=False)            # without a mark: put into its place a moment later
+        return one.steps
+
+
+def remains(how):
+    """A window closes, and its neighbour takes its time to draw itself anew:
+    for so long sway shows the last picture of the closed one. A drag that
+    starts there takes hold of the split around it. That one must not be gone
+    yet: sway would crash. In the end a window has the keyboard."""
+    with Desk() as desk:
+        one = Walk(desk)
+        for _ in range(3):
+            one.open()
+        tree, slow = desk.rest(), desk.windows["w2"]
+        split = next(node["id"] for node in every(tree) if any(kid.get("app_id") == "w3" for kid in node["nodes"]))
+        x, y, width, height = desk.boxes(tree)["w3"]
+        start = x + width * 3 // 4, y + height * 3 // 4
+        slow.slow = True
+        desk.client.close(desk.windows.pop("w3").parts)
+        desk.there({"w1", "w2"})
+        time.sleep(0.05)
+        desk.client.drag(start, (start[0] + 40, start[1] + 20), (1280, 800), *how)
+        desk.client_sync()
+        end = time.monotonic() + 0.3
+        while time.monotonic() < end:
+            if not any(node["id"] == split for node in every(desk.tree())):
+                raise Wrong("the split around a closed window is gone while sway still shows that window")
+            time.sleep(0.01)
+        slow.slow = False
+        desk.client.answer(slow)
+        tree = desk.rest()
+        if desk.at(tree)[1].get("app_id") not in ("w1", "w2"):
+            raise Wrong(f"no window has the keyboard: {show(tree)}")
+        return one.steps + 1
 
 
 KEYS = ["super " + key for key in "hjklhjkl"] + ["super shift " + key for key in "hjklhjkl"]
@@ -1130,7 +1291,7 @@ def wild(seed):
                     desk.focus(desk.seen[0])
                     continue
                 shown = sorted(leaf["app_id"] for leaf in leaves(space) if leaf["visible"])
-                what = r.choice(["open"] * 5 + ["burst"] + ["close"] * 3 + ["rush"] * 5 + ["lock"] + ["drag"] * 6 + KEYS + [
+                what = r.choice(["open"] * 5 + ["burst"] + ["close"] * 3 + ["rush"] * 5 + ["lock"] + ["drag"] * 6 + ["beside"] * 2 + KEYS + [
                     "super e", "super w", "super s", "super a", "super f", "super b", "super v", "super shift space",
                     "super ctrl space", "super shift minus", "super minus", "super 1", "super 2", "super tab",
                     "super shift 1", "super shift 2", "super shift c"])
@@ -1142,10 +1303,12 @@ def wild(seed):
                     desk.hand |= {name: "?" for name in there}
                     desk.floated |= there       # one may have floated in between
                 elif what == "drag":
-                    if shown:
-                        drag = drags(r, shown)
+                    if drag := shown and drags(r, space, shown):
                         said.append(f"drag {drag}")
                         desk.drag(*drag)
+                elif what == "beside":
+                    said.append(what)
+                    desk.beside()
                 else:
                     # sway's own fault: these end it, in 1.10 and 1.12, when a floating window is split by hand and
                     # fills the screen.
@@ -1169,6 +1332,59 @@ def waits(_):
     count = 0
     with Desk() as desk:
         one = Walk(desk)
+        for _ in range(4):
+            one.open()
+        # Tiled again, sway puts it at the end of the split it knows: it goes
+        # to the window that you were on before.
+        one.focus("w2")
+        one.focus("w3")
+        one.float()
+        one.float()
+        # The one you are on ends while the launcher is open: a new window goes
+        # to the one that takes its room, not to the one you were on before.
+        # And without a new window the next key finds the focus on one.
+        for more in (1, 0):
+            one.focus("w1")
+            one.focus(ends := one.model.names(one.model.spaces["1"])[-1])
+            tree, panel = desk.rest(), desk.client.panel()
+            desk.until(lambda: not any(node["focused"] for node in every(desk.tree())), "the panel has the keyboard")
+            one.shut(ends)
+            if more:
+                last, new = one.model.names(one.model.spaces["1"])[-1], desk.new().name
+                desk.until(lambda: new in desk.boxes(), "it opens")
+                one.model.open("1", new, last, one.room("1", tree))
+                one.check()
+            desk.client.close_panel(panel)
+            desk.press("super r", "super r")
+            one.check()
+        one.beside()
+        # All of a workspace picked with SUPER A: one more column, as sway does
+        # it, and not a split with the window that you were on.
+        one.go(2)
+        one.open()
+        first = desk.seen[0]
+        one.open()
+        second = desk.seen[0]
+        one.focus(first)
+        one.open()
+        one.focus(second)
+        desk.press("super a")
+        kids = [key(kid) for kid in spaces(desk.rest())["2"]["nodes"]]
+        new = desk.new().name
+        desk.until(lambda: new in desk.boxes(), "it opens")
+        after = spaces(desk.rest())["2"]
+        if [key(kid) for kid in after["nodes"]] != kids + [new]:
+            raise Wrong(f"not a column beside all that was picked with SUPER A: {kids}, then {text(after)}")
+        # A split that is sent as a whole stays as you made it, also where a
+        # new one would go the other way.
+        desk.focus(first)
+        desk.press("super a", "super shift 4")
+        sent = spaces(desk.rest())["4"]
+        if sent["layout"] != "splitv" or len(leaves(sent)) != 2:
+            raise Wrong(f"a split that was sent is not what it was: {text(sent)}")
+        count += one.steps + 2
+    with Desk() as desk:
+        one = Walk(desk)
         for _ in range(3):
             one.open()
         # Behind a floating window: next to the one before it.
@@ -1187,13 +1403,12 @@ def waits(_):
             one.check(focus=name)
             one.open()
         # In tabs: one tab more. And out of them, in their order.
-        for key in "ws":
-            one.group(key)
+        for letter in "ws":
+            one.group(letter)
             one.open()
             one.open(2)
             one.toggle()
-            for name in one.model.names(one.model.spaces["1"])[4:]:
-                one.shut(name)
+            one.shut(*one.model.names(one.model.spaces["1"])[4:])
         # Under the launcher, one at a time and many in one instant.
         one.focus(one.model.names(one.model.spaces["1"])[0])
         panel = desk.client.panel()
@@ -1203,11 +1418,9 @@ def waits(_):
         one.open(4)
         desk.client.close_panel(panel)
         one.check()
-        for name in one.model.names(one.model.spaces["1"])[4:]:
-            one.shut(name)
+        one.shut(*one.model.names(one.model.spaces["1"])[4:])
         one.lock(random.Random(1))
-        for name in one.model.names(one.model.spaces["1"])[3:]:
-            one.shut(name)
+        one.shut(*one.model.names(one.model.spaces["1"])[3:])
         # Behind one that fills the screen; one that fills it as it opens.
         one.cover(1)
         one.cover(3)
@@ -1271,10 +1484,85 @@ def waits(_):
                 leaf["app_id"] for leaf in group["nodes"]]:
             raise Wrong(f"a group that was sent is not what it was: {show(tree)}")
         count += one.steps + 3
+    # The moment after a window closed, while its split is still there. SUPER E
+    # is for the windows as you see them; and one that opens then is drawn
+    # once, at its place, though that split went the other way.
+    with Desk() as desk:
+        one = Walk(desk)
+        for _ in range(3):
+            one.open()
+        desk.shut("w3")
+        one.model.close("w3")
+        one.model.spaces["1"] = one.model.flip(one.model.spaces["1"], "w2")
+        desk.press("super e")
+        one.check(focus="w2")
+        one.open()
+        one.toggle()
+        tree = desk.rest()
+        desk.shut("w4")
+        one.model.close("w4")
+        time.sleep(0.05)
+        new = desk.new().name
+        desk.until(lambda: new in desk.boxes(), "it opens")
+        one.model.open("1", new, "w2", one.room("1", tree))
+        one.check(focus=new)
+        if len(desk.drawn()[new]) != 1:
+            raise Wrong(f"{new} was drawn at {desk.drawn()[new]}")
+        count += one.steps
+    # sway loses count when a window that fills the screen is resized with the
+    # mouse while another waits behind it: all sizes there are endless then.
+    # riso-spiral keeps out of it, and tabs show the windows again.
+    with Desk() as desk:
+        for name in ("w1", "w2", "w3"):
+            desk.new()
+            desk.until(lambda: name in names(desk.tree()), "it opens")
+            desk.rest()
+            if name == "w2":
+                desk.press("super f")
+        desk.drag("size", "w2", "w2", (20, 140))
+        desk.press("super f")
+        time.sleep(0.2)
+        if max(abs(size) for room in desk.boxes().values() for size in room) < 1 << 24:
+            desk.rest()                 # a sway that can do it
+        else:
+            desk.new()
+            desk.there({"w1", "w2", "w3", "w4"})
+            desk.press("super shift h", "super shift l")
+            time.sleep(0.2)
+            if any(node["nodes"] for node in spaces(desk.tree())["1"]["nodes"]):
+                raise Wrong(f"splits where sway has lost count: {show(desk.tree())}")
+        desk.press("super w")
+        desk.until(lambda: all(100 < size < 1300 for room in desk.boxes().values() for size in room[2:]), "tabs show them all")
+        count += 7
+    # One that filled the screen goes to the scratchpad, another fills it, and
+    # you click at its edge: sway 1.10 gives the focus to the hidden one, and
+    # says that no workspace has it. riso-spiral lives through that.
+    with Desk() as desk:
+        one = Walk(desk)
+        one.open()
+        desk.press("super f", "super shift minus")
+        one.model.close("w1")
+        one.open()
+        desk.press("super f")
+        desk.beside()
+        desk.rest()
+        count += one.steps
     return count
 
 
-def twins(seed):
+# Two windows and then one, two or three in one instant; the focus on one of
+# them; that one moved, twice. It is where a window has a share of its row that
+# it got when it was one of three. All of these, not only those a walk comes by.
+PLANS = [[step for focus in focuses for move in "hjkl" for step in (
+              "open", "open", *more, *focus, "super shift " + move, "super shift " + move, "clear")]
+         for more in (["open"], ["open", "open"], ["burst"]) for focuses in ([[], ["super k"]], [["super h"], ["super l"]])]
+
+
+def plans(number):
+    return twins(number, PLANS[number])
+
+
+def twins(seed, plan=None):
     """The same walk of keys here and in a sway without riso-spiral, where the
     splits are made by hand: the windows come to lie at the same places."""
     r, said = random.Random(seed), []
@@ -1284,7 +1572,8 @@ def twins(seed):
             return any(node in one["nodes"] and one["layout"] in ("tabbed", "stacked") for one in every(space))
 
         def tidy():
-            """What closing and moving leave behind goes there too."""
+            """What closing and moving leave behind goes there too, and the
+            focus goes from a split or a workspace on to a window."""
             for _ in range(9):
                 tree = plain.tree()
                 alone = [node["nodes"][0] for space in spaces(tree).values() for node in every(space) if node["type"] == "con"
@@ -1294,13 +1583,32 @@ def twins(seed):
                     plain.command(f"[con_id={node['id']}] split none")
                 if not alone:
                     break
+            plain.read_events()
             space, node = plain.at(plain.tree())
-            if node["type"] == "con" and node["nodes"] and plain.seen and plain.seen[0] not in [leaf["app_id"] for leaf in leaves(node)]:
-                plain.focus(plain.last(node))       # the focus on a split: on to a window
+            if (node["type"] == "con" and node["nodes"] and plain.seen and plain.seen[0] not in [leaf["app_id"] for leaf in leaves(node)]
+                    or node is space and leaves(space) and space["name"] != plain.whole):
+                plain.focus(plain.last(node))
             for space in spaces(plain.tree()).values():
-                only = space["nodes"][0] if len(space["nodes"]) == 1 else None
+                only = space["nodes"][0] if len(space["nodes"]) == 1 and space["layout"] in ("splith", "splitv") else None
                 if only and not only["nodes"] and only["app_id"] not in plain.hand:
                     plain.command(f"[con_id={only['id']}] split {way(box(only))}")
+
+        def opens(name):
+            """By hand what riso-spiral does: a split of the window you are
+            on, the way it fits. The only window counts as that one."""
+            space, node = plain.at(plain.rest())
+            at = leaves(space)[0] if node is space and len(leaves(space)) == 1 else node
+            split = at["type"] == "con" and not at["nodes"] and at["app_id"] not in plain.hand and not tabs(space, at)
+            if split:
+                plain.command(f"[con_id={at['id']}] split {way(box(at))}")
+            plain.new(name)
+            plain.until(lambda: name in plain.boxes(), "it opens")
+            if split:
+                # sway remembers what share of its row a window had when it was
+                # split, for the day it is moved out. riso-spiral lets it
+                # forget, so that it gets an equal one: a move does that.
+                plain.command(f'[app_id="^{name}$"] mark x; [con_id={at["id"]}] move container to mark x; '
+                              f'[app_id="^{name}$"] swap container with con_id {at["id"]}; unmark x')
 
         def send(name):
             """To another workspace, and into a split with the window that
@@ -1329,67 +1637,64 @@ def twins(seed):
                 raise Wrong(f"not the same:\n      {show(here)}   {one}\n      {show(there)}   {other}")
             return there
 
+        def pick(there, space, node):
+            """What next? One that has the same meaning on both sides."""
+            what = r.choice(["open"] * 9 + ["burst"] * 2 + ["close"] * 4 + ["drag"] * 5 + KEYS * 2 + [
+                "super a", "super b", "super v", "beside", "wider", "wider", "higher", "higher"] + [
+                "super e", "super 1", "super 2", "super shift 1", "super shift 2"] * 2)
+            if what in ("open", "burst") and len(there) > (8 if what == "open" else 6):
+                what = "close"
+            group, whole = bool(node["nodes"]), node is space
+            if what == "close":
+                return there and what
+            if what == "drag":
+                return there and drags(r, space, there)
+            if what in ("open", "burst"):       # all of a workspace: sway takes it for this or that
+                return not (whole and len(leaves(space)) > 1) and what
+            if what in ("super shift 1", "super shift 2"):      # what sway makes of a group has no twin (see `waits`)
+                return not (group or whole) and what
+            if what in ("super b", "super v", "super e"):       # from tabs to the spiral is riso-spiral's own
+                return not (group or whole or node["type"] != "con" or what == "super e" and tabs(space, node)) and what
+            return what
+
         try:
-            for _ in range(STEPS):
+            for step in plan or range(STEPS):
                 tree = same()
                 if os.environ.get("TRACE"):
                     print(f"{said[-1] if said else '':14} {show(desk.tree()):60}   {show(tree):50} "
                           f"{[box[2:] for box in desk.boxes().values()]} {[box[2:] for box in plain.boxes().values()]}")
                 space, node = plain.at(tree)
                 there = sorted(names(space))
-                what = r.choice(["open"] * 9 + ["close"] * 4 + KEYS * 2 + ["super a", "super b", "super v", "super 1", "super 2",
-                                "super shift 1", "super shift 2", "super e", "wider", "wider", "higher", "higher"]
-                               + ["drag"] * 5)
-                if what == "open" and len(there) > 8:
-                    what = "close"
-                group = bool(node["nodes"])
-                if node is space and len(leaves(space)) > 1 and what == "open":
-                    continue            # all of a workspace: sway takes it for this or that
-                if (group or node is space) and what in ("super shift 1", "super shift 2"):
-                    continue            # what sway makes of a group there has no twin (see `waits`)
-                if what in ("super b", "super v", "super e") and (node is space or group or node["type"] != "con"):
+                what = step if plan else pick(there, space, node)
+                if not what:
                     continue
-                if what == "super e" and tabs(space, node):
-                    continue            # riso-spiral's own: from tabs back to the spiral (see `waits`)
-                if what == "drag":
-                    if there:
-                        what = drags(r, there)
-                        said.append(f"drag {what}")
-                        for one in (desk, plain):
-                            one.drag(*what)
-                    continue
-                said.append(what)
-                if what == "open":
-                    # By hand what riso-spiral does: a split of the window you are on, the way it fits.
-                    # The only window counts as the one you are on.
-                    at = leaves(space)[0] if node is space and len(leaves(space)) == 1 else node
-                    split = (at["type"] == "con" and not at["nodes"] and at["app_id"] not in plain.hand
-                             and not tabs(space, at))
-                    if split:
-                        plain.command(f"[con_id={at['id']}] split {way(box(at))}")
+                said.append(what if isinstance(what, str) else f"drag {what}")
+                if what in ("open", "burst"):
+                    desk.read_events()
+                    desk.came, all_of_them = [], names(tree)
+                    for _ in range(1 if what == "open" else 3):
+                        all_of_them.add(desk.new().name)
+                    desk.there(all_of_them)
+                    desk.read_events()
+                    for name in desk.came:
+                        opens(name)
+                    plain.count = desk.count
+                elif what in ("close", "clear"):
+                    gone = [r.choice(there)] if what == "close" else there
                     for one in (desk, plain):
-                        name = one.new().name
-                        one.until(lambda: name in one.boxes(), "it opens")
-                    if split:
-                        # sway remembers what share of its row a window had when it
-                        # was split, for the day it is moved out. riso-spiral lets it
-                        # forget, so that it gets an equal one: a move does that.
-                        plain.command(f'[app_id="^{name}$"] mark x; [con_id={at["id"]}] move container to mark x; '
-                                      f'[app_id="^{name}$"] swap container with con_id {at["id"]}; unmark x')
-                elif what == "close":
-                    if there:
-                        name = r.choice(there)
-                        for one in (desk, plain):
-                            one.hand.pop(name, None)
-                            one.command(f'[app_id="^{name}$"] kill')
-                            one.until(lambda: name not in names(one.tree()), "it closes")
+                        one.shut(*gone)
+                elif not isinstance(what, str):
+                    for one in (desk, plain):
+                        one.drag(*what)
                 else:
                     if what in ("super b", "super v") or what == "super e" and any(
                             len(one["nodes"]) == 1 and one["nodes"][0]["id"] == node["id"] for one in every(space)):
                         for one in (desk, plain):
                             one.hand[node["app_id"]] = "?"
                     for one in (desk, plain):
-                        if what in ("wider", "higher"):
+                        if what == "beside":
+                            one.beside()
+                        elif what in ("wider", "higher"):
                             one.press("super r", *({"wider": "l", "higher": "j"}[what] * 3), "super r")
                         elif one is plain and what[:-1] == "super shift " and what[-1] in "12":
                             send(what[-1])
@@ -1402,12 +1707,14 @@ def twins(seed):
 
 
 def lives(_):
-    """riso session --spiral, the loop that keeps it running."""
+    """riso session --spiral, the loop that keeps it running, and --spiral-now,
+    with which riso restart and an update start it anew."""
     shell, count = os.environ.get("RISO_SH", "sh"), 0
     with Desk(helper=None) as desk:
         os.makedirs(desk.dir + "/risograph", exist_ok=True)
         pid_file = desk.pid_file = desk.dir + "/risograph/spiral.pid"
-        keeper = subprocess.Popen([shell, REPO + "/bin/riso", "session", "--spiral"], env=desk.env, stdout=desk.log, stderr=desk.log,
+        riso = [shell, REPO + "/bin/riso", "session"]
+        keeper = subprocess.Popen([*riso, "--spiral"], env=desk.env, stdout=desk.log, stderr=desk.log,
                                   stdin=subprocess.DEVNULL, start_new_session=True)
 
         def running():
@@ -1418,6 +1725,24 @@ def lives(_):
                     return pid if "riso-spiral" in file.read() else None
             except (OSError, ValueError):
                 return None
+
+        def another(pid):
+            return running() if running() != pid else None
+
+        def ours(word):
+            """The processes of this desk that have a word in their command."""
+            found = []
+            for path in glob.glob("/proc/[0-9]*"):
+                try:
+                    with open(path + "/environ", "rb") as env, open(path + "/cmdline", "rb") as line:
+                        if desk.dir.encode() in env.read() and word in line.read().replace(b"\0", b" ").decode(errors="replace"):
+                            found.append(int(path[6:]))
+                except OSError:
+                    pass                # not ours, or gone by now
+            return found
+
+        def one_of_each():
+            return len(ours("bin/riso-spiral")) == len(ours("session --spiral")) == 1
 
         def marked():
             return [mark for node in every(desk.tree()) for mark in node.get("marks", [])]
@@ -1430,7 +1755,7 @@ def lives(_):
             one.open(once=False)
             for how in (signal.SIGKILL, signal.SIGKILL, signal.SIGTERM):
                 os.kill(pid, how)
-                pid = desk.until(lambda: running() if running() != pid else None, "a killed riso-spiral is back")
+                pid = desk.until(lambda: another(pid), "a killed riso-spiral is back")
                 one.open(once=False)
                 count += 1
             again = subprocess.run([sys.executable, HELPER, desk.dir + "/other"], env=desk.env, timeout=5, capture_output=True)
@@ -1439,24 +1764,45 @@ def lives(_):
             # Stopped, the keeper too: no mark stays, and windows open in columns.
             os.kill(keeper.pid, signal.SIGSTOP)
             os.kill(pid, signal.SIGTERM)
-            desk.until(lambda: not running() or not marked(), "it takes its mark along")
+            desk.until(lambda: not running(), "it ends")
+            if marked():
+                raise Wrong(f"its mark stays when it ends: {marked()}")
+            tree = desk.tree()
+            row = next(node["id"] for node in every(tree) if any(kid["focused"] for kid in node["nodes"]))
+            new = desk.new().name
+            desk.until(lambda: new in desk.boxes(), "a window opens without it")
+            if not any(node["id"] == row and any(kid.get("app_id") == new for kid in node["nodes"]) for node in every(desk.tree())):
+                raise Wrong(f"without it that is no column: {show(desk.tree())}")
+            desk.shut(new)
             os.kill(keeper.pid, signal.SIGCONT)
-            pid = desk.until(lambda: running() if running() != pid else None, "it is back")
+            pid = desk.until(lambda: another(pid), "it is back")
             one.open(once=False)
+            # Started anew while it runs, and when nothing of it does any more.
+            for left in (True, False):
+                if not left:
+                    for old in ours("session --spiral") + ours("bin/riso-spiral"):
+                        os.kill(old, signal.SIGKILL)
+                    desk.until(lambda: not ours("-spiral"), "nothing of it runs")
+                subprocess.run([*riso, "--spiral-now"], env=desk.env, timeout=10, check=True)
+                pid = desk.until(lambda: another(pid), "it is started anew")
+                desk.until(one_of_each, "one runs, and one keeps it running")
+                one.open(once=False)
             # sway ends: both end.
             desk.helper = None
             try:
                 desk.command("exit")
-            except EOFError:
+            except Wrong:
                 pass                    # it left without an answer
-            desk.until(lambda: keeper.poll() is not None, "riso session ends with sway")
-            desk.until(lambda: not running(), "riso-spiral ends with sway")
-            count += 3
+            desk.until(lambda: not ours("-spiral"), "all of it ends with sway")
+            with open(desk.dir + "/log", errors="replace") as file:
+                if "== riso-spiral" in (said := file.read()):
+                    raise Wrong("it broke off: " + said[said.index("== riso-spiral"):][:600])
+            count += 6
         finally:
             desk.helper = None
-            if keeper.poll() is None:
-                os.killpg(keeper.pid, signal.SIGKILL)
-                keeper.wait()
+            for left in ours("session --spiral") + ours("bin/riso-spiral"):
+                os.kill(left, signal.SIGKILL)
+            keeper.wait()
     # One that cannot run is given up, and said once.
     with Desk(helper=None) as desk, tempfile.TemporaryDirectory(prefix="spiral.") as home:
         shutil.copy(REPO + "/bin/riso", home + "/riso")
@@ -1479,11 +1825,13 @@ def lives(_):
 
 
 PARTS = {
-    "opens": [(screen, SCREENS), (two, [0]), (bursts, range(FROM, FROM + 8)), (walk, range(FROM, FROM + WALKS))],
+    "opens": [(screen, SCREENS), (two, [0]), (bursts, range(FROM, FROM + 8)), (races, range(FROM, FROM + 4)),
+              (walk, range(FROM, FROM + WALKS))],
     "rest": [(wild, range(FROM, FROM + WALKS))],
     "waits": [(waits, [0])],
-    "keys": [(twins, range(FROM, FROM + WALKS))],
-    "holds": [(still, range(FROM, FROM + WALKS))],
+    "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS))],
+    "holds": [(kept, [0]), (remains, [("left", True), ("left", False), ("right", True)]),
+              (still, range(FROM, FROM + WALKS))],
     "lives": [(lives, [0])],
 }
 
@@ -1506,8 +1854,10 @@ def main():
         sys.exit("FAIL  sway is not installed: these are real windows")
     jobs = [(part, run.__name__, what) for part in parts for run, over in PARTS[part] for what in over]
     every_one, begun = "-v" in sys.argv, time.monotonic()
+    signal.signal(signal.SIGINT, lambda *_: os._exit(130))      # the others end with this one
     bad, runs, steps = (dict.fromkeys(parts, 0) for _ in range(3))
-    with ProcessPoolExecutor(JOBS, initializer=not_alone) as pool:
+    # Forked, so that each is a child of this one and ends with it.
+    with ProcessPoolExecutor(JOBS, multiprocessing.get_context("fork"), not_alone) as pool:
         for part, count, error in pool.map(one, jobs):
             runs[part] += 1
             steps[part] += count
