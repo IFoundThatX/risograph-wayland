@@ -224,7 +224,10 @@ def shape(node):
     kids = node["nodes"]
     if len(kids) < 2:
         return shape(kids[0]) if kids else node["id"]
-    return node["layout"], [(size(kid)[side(node["layout"])], shape(kid)) for kid in kids]
+    shares = [size(kid)[side(node["layout"])] for kid in kids]
+    if max(shares) - min(shares) < 2:
+        shares = [1] * len(kids)        # the same, but for a pixel
+    return node["layout"], list(zip(shares, map(shape, kids)))
 
 
 def leaves(made):
@@ -270,14 +273,14 @@ def filled(made, row, room, between):
     """The shape with all windows of a row, in their order. Those that are not
     in it open one after the other, each next to the one before it: with the
     first one alone in it that makes a spiral."""
+    def named(made, names):
+        return next(names) if isinstance(made, int) else (made[0], [(share, named(part, names)) for share, part in made[1]])
+    old = leaves(made)
+    made = named(made, iter([window for window in row if window in old]))
     for n, new in enumerate(row):
-        if new not in leaves(made):
+        if new not in old:
             made = joined(made, room, between, row[n - 1] if n else leaves(made)[0], new)
-    names = iter(row)
-
-    def named(made):
-        return next(names) if isinstance(made, int) else (made[0], [(share, named(part)) for share, part in made[1]])
-    return named(made)
+    return named(made, iter(row))       # one may stand before all of them
 
 
 # ── Commands ───────────────────────────────────────────────────────────────
@@ -340,17 +343,21 @@ def gather(group):
 
 def sized(names, sizes, at):
     """Gives the parts of a split their sizes; until then all have the same.
-    Each edge between two is moved, from the far end on where it goes there,
-    so that none gets too small on the way: sway would refuse that, and leave
-    out all that comes after it. It takes no size below 100 or 60, so such a
-    part gets that much, from the largest one."""
+    Of two the first gets its size, and the other one the rest. Of more each
+    edge between two is moved: `resize set` takes from the next ones in sway
+    1.10, and from all in 1.12. From the far end on where they go there, so
+    that none gets too small on the way: sway would refuse that, and leave out
+    all that comes after it. It takes no size below 100 or 60, so such a part
+    gets that much, from the largest one."""
     least = (100, 60)[at] + 1
     short = sum(max(0, least - size) for size in sizes)
     most = sizes.index(max(sizes))
     sizes = [max(least, size) - (n == most) * short for n, size in enumerate(sizes)]
-    each = int(sum(sizes) / len(sizes) + .5)
     if max(sizes) - min(sizes) <= 1 or sizes[most] < least:
         return []
+    if len(sizes) == 2:
+        return [f"{names[0]} resize set {('width', 'height')[at]} {sizes[0]} px"]
+    each = int(sum(sizes) / len(sizes) + .5)        # and the last one has the rest, as sway rounds it
     by = [(n, sum(sizes[:n + 1]) - each * (n + 1)) for n in range(len(sizes) - 1)]
     return [f"{names[n]} resize {'grow' if far > 0 else 'shrink'} {('right', 'down')[at]} {abs(far)} px"
             for n, far in [one for one in reversed(by) if one[1] > 0] + [one for one in by if one[1] < 0]]
