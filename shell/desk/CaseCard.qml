@@ -241,8 +241,8 @@ Item {
         }
 
         // .caption-box: a card with a thick yellow rule on the left, at least
-        // as wide as the masthead above it. What to do stands at its left line and the
-        // keys for it at its right one, as on the key sheet.
+        // as wide as the masthead above it. What to do stands at its left line
+        // and the keys for it at its right one, as on the key sheet.
         Raised {
             id: start
             readonly property int rule: 6
