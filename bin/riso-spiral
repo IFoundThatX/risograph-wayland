@@ -79,7 +79,7 @@ class Gone(Exception):
 
 HEAD = struct.Struct("=6sII")    # "i3-ipc", the length, the kind
 RUN, SUBSCRIBE, TREE = 0, 2, 4
-WORKSPACE, WINDOW, BINDING, SHUTDOWN = (1 << 31 | n for n in (0, 3, 5, 6))
+WORKSPACE, WINDOW, BINDING = (1 << 31 | n for n in (0, 3, 5))
 
 
 class Line:
@@ -276,14 +276,14 @@ class Spiral:
     def __init__(self, path):
         self.sway = Line(path)
         self.events = Line(path)
-        self.events.ask(SUBSCRIBE, json.dumps(["window", "workspace", "output", "binding", "shutdown"]))
+        self.events.ask(SUBSCRIBE, json.dumps(["window", "workspace", "output", "binding"]))
         self.heard = []          # events that came in and are still to be dealt with
         self.tiled = {}          # each tiled window and its workspace, at the last look
         self.late = set()        # came, and still to be put in their place
         self.sent = set()        # those of them that came from another workspace
         self.astray = set()      # those that sway may have put at the wrong place
         self.seen = []           # the windows you were on, the last one first
-        self.picked = None       # the group picked with SUPER A
+        self.picked = None       # the group or workspace picked with SUPER A
         self.by_hand = set()     # split by hand, and still alone in it
         self.floated = set()     # windows that float, or did
         self.told = set()        # the workspaces whose rule sway knows
@@ -317,7 +317,7 @@ class Spiral:
         every change of theme does that. To windows already open a rule is
         new: it would run at their next change of title and pull them over to
         the window with the mark. See `rule_old_windows`."""
-        self.run([f"unmark {BELOW}", f"unmark {BESIDE}", FIRST_RULE])
+        self.run([FIRST_RULE])
         self.told = set()
         self.unruled = {node["id"] for node in every(self.tree())}
 
@@ -331,7 +331,7 @@ class Spiral:
     def beside(self, space, focused):
         """What sway puts a new window next to: the tiled window you are on,
         or were on before a floating one; or the group you picked with SUPER
-        A. None on an empty workspace, when you picked all of it, and in a
+        A. None on a workspace that is empty or picked as a whole, and in a
         group that floats: that one is sway's alone."""
         if space is None or focused is space:
             return None
@@ -359,10 +359,8 @@ class Spiral:
         self.tiled = tiled
         self.floated |= {node["id"] for node in every(tree) if floats(node)}
         _, focused = active(tree)
-        if focused and focused["nodes"]:
+        if focused and focused["nodes"] and focused["type"] != "workspace":
             self.picked = focused["id"]
-        elif not came:
-            self.picked = None
         commands = (self.rule_old_windows(tiled) or self.wake(focused)
                     or next(filter(None, (self.lost(space, split, came) for space in free
                                           for split in splits(space))), None)
@@ -374,6 +372,8 @@ class Spiral:
             self.late = came
             return commands
         self.late = came - {window["id"] for space in free for window in windows(space)}
+        if not (focused and focused["id"] == self.picked):
+            self.picked = None
         # A split by hand is done with once it holds a second window.
         self.by_hand &= {split["nodes"][0]["id"] for space in spaces for split in splits(space)
                          if len(split["nodes"]) == 1}
@@ -390,15 +390,20 @@ class Spiral:
                  f"unmark {NEW}"] if old else [])
 
     def wake(self, focused):
-        """When a floating window goes to another workspace, sway may give the
-        focus to the split it once was in, and the keys go nowhere. It goes on
-        to the window you were on last there. Not when you picked the split
-        with SUPER A: then that window is still in it."""
-        if (self.panel or not focused or focused["type"] == "workspace" or not focused["nodes"]
-                or self.front != focused["id"]):      # by now it has moved on
-            return []
-        inside = {node["id"] for node in every(focused)}
-        return [f"[con_id={self.last(focused)['id']}] focus"] if self.seen and self.seen[0] not in inside else []
+        """sway gives the focus to a whole workspace when you click beside the
+        windows, or when the one you were on ends behind the lock, and to a
+        split when a floating window that was in it goes elsewhere. Then the
+        keys go nowhere: it goes on to the window you were on last there. Not
+        when you picked it with SUPER A: a split still holds that window."""
+        if self.panel or not focused or self.heard or self.front != focused["id"]:
+            return []       # or by now it has moved on
+        inside = [node["id"] for node in every(focused)][1:]
+        seen = [key for key in self.seen if key in inside]
+        if focused["type"] == "workspace":
+            picked = self.picked == focused["id"]
+        else:
+            picked = not self.seen or self.seen[0] in seen
+        return [f"[con_id={(seen or inside)[0]}] focus"] if inside and not picked else []
 
     def whole(self, split):
         """A split that you picked with SUPER A and sent to another workspace:
@@ -538,17 +543,16 @@ class Spiral:
         """Takes one event in, and notes at once who has the focus."""
         kind, event = self.events.receive()
         change = event.get("change")
-        if kind == SHUTDOWN:
-            raise Gone
         if kind == WINDOW and change == "focus":
             self.front = key = event["container"]["id"]
             self.seen = [key, *(other for other in self.seen if other != key)]
         elif kind == WINDOW and change == "close":
             self.seen = [key for key in self.seen if key != event["container"]["id"]]
             if self.front == event["container"]["id"]:
-                self.front = next(iter(self.seen), None)
+                self.front = None           # who comes next, sway will say
         elif kind == WORKSPACE and change == "focus":
-            self.front = event["current"]["id"]
+            # None when the focus went to a window hidden in the scratchpad.
+            self.front = (event["current"] or {}).get("id")
         self.heard.append((kind, event))
 
     def hear(self, kind, event):
@@ -570,6 +574,10 @@ class Spiral:
                 at = self.beside(*active(self.tree()))
                 if at and len(at["up"]["nodes"]) == 1:
                     self.by_hand.add(at["id"])
+            elif words[:2] == ["focus", "parent"]:
+                space, focused = active(self.tree())
+                if focused is space:
+                    self.picked = space and space["id"]
         return True
 
     def work(self):
