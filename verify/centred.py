@@ -311,8 +311,14 @@ def caps(where, scene):
 
 
 def sharp(where, items):
-    """A frame stands on whole pixels, or its lines blur."""
+    """A frame stands on whole pixels, or its lines blur. So does a line of text, and a part of a row, such as the three
+    dots of a title bar: they would be uneven."""
     for it in items:
+        # What is typed has its line on a whole pixel, not its box.
+        if not it.get("tilt") and it["t"] != "QQuickTextInput" and ("text" in it or it["t"] == "QQuickRectangle"):
+            counts["frames"] += 1
+            if max(abs(it[v] - round(it[v])) for v in ("x", "y")) > 0.02:
+                fail("sharp", where, "%s stands between two pixels, at %g, %g" % (it.get("icon") or it.get("text") or "a part %g px wide" % (it["x2"] - it["x"]), it["x"], it["y"]))
         if "box" in it and it["box"]["border"] and not it.get("tilt"):
             off = [v for v in (it["x"], it["y"], it["x2"], it["y2"]) if abs(v - round(v)) > 0.02]
             counts["frames"] += 1

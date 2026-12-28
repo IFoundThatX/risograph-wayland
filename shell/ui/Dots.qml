@@ -7,7 +7,7 @@ Row {
 
     property real size: 10
 
-    spacing: size * 0.6
+    spacing: Math.round(size * 0.6)
 
     Repeater {
         model: [Theme.dotRed, Theme.dotYellow, Theme.dotCyan]
