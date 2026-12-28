@@ -347,7 +347,7 @@ def screens(wide):
             continue
         # The foot, one line or a reason and its question: a rule over it, and an empty row over that.
         foot = high - (2 if modal else 1)
-        if rows[foot - 1] != "─" * wide or rows[foot - 2].replace("│", "").strip():
+        if rows[foot - 1] != "─" * wide or rows[foot - 2].strip():
             no("the foot has no rule over it, or no empty row over that", foot - 1)
         for y in range(foot, high):
             if rows[y][0] != " " or rows[y][1] == " ":

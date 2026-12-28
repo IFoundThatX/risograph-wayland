@@ -461,13 +461,15 @@ def lock(where, scene, picture):
     lines(where, card, inside, {it["i"] for it in inside if by[it["p"]]["t"] == "Kbd"}, under)
     whole(where, inside, set(), under)
     field = next(it for it in inside if it["t"] == "Field")
-    held = {it["i"] for it in under(field["i"])}
+    held, key = {it["i"] for it in under(field["i"])}, next(it for it in under(field["i"]) if it["t"] == "Kbd")
     for it in inside:
         if it["t"] in ("Caret", "QQuickRectangle") and it["i"] in held and by[it["p"]]["t"] == "QQuickRow":
             counts["boxes"] += 1
             up = (it["y"] + it["y2"] - field["y"] - field["y2"]) / 2
             if abs(up) > 0.51:
                 fail("middle", where, "a part of what is typed is %.1f px off the field's mid-height" % up)
+            if it["x2"] > key["x"] - 8:
+                fail("whole", where, "what is typed ends %g px before the keycap" % (key["x"] - it["x2"]))
         if "text" not in it or it.get("tilt") or it["i"] in held or it["y"] < card["y"] + 40:
             continue
         counts["boxes"] += 1
@@ -504,6 +506,10 @@ def sheet(where, scene):
     counts["rows"] += 1
     if len(columns) != 3 or tall(shortest) + GUTTER + min(longest) < tall(longest) - 0.5:
         fail("lines", where, "%d columns, %g px to %g px tall" % (len(columns), tall(shortest), tall(longest)))
+    # What little a column is shorter is given to it. A line that wraps is not known before.
+    for column in columns.values() if "long" not in where else ():
+        if 0.5 < tall(longest) - tall(column) <= 8 * len(column):
+            fail("lines", where, "a column ends %g px over the longest" % (tall(longest) - tall(column)))
     beside = [sorted(i["base"] for i in under(it["i"]) if "text" in i and i["x"] - x < PAD + RULE) for x, it in top.items()]
     for n, across in enumerate(zip(*beside)):
         counts["rows"] += 1
