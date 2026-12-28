@@ -120,7 +120,8 @@ if [ "$UPGRADE" = 0 ]; then title "$VERSION, a new install"; else title "$VERSIO
 CORE="sway quickshell qt6-wayland foot"
 # What one part each needs. swaybg paints the wallpaper if the shell ever
 # cannot start; swaylock opens a lock that a crashed shell left behind;
-# grim, slurp and wl-clipboard take screenshots; python3 runs riso htb.
+# grim, slurp and wl-clipboard take screenshots; python3 lays the windows
+# in a spiral and runs riso htb.
 PARTS="swaybg swaylock grim slurp wl-clipboard jq libnotify-bin xwayland fontconfig python3"
 REQUIRED="$CORE $PARTS"
 OPTIONAL="wf-recorder xdg-desktop-portal-wlr tmux"

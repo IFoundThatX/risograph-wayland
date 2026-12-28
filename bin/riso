@@ -2741,10 +2741,10 @@ cmd_doctor() {
               printf '   %s%s%s %s%-13s%s %s\n' "$c_red$c_b" "$cross" "$c_x" "$c_b" "$1" "$c_x" "$(folded "$2" "$_under")"; }
     _meh()  { printf '   %s%s %-13s %s%s\n' "$c_d" "$dot" "$1" "$(folded "$2" "$_under")" "$c_x"; }
     title DOCTOR "Risograph $VERSION" 19
-    for _c in sway qs foot grim slurp wl-copy jq swaylock; do
+    for _c in sway qs foot grim slurp wl-copy jq swaylock python3; do
         if have "$_c"; then _ok "$_c" "$(tilde "$(command -v "$_c")")"; else _no "$_c" "missing"; fi
     done
-    for _c in wf-recorder tmux notify-send wpctl pactl swaybg python3; do
+    for _c in wf-recorder tmux notify-send wpctl pactl swaybg; do
         have "$_c" && _ok "$_c" "optional" || _meh "$_c" "optional, not installed"
     done
     if have qs; then
