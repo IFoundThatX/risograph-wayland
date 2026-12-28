@@ -544,7 +544,7 @@ class Spiral:
         space, focused = active(tree)
         if layout is None or space is None or covered(space):
             return
-        if not space["nodes"] or floats(focused) or endless(space):
+        if not space["nodes"] or floats(focused):
             # An empty workspace takes it for the windows to come, a group
             # that floats for itself. A window that floats alone has none.
             self.run([f"layout {layout}"])
@@ -583,8 +583,6 @@ class Spiral:
         elif kind == WINDOW and change == "close":
             self.faded = time.monotonic() + REMAINS
             self.seen = [key for key in self.seen if key != event["container"]["id"]]
-            if self.front == event["container"]["id"]:
-                self.front = None           # who comes next, sway will say
         elif kind == WORKSPACE and change == "focus":
             # None when the focus went to a window hidden in the scratchpad.
             self.front = (event["current"] or {}).get("id")
