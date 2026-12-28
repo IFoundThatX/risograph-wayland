@@ -484,7 +484,8 @@ def lock(where, scene, picture):
 
 def sheet(where, scene):
     """The groups of keys over their three columns: moving one from the longest to the shortest would not even them out,
-    what the three at the top hold stands on the same lines, and one line is as far from the next in every group."""
+    what the three at the top hold stands on the same lines, and one line is as far from the next in every group. A caption
+    stands on the line of the group's name and ends where the keys end."""
     by, under = {it["i"]: it for it in scene["items"]}, within(scene["items"])
     frame = next(it for it in scene["items"] if "box" in it and it["box"]["border"] == RULE)
     columns, top, steps = {}, {}, set()
@@ -499,6 +500,11 @@ def sheet(where, scene):
             over = [b["y"] - max(k["y2"], a["y2"] + (k["y2"] - k["y"] - a["base"] + a["y"]) / 2) for (a, k), (b, _) in zip(rows, rows[1:])]
             counts["rows"] += len(over)
             steps.update(over)
+            first, *more = sorted((t for t in under(it["i"]) if t["t"] == "Meta" and "base" in t), key=lambda t: t["x"])
+            for caption in more:
+                counts["rows"] += 1
+                if caption["base"] != first["base"] or abs(it["x2"] - caption["x2"] - PAD - 2) > 0.5 or caption["x"] - first["x2"] < GUTTER - 1:
+                    fail("lines", where, "%s ends at %g and begins %g px after %s" % (caption["text"], caption["x2"], caption["x"] - first["x2"], first["text"]))
     if max(steps) - min(steps) > 0.6:
         fail("lines", where, "from %g px to %g px over the lines of the groups" % (min(steps), max(steps)))
     tall = lambda groups: sum(groups) + GUTTER * (len(groups) - 1)
