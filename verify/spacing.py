@@ -37,8 +37,8 @@ OWN = [
     ("ui/Dashes.qml", "x", "Math.round(index * (root.width - width) / (root.count - 1))", "the dashes, over their width"),
     ("ui/Dots.qml", "spacing", "size * 0.6", "a window's dots, by their size"),
     ("ui/Kbd.qml", "anchors.verticalCenterOffset", 'cap.modelData === "" ? 1 - this.cap / 2 : 0', "the dots of a run, up to the middle"),
-    ("ui/Plate.qml", "padX", "Math.round(fitted * 0.3)", "a name set by its size"),
-    ("ui/Plate.qml", "padY", "Math.round(fitted * 0.24)", "a name set by its size"),
+    ("ui/Plate.qml", "padX", "Theme.border + Math.round(fitted * 0.34)", "a name set by its size"),
+    ("ui/Plate.qml", "padY", "Theme.border + Math.round(fitted * 0.3)", "a name set by its size: a tail has room in it"),
 ]
 faults = []
 

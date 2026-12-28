@@ -2,29 +2,30 @@ import QtQuick
 import qs.services
 
 // Display type on a card strip, the desk's masthead and box name: legible
-// over any wallpaper. The padding is measured from the letters' ink, not
-// from the font's line box, so a name sits centred in its strip whatever
-// the font's ascent and descent, and the strip's edge lines up with what is
-// above and below it. Text too long for the room there is, is set smaller,
-// and its paddings with it.
+// over any wallpaper. From side to side it stands in the middle by what is
+// drawn, and up and down by its capitals, as every label does: there is as
+// much room above them as under the line, enough for a tail (g, p). So the
+// strip is as tall for one name as for the next. Text too long for the room
+// there is, is set smaller, and its paddings with it.
 Item {
     id: root
 
     property string text: ""
     property int size: 76
     property real tracking: -size * 0.027
-    property int padX: Math.round(fitted * 0.3)
-    property int padY: Math.round(fitted * 0.24)
+    property int padX: Theme.border + Math.round(fitted * 0.34)
+    property int padY: Theme.border + Math.round(fitted * 0.3)
     property color fill: Theme.card
     property color ink: Theme.fg
     property int elev: Theme.elevLarge
     property real room: Infinity       // the width there is for the strip
 
-    readonly property int fitted: Math.floor(size * Math.min(1, room / (full.tightBoundingRect.width + 2 * size * 0.3)))
-    readonly property int fullHeight: Math.ceil(full.tightBoundingRect.height + 2 * size * 0.24)
+    readonly property int fitted: Math.floor(size * Math.min(1, (room - 2 * Theme.border) / (full.tightBoundingRect.width + 2 * size * 0.34)))
+    // As tall as it is with its text at the size asked for.
+    readonly property int fullHeight: Math.ceil(capital.tightBoundingRect.height + 2 * (Theme.border + size * 0.3))
 
     implicitWidth: Math.ceil(drawn.to - drawn.from) + 2 * padX
-    implicitHeight: Math.ceil(drawn.bottom - drawn.top) + 2 * padY
+    implicitHeight: label.height + 2 * padY
 
     TextMetrics {
         id: full
@@ -34,6 +35,11 @@ Item {
         font.weight: Theme.bold
         font.letterSpacing: root.tracking
     }
+    TextMetrics {
+        id: capital
+        text: "H"
+        font: full.font
+    }
     Drawn { id: drawn; word: label }
 
     Raised {
@@ -41,15 +47,14 @@ Item {
         elev: root.elev
         fill: root.fill
 
-        Text {
+        Label {
             id: label
             x: Math.round((parent.width - drawn.from - drawn.to) / 2)
-            y: Math.round((parent.height - drawn.top - drawn.bottom) / 2) - baselineOffset
+            y: root.padY
             text: root.text
             color: root.ink
+            size: root.fitted
             font.family: Theme.display
-            font.pixelSize: root.fitted
-            font.weight: Theme.bold
             font.letterSpacing: root.tracking * root.fitted / root.size
         }
     }
