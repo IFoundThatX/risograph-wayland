@@ -751,7 +751,7 @@ class Model:
     [way, first, second], or ["tabbed" or "stacked", window...]."""
 
     def __init__(self):
-        self.spaces, self.floating = {}, {}
+        self.spaces, self.floating, self.before = {}, {}, {}
 
     def names(self, node):
         if node is None:
@@ -810,12 +810,26 @@ class Model:
             return ["v" if node[0] == "h" else "h", *node[1:]]
         return [node[0], *(self.flip(kid, name) for kid in node[1:])]
 
-    def spiral(self, names, room):
-        node = names[0]
-        for before, name in zip(names, names[1:]):
-            direction = way(self.rooms(node, room)[before])
-            node = self.change(node, before, lambda window: [direction, window, name])
-        return node
+    def back(self, space, room):
+        """From tabs to how the windows stood before: without those that went,
+        and those that came halve the one before them. With none or one left
+        of them it is a spiral."""
+        row, node = self.names(self.spaces[space]), self.before.pop(space, None)
+        for name in self.names(node):
+            if name not in row:
+                node = self.change(node, name, lambda window: None)
+        if node is None or isinstance(node, str):
+            node = row[0]
+        for n, name in enumerate(row):
+            if name not in self.names(node):
+                at = row[n - 1] if n else self.names(node)[0]
+                direction = way(self.rooms(node, room)[at])
+                node = self.change(node, at, lambda window: [direction, window, name])
+        names = iter(row)
+
+        def named(node):
+            return next(names) if isinstance(node, str) else [node[0], *(named(kid) for kid in node[1:])]
+        return named(node)
 
 
 class Walk:
@@ -980,7 +994,7 @@ class Walk:
         name, home, desk = node["app_id"], space["name"], self.desk
         self.said.append(f"SUPER e on {name}")
         if self.grouped(home):
-            self.model.spaces[home] = self.model.spiral(self.model.names(self.model.spaces[home]), self.room(home, tree))
+            self.model.spaces[home] = self.model.back(home, self.room(home, tree))
         elif name in desk.hand or self.model.spaces[home] == name:
             now = desk.hand.get(name) or way(self.room(home, tree))
             desk.hand[name] = "v" if now == "h" else "h"
@@ -996,6 +1010,8 @@ class Walk:
         tabs = self.model.names(self.model.spaces[space["name"]])
         for name in tabs:
             self.desk.hand.pop(name, None)
+        if not self.grouped(space["name"]):
+            self.model.before[space["name"]] = self.model.spaces[space["name"]]
         self.model.spaces[space["name"]] = [{"w": "tabbed", "s": "stacked"}[key], *tabs]
         self.desk.press(f"super {key}")
         return self.check(focus=node["app_id"])

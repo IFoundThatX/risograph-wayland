@@ -19,7 +19,7 @@ only what a closed window leaves behind stays for a moment (`REMAINS`).
 
 It also answers three keys, which in a spiral would only reach the last pair
 of windows (`nop riso windows ...` in keys.conf): all of them in tabs, all of
-them in a stack, and back to the spiral.
+them in a stack, and back to how they stood, with the sizes they had.
 
 `riso session` keeps it running. Without it windows open in columns.
 
@@ -78,6 +78,7 @@ ALREADY = 3    # the exit status when this sway has one running
 
 SPLITS = ("splith", "splitv")
 GROUPS = ("tabbed", "stacked")
+SET = {"stacked": "stacking", "split": "toggle split"}    # as `layout` has it
 
 
 # ── Talking to sway ────────────────────────────────────────────────────────
@@ -145,6 +146,10 @@ def windows(node):
     return [node] if node["type"] == "con" else []
 
 
+def ids(nodes):
+    return [node["id"] for node in nodes]
+
+
 def splits(node):
     """A workspace and the splits, tabs and stacks in it, the outer first."""
     found = [node]
@@ -206,20 +211,82 @@ def way(room):
     return "h" if width > height else "v"
 
 
-def half(room, direction, between):
-    # sway gives up the gap before a window gets narrower than 100 or lower
+# ── Shapes ─────────────────────────────────────────────────────────────────
+# How windows stand to each other. A window is its id; a split, tabs or a
+# stack are the layout and the parts, each with its share of the room.
+def side(layout):
+    """Which side of its room a split divides: 0 the width, 1 the height."""
+    return 1 if layout == "splitv" else 0
+
+
+def shape(node):
+    """The shape of a node as it is now. A level with one part in it is none."""
+    kids = node["nodes"]
+    if len(kids) < 2:
+        return shape(kids[0]) if kids else node["id"]
+    return node["layout"], [(size(kid)[side(node["layout"])], shape(kid)) for kid in kids]
+
+
+def leaves(made):
+    """The windows of a shape, in their order."""
+    if isinstance(made, int):
+        return [made]
+    return [window for _, part in made[1] for window in leaves(part)]
+
+
+def rooms(made, room, between):
+    """The room of each part of a shape."""
+    layout, parts = made
+    if layout in GROUPS:
+        return [room] * len(parts)
+    # sway gives up the gaps before a window gets narrower than 100 or lower
     # than 60.
-    width, height = room
-    if direction == "h":
-        return (width - min(between, max(0, width - 200))) / 2, height
-    return width, (height - min(between, max(0, height - 120))) / 2
+    at, count, whole = side(layout), len(parts), sum(share for share, _ in parts)
+    free = room[at] - min(between * (count - 1), max(0, room[at] - (100, 60)[at] * count))
+    return [(room[0], free * share / whole) if at else (free * share / whole, room[1]) for share, _ in parts]
+
+
+def without(made, gone):
+    """The shape when these windows close; None when nothing is left."""
+    if isinstance(made, int):
+        return None if made in gone else made
+    parts = [(share, left) for share, part in made[1] if (left := without(part, gone)) is not None]
+    return (made[0], parts) if len(parts) > 1 else parts[0][1] if parts else None
+
+
+def joined(made, room, between, window, new):
+    """The shape when a new window opens next to one in it: that one gives it
+    half of its room, or it is one more tab."""
+    if isinstance(made, int):
+        return (f"split{way(room)}", [(1, window), (1, new)]) if made == window else made
+    layout, parts = made
+    if layout in GROUPS and any(part == window for _, part in parts):
+        return layout, [one for part in parts for one in ([part, (1, new)] if part[1] == window else [part])]
+    return layout, [(share, joined(part, inner, between, window, new))
+                    for (share, part), inner in zip(parts, rooms(made, room, between))]
+
+
+def filled(made, row, room, between):
+    """The shape with all windows of a row, in their order. Those that are not
+    in it open one after the other, each next to the one before it: with the
+    first one alone in it that makes a spiral."""
+    for n, new in enumerate(row):
+        if new not in leaves(made):
+            made = joined(made, room, between, row[n - 1] if n else leaves(made)[0], new)
+    names = iter(row)
+
+    def named(made):
+        return next(names) if isinstance(made, int) else (made[0], [(share, named(part)) for share, part in made[1]])
+    return named(made)
 
 
 # ── Commands ───────────────────────────────────────────────────────────────
 # sway takes the focus from a window that it moves. So the window with the
 # focus stays where it is, and the others are laid around it. It keeps it when
 # two windows trade places; but then one has to have it: on an empty workspace
-# a swap elsewhere would leave the keyboard with nobody.
+# a swap elsewhere would leave the keyboard with nobody. And in tabs it lends
+# the focus to the other one, which then counts as the last one you were on:
+# so what is to be tabs is a split until all are in it.
 def pivot(row):
     """Which window of a row stays, and how to name it. When it has the focus
     its commands count only if it still has it as sway reads them: a window
@@ -232,59 +299,124 @@ def pivot(row):
 
 
 def swap(who, window):
-    return f"{who} swap container with con_id {window['id']}"
+    return f"{who} swap container with con_id {window}"
 
 
 def follow(who, window):
     """Puts a window right after another, wherever that one is."""
-    return [f"{who} mark --add {HERE}", f"[con_id={window['id']}] move container to mark {HERE}"]
+    return [f"{who} mark --add {HERE}", f"[con_id={window}] move container to mark {HERE}"]
 
 
 def bring(window, other):
     """Puts a window right after another, from elsewhere."""
     _, who, commands = pivot([window])
     if window["focused"]:
-        commands += [swap(who, other), *follow(who, other), swap(who, other)]
+        commands += [swap(who, other["id"]), *follow(who, other["id"]), swap(who, other["id"])]
     else:
-        commands += follow(f"[con_id={other['id']}]", window)
+        commands += follow(f"[con_id={other['id']}]", window["id"])
     return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
 
 
-def gather(row):
-    """Brings windows into one row, in their order."""
+def gather(group):
+    """Brings all windows of a group into one row, in their order, with no
+    other split around them. In tabs they all have the same share then."""
+    row = windows(group)
     at, who, commands = pivot(row)
-    names = [f"[con_id={window['id']}]" for window in row]
-    names[at] = who
-    if at:
-        commands += [*follow(who, row[0]), swap(who, row[0])]
-    for n in range(1, len(row)):
-        if n != at:
-            commands += follow(names[n - 1], row[n])
-    return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
+    if row[at]["up"] is not group:
+        # Up to where the row will be, in the place of what is there.
+        if row[at]["focused"]:
+            if row[at]["up"]["layout"] in GROUPS:
+                commands.append(f"{who} layout splith")
+            commands.append(swap(who, next(kid["id"] for kid in group["nodes"] if row[at]["id"] not in ids(windows(kid)))))
+        elif beside := [kid["id"] for kid in group["nodes"] if not kid["nodes"]]:
+            commands += follow(f"[con_id={beside[0]}]", row[at]["id"])
+    before = who
+    for window in ids(row[:at] + row[at + 1:]):
+        commands += follow(before, window)
+        before = f"[con_id={window}]"
+    onward = "down" if group["layout"] in ("splitv", "stacked") else "right"
+    return commands + [f"{who} move {onward}"] * at + [f"unmark {HERE}", f"unmark {FRONT}"]
 
 
-def spiral(row, room, between):
-    """Lays windows that stand in one row into a spiral, where the first one
-    is: each split in two with those after it."""
+def sized(names, sizes, at):
+    """Gives the parts of a split their sizes; until then all have the same.
+    Each edge between two is moved, from the far end on where it goes there,
+    so that none gets too small on the way: sway would refuse that, and leave
+    out all that comes after it. It takes no size below 100 or 60, so such a
+    part gets that much, from the largest one."""
+    least = (100, 60)[at] + 1
+    short = sum(max(0, least - size) for size in sizes)
+    most = sizes.index(max(sizes))
+    sizes = [max(least, size) - (n == most) * short for n, size in enumerate(sizes)]
+    each = int(sum(sizes) / len(sizes) + .5)
+    if max(sizes) - min(sizes) <= 1 or sizes[most] < least:
+        return []
+    by = [(n, sum(sizes[:n + 1]) - each * (n + 1)) for n in range(len(sizes) - 1)]
+    return [f"{names[n]} resize {'grow' if far > 0 else 'shrink'} {('right', 'down')[at]} {abs(far)} px"
+            for n, far in [one for one in reversed(by) if one[1] > 0] + [one for one in by if one[1] < 0]]
+
+
+def lay(made, row, room, between, nested=False):
+    """Brings windows that stand side by side in one container into a shape.
+    That container is the outermost level of it, or, if nested, holds others
+    too, and the shape comes to be one part of it."""
     at, who, commands = pivot(row)
-    if at:
-        commands.append(swap(who, row[0]))
-    for n in range(len(row) - 1):
-        direction = way(room)
-        room = half(room, direction, between)
-        name, back = who, []
-        if n < at:
-            step = [*follow(who, row[n]), swap(who, row[n])]
-        else:
-            if n > at:
-                name = f"[con_id={row[n]['id']}]"
-            step = follow(name, row[n + 1])
-            back = [swap(name, row[n + 1])] if row[at]["focused"] else follow(f"[con_id={row[n + 1]['id']}]", row[n])
-        commands += [f"{name} split{direction}", *step]
-        if n == 0:
-            # Once more: the first one still has the small share that it had
-            # in the whole row (see `second_rule`).
-            commands += [*back, *step]
+    names = {window["id"]: f"[con_id={window['id']}]" for window in row}
+    names[row[at]["id"]] = who
+
+    def first(part):
+        """The window that the others of a part are brought to."""
+        return row[at]["id"] if row[at]["id"] in leaves(part) else leaves(part)[0]
+
+    def enclose(part, there=False):
+        """A split of their own for the windows of a part, side by side; or
+        they have it already, and others with them that go elsewhere."""
+        (layout, _), inside, stays = part, leaves(part), first(part)
+        if not there:
+            commands.append(f"{names[stays]} {layout if layout in SPLITS else 'splitv'}")
+        for n, window in enumerate(inside):
+            if n < inside.index(stays):
+                # The first of them twice: see below.
+                commands.extend([*follow(names[stays], window), swap(names[stays], window)] * (1 if n else 2))
+            elif window != stays:
+                commands.extend(follow(names[inside[n - 1]], window))
+                if n == 1:
+                    # Once more: the first one still has the small share that
+                    # it had in the whole row (see `second_rule`).
+                    commands.extend([swap(who, window)] if names[stays] == who and row[at]["focused"]
+                                    else follow(names[window], stays))
+                    commands.extend(follow(names[stays], window))
+        if there or layout in GROUPS:
+            commands.append(f"{names[stays]} layout {SET.get(layout, layout)}")
+
+    def fill(made, room, between):
+        """All that is in a shape, from the outside in."""
+        (layout, parts), inner = made, rooms(made, room, between)
+        firsts = [first(part) for _, part in parts]
+        rest = [window for window in leaves(made) if window not in firsts]
+        sizes = sized([names[window] for window in firsts], [round(its[side(layout)]) for its in inner],
+                      side(layout)) if layout in SPLITS else []
+        if sizes and rest:
+            # A size is for one window: the rest is with the last one for so
+            # long, in a split of theirs.
+            commands.append(f"{names[firsts[-1]]} splitv")
+            for before, window in zip([firsts[-1], *rest], rest):
+                commands.extend(follow(names[before], window))
+        commands.extend(sizes)
+        for _, part in parts:
+            aside = bool(sizes and rest) and part == parts[-1][1]
+            if not isinstance(part, int):
+                enclose(part, aside)
+            elif aside:
+                commands.append(f"{names[part]} split none")
+        # Only now each part has its size, and what is in it can get its own.
+        for (_, part), its in zip(parts, inner):
+            if not isinstance(part, int):
+                fill(part, its, between if layout in SPLITS else 0)     # in tabs sway leaves no gaps
+
+    if nested:
+        enclose(made)
+    fill(made, room, between)
     return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
 
 
@@ -303,6 +435,7 @@ class Spiral:
         self.picked = None       # the group or workspace picked with SUPER A
         self.by_hand = set()     # split by hand, and still alone in it
         self.floated = set()     # windows that float, or did
+        self.before = []         # how windows stood that are in tabs now, the last first
         self.told = set()        # the workspaces whose rule sway knows
         self.unruled = set()     # open since before the first rule, and not yet past it
         self.panel = False       # the launcher, another panel or the lock has the keyboard
@@ -377,6 +510,9 @@ class Spiral:
         came |= self.late & tiled.keys()
         self.tiled = tiled
         self.floated |= {node["id"] for node in every(tree) if floats(node)}
+        tabs = {window["id"] for space in spaces for split in splits(space) if split["layout"] in GROUPS
+                for window in windows(split)}
+        self.before = [made for made in self.before if tabs & set(leaves(made))]
         _, focused = active(tree)
         if focused and focused["nodes"] and focused["type"] != "workspace":
             self.picked = focused["id"]
@@ -461,26 +597,20 @@ class Spiral:
             else:
                 rows.append([kid])
         if len(rows) > 1:
-            return [command for row in rows if len(row) > 1
-                    for command in spiral(row, self.share(split, rows, row, between), between)]
-        # The whole split is theirs: it holds the first one and the rest.
+            # The first of a row gets back what those after it took from all.
+            first = split["layout"], [(size(row[0])[side(split["layout"])] or 1, row[0]["id"]) for row in rows]
+            return [command for row, room in zip(rows, rooms(first, size(split), between)) if len(row) > 1
+                    for command in lay(filled(row[0]["id"], ids(row), room, between), row, room, between, nested=True)]
+        # The whole split is theirs.
         commands = []
         if len(kids) > 1 and split["layout"][-1] != direction and kids[0]["id"] not in self.by_hand:
             commands.append(f"[con_id={kids[0]['id']}] layout split{direction}")
         else:
             direction = split["layout"][-1]
         if len(kids) > 2:
-            commands += spiral(kids[1:], half(size(split), direction, between), between)
+            made = f"split{direction}", [(1, kid["id"]) for kid in kids[:2]]
+            commands += lay(filled(made, ids(kids), size(split), between), kids, size(split), between)
         return commands
-
-    @staticmethod
-    def share(split, rows, row, between):
-        """The room a row's first window has once the others are out of it."""
-        across = 0 if split["layout"] == "splith" else 1
-        room = list(size(split))
-        whole = sum(size(other[0])[across] for other in rows) or 1
-        room[across] = (room[across] - between * (len(rows) - 1)) * size(row[0])[across] / whole
-        return room
 
     def single(self, split):
         """One window is left in it, or one split, and you did not make it for
@@ -534,15 +664,24 @@ class Spiral:
         return commands
 
     # ── The three keys ──
+    def stood(self, row, room, between):
+        """How the windows of some tabs stood before, or of most of them. What
+        has closed since is left out, and what came opens now."""
+        made = max(self.before, key=lambda made: (len(set(leaves(made)) & set(row)), -len(leaves(made))), default=None)
+        made = made and without(made, set(leaves(made)) - set(row))
+        if not isinstance(made, tuple) or made[0] in GROUPS:
+            made = row[0]
+        return filled(made, row, room, between)
+
     def press(self, what):
-        layout = {"tabbed": "tabbed", "stacked": "stacking", "split": "toggle split"}.get(what)
+        layout = SET.get(what, what)
         tree = self.tree()
         if commands := self.loose(space for space in workspaces(tree) if not covered(space) and not endless(space)):
             # The key is for the windows as you see them.
             self.run(commands)
             tree = self.tree()
         space, focused = active(tree)
-        if layout is None or space is None or covered(space):
+        if what not in ("split", *GROUPS) or space is None or covered(space):
             return
         if not space["nodes"] or floats(focused):
             # An empty workspace takes it for the windows to come, a group
@@ -550,18 +689,25 @@ class Spiral:
             self.run([f"layout {layout}"])
             return
         group = focused if focused and focused["nodes"] else space
+        while len(group["nodes"]) == 1 and group["nodes"][0]["nodes"]:
+            group = group["nodes"][0]       # sway puts the tabs of a workspace into one
         at = self.last(group)
         name = f"[con_id={at['id']}]"
         if what != "split":
             # A window split by hand just now is alone in it: then the tabs
             # are for that one, and for those that open there.
-            commands = [] if at["id"] in self.by_hand else gather(windows(group))
+            commands, made = [], shape(group)
+            if at["id"] not in self.by_hand:
+                commands = gather(group)
+                if isinstance(made, tuple) and made[0] in SPLITS and not endless(space):
+                    self.before.insert(0, made)
             commands.append(f"{name} layout {layout}")
         elif at["up"]["layout"] in GROUPS:
             row, room, between = windows(at["up"]), size(at["up"]), gap(space)
-            commands = [*gather(row), f"{name} layout split{way(room)}"]
-            if len(row) > 2:
-                commands += spiral(row[1:], half(room, way(room), between), between)
+            made = self.stood(ids(row), room, between)
+            commands = [*gather(at["up"]), f"{name} layout {f'split{way(room)}' if isinstance(made, int) else made[0]}"]
+            if len(row) > 1:
+                commands += lay(made, row, room, between)
         else:
             if len(at["up"]["nodes"]) == 1:
                 self.by_hand.add(at["id"])
