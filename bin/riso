@@ -1756,10 +1756,11 @@ term_in() { # dir [command...]
     _dir=$1; shift
     if [ $# -gt 0 ]; then
         # The window is called after the box and what runs in it, as the
-        # prompt calls it. The shell sends sh -c SCRIPT sh COMMAND.
+        # prompt calls it, and no longer than there. The shell sends sh -c
+        # SCRIPT sh COMMAND.
         case $1:${2:-}:$# in sh:-c:5) _ttl=$5 ;; *) _ttl=$* ;; esac
         load_target
-        _ttl=$(short "$(plain "${G_NAME:+$G_NAME · }$_ttl")" 200)
+        _ttl=$(short "$(plain "${G_NAME:+$G_NAME · }$_ttl")" 64 …)
         setsid -f foot --title="$_ttl" --working-directory="$_dir" -- "$@" >/dev/null 2>&1 </dev/null
     else
         setsid -f foot --working-directory="$_dir" >/dev/null 2>&1 </dev/null

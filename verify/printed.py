@@ -7,13 +7,19 @@ column for the names and one for what they mean.
     python3 verify/printed.py readme   the README lists what riso help does
     python3 verify/printed.py htb      the screen of riso htb, at every size
     python3 verify/printed.py tmux     the foot of a full tmux
-    python3 verify/printed.py          all four
+    python3 verify/printed.py titles   the window's title, in bash and in zsh
+    python3 verify/printed.py          all five
 
 A sheet opens and ends with one empty line. Its stamp's letters, the names, the
 commands and the sentences begin in column 3; a value in column 11 and what a
 command does in column 36 of the same line, or under it where the terminal has no
 room for both.
 No line is wider than the terminal, but for a value that must stay whole.
+
+A window's title is no longer than sway's title bar has room for, in it and in
+half of a 1280 screen, and no shorter than it must be: a command loses its end,
+and a folder the first ones on its way, for a "…".
+The terminal's text begins under the first dot of that bar.
 
 It runs the commands in a home made for them, with stand-ins for the desktop's
 programs. RISO_SH names the shell that runs them (dash on Debian and Parrot);
@@ -409,8 +415,110 @@ def tmux():
     return "the foot of tmux %d times" % seen
 
 
+# ------------------------------------------------------------------ titles
+# How wide foot draws a letter, in pixels, by its size in points.
+CELLS = {8: 6, 9: 7, 10: 8, 11: 9, 12: 10, 13: 10, 14: 11, 16: 13, 20: 16, 24: 19, 32: 26}
+NAMES = ("", "inkblot", "The-Longest-Box-Name-That-Fits32")
+SCAN = ": nmap -p- --open -sS --min-rate 5000 -vvv -n -Pn 10.10.11.42 -oG allPorts, extractPorts allPorts, nmap -sCV -p22,80,445 -oN nmap/targeted 10.10.11.42 --script=vuln, and what else is typed on one line in a long scan"
+DEEP = "loot/smb/Users/Administrator/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/and/then/some/more/folders/that/go/on/and/on/to/the/very/last/one/of/them/all"
+
+
+def bar():
+    """The letters sway's title bar has before a title, the pixels each takes, and how many more it has room for on half of a
+    1280 screen. Its first dot stands over the text."""
+    def number(name, line):
+        with open(os.path.join(REPO, name), encoding="utf-8") as f:
+            found = re.search("^%s$" % line, f.read(), re.M)
+        return found[1] if found else fail("%s: it has no line %s" % (name, line)) or "0"
+    frame, inset = int(number("sway/base.conf", r"titlebar_border_thickness (\d+)")), int(number("sway/base.conf", r"titlebar_padding (\d+) \d+"))
+    pad, _ = number("templates/foot.ini", r"pad=(\d+)x\d+"), number("sway/base.conf", r"title_align (left)")
+    if inset != frame + int(pad):
+        fail("a title bar begins %d px in, and the terminal's text %d" % (inset, frame + int(pad)))
+    before = re.sub("<[^>]*>", "", number("sway/base.conf", r'for_window \[all\] title_format "(.*)%title"'))
+    letter, gap = int(number("templates/sway-theme.conf", r"font pango:JetBrains Mono Bold (\d+)")) * 4 / 3 * 0.6, int(number("sway/base.conf", r"gaps inner (\d+)"))
+    return len(before), letter, int(((1280 - 3 * gap) / 2 - 2 * inset) / letter) - len(before)
+
+
+def shortened(name, text, room, folder):
+    """What a title should be: all of it, or as much as there is room for."""
+    name = name and name + " · "
+    if len(name + text) <= room:
+        return name + text
+    if folder and room - len(name) > 8:
+        end = text[len(name) + 1 - room:]
+        return name + "…" + end[max(0, end.find("/")):]
+    return (name + text)[:room - 1] + "…"
+
+
+def titles():
+    before, letter, half = bar()
+    # A window may be halved while its command runs.
+    room = lambda columns, points: min(half, max(8, int(columns * CELLS[points] / letter + 0.001) - before))
+    shells, count = [s for s in ("bash", "zsh") if shutil.which(s)], 0
+    with tempfile.TemporaryDirectory(prefix="riso-titles.") as top:
+        deep, asked = os.path.join(top, "home", DEEP), [(c, n, *t) for c in (*range(4, 200, 3), 58, 124) for n in NAMES for t in ((SCAN, ""), ("~/" + DEEP, "folder"), ("id", ""))]
+        os.makedirs(deep)
+        write(top + "/state/risograph/target", "IP=10.10.11.42\nNAME=inkblot\n")
+        write(top + "/rc", ". '%s/prompt/prompt.sh'\ncd '%s'\n" % (REPO, deep))
+        shutil.copy(top + "/rc", top + "/.zshrc")
+        write(top + "/all", ". '%s/prompt/prompt.sh'\nall() {\n%s\n}\nprintf BEGIN; all; printf END\nexit\n" % (
+            REPO, "\n".join("COLUMNS=%d _riso_name=%s; _riso_title '%s' %s" % ask for ask in asked)))
+        env = {"HOME": top + "/home", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "xterm", "ZDOTDIR": top,
+               "XDG_STATE_HOME": top + "/state", "XDG_RUNTIME_DIR": top, "XDG_CONFIG_HOME": top + "/config"}
+        for shell in shells:
+            for points in CELLS:
+                write(top + "/config/foot/foot.ini", "[main]\nterm=x\nfont=JetBrains Mono:size=%d\npad=16x12\n" % points)
+                with open(top + "/all") as asks:
+                    p = subprocess.run([shell, "--norc" if shell == "bash" else "-f", "-i"], stdin=asks, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+                got = re.findall("\033]2;(.*?)\007", p.stdout.decode().partition("BEGIN")[2].partition("END")[0])
+                count += len(got)
+                if len(got) != len(asked):
+                    fail("%s at %d points: %d titles, not %d" % (shell, points, len(got), len(asked)))
+                for (columns, name, text, folder), title in zip(asked, got):
+                    want = shortened(name, text, room(columns, points), folder)
+                    if title != want:
+                        fail("%s at %d points, %d columns: a title is not %s" % (shell, points, columns, want), title)
+            # The size is 32 now: a command that is typed, and the folder it is typed in.
+            for columns in (24, 47, 90):
+                ours, its = pty.openpty()
+                fcntl.ioctl(its, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
+                p = subprocess.Popen([shell, *(["--rcfile", top + "/rc"] if shell == "bash" else []), "-i"], env=env, stdin=its, stdout=its, stderr=its, start_new_session=True)
+                os.close(its)
+                os.write(ours, (SCAN + "\nexit\n").encode())
+                out = b""
+                while True:
+                    try:
+                        out += os.read(ours, 65536)
+                    except OSError:
+                        break
+                os.close(ours)
+                p.wait(timeout=20)
+                got = re.findall("\033]2;(.*?)\007", out.decode(errors="replace"))
+                for text, folder in ((SCAN, ""), ("~/" + DEEP, "folder")):
+                    count += 1
+                    want = shortened("inkblot", text, room(columns, 32), folder)
+                    if want not in got:
+                        fail("%s, %d columns, typed: no title is %s" % (shell, columns, want), " | ".join(got))
+        # The windows riso opens itself, for a command of the launcher's: no longer either.
+        _, box = home(top + "/own")
+        write(top + "/own/bin/foot", "#!/bin/sh\ncase $1 in --title=*) echo \"${1#--title=}\" > ~/its; mv ~/its ~/title ;; *) echo 'foot version: 1.21.0' ;; esac\n", 0o755)
+        run(top + "/own", box, "riso term " + SCAN, 0)
+        for _ in range(60):
+            if os.path.exists(top + "/own/title"):
+                break
+            time.sleep(0.05)
+        else:
+            fail("riso term opened no window with a title")
+            return "%d titles" % count
+        with open(top + "/own/title", encoding="utf-8") as f:
+            title, count = f.read().rstrip("\n"), count + 1
+        if len(title) > half or not title.endswith("…") or not (NAMES[2] + " · " + SCAN).startswith(title[:-1]):
+            fail("riso term: a title of %d letters" % len(title), title)
+    return "%d titles in %s" % (count, " and ".join(shells))
+
+
 def main():
-    parts = {"sheets": sheets, "readme": readme, "htb": htb, "tmux": tmux}
+    parts = {"sheets": sheets, "readme": readme, "htb": htb, "tmux": tmux, "titles": titles}
     wanted = sys.argv[1:] or list(parts)
     if any(w not in parts for w in wanted):
         sys.exit(__doc__)

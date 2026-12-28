@@ -68,6 +68,43 @@ _riso_level_colour() {
     esac
 }
 
+# How wide a letter of this terminal is, in pixels: four fifths of its size in
+# points. riso writes that size into foot.ini, and a terminal keeps the one it
+# was opened with.
+_riso_cell=10
+if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ]; then
+    while IFS= read -r _riso_c; do
+        case $_riso_c in
+            font=*:size=[1-9]*)
+                _riso_c=${_riso_c##*=}
+                _riso_cell=$(((${_riso_c%%[!0-9]*} * 8 + 5) / 10))
+                break ;;
+        esac
+    done < "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"
+    unset _riso_c
+fi
+
+# The terminal's title: the box, then the command or the folder. No longer than
+# sway's title bar has room for, or sway cuts it through a letter: one is 8 px
+# wide there, the dots take as much as 8 of them, and the bar keeps the
+# terminal's own margins. And no longer than 64 letters, as many as half of a
+# 1280 screen has room for: a window may be halved while its command runs. A
+# command loses its end, a folder the first ones on its way.
+_riso_title() { # text [folder, if that is what it is]
+    local t=${1//[[:cntrl:]]/ } b=${_riso_name:+$_riso_name · }
+    local n=$((${COLUMNS:-80} * _riso_cell / 8 - 8))
+    [ $n -gt 8 ] || n=8
+    [ $n -le 64 ] || n=64
+    if [ -n "${2:-}" ] && [ $((${#b} + ${#t})) -gt $n ] && [ $((n - ${#b})) -gt 8 ]; then
+        t=${t:$((${#b} + ${#t} + 1 - n))}
+        case $t in */*) t=/${t#*/} ;; esac
+        t=…$t
+    fi
+    t=$b$t
+    [ ${#t} -le $n ] || t=${t:0:$((n - 1))}…
+    printf '\033]2;%s\007' "$t"
+}
+
 # The boxes there are: the folders in the CASES setting.
 _riso_boxes() {
     local in
@@ -132,8 +169,6 @@ _riso_subwords() {
 }
 
 if [ -n "${ZSH_VERSION:-}" ]; then
-    _riso_title() { print -rn -- $'\e]2;'"${1//[[:cntrl:]]/ }"$'\a'; }
-
     # bash weighs what "..." would replace in bytes, not characters (an
     # accent counts twice): the same here, so both cut at the same depth.
     _riso_bytes() { setopt localoptions nomultibyte; _riso_n=${#1}; }
@@ -164,11 +199,11 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         if (( EUID == 0 )); then p="$p %B%F{1}#%f%b "; else p="$p %B%F{3}\$%f%b "; fi
         PROMPT=$p
         RPROMPT=
-        _riso_title "${_riso_name:+$_riso_name · }$here"
+        _riso_title "$here" folder
     }
     _riso_preexec() {
         [ "${RISO_PROMPT:-on}" = off ] && return 0
-        _riso_title "${_riso_name:+$_riso_name · }$1"
+        _riso_title "$1"
     }
     autoload -Uz add-zsh-hook
     add-zsh-hook precmd _riso_precmd
@@ -188,8 +223,6 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         compdef _riso_flags_complete flags
     fi
 else
-    _riso_title() { printf '\033]2;%s\007' "${1//[[:cntrl:]]/ }"; }
-
     # First hook: the command's exit status, before other hooks change $?.
     # It also notes the number the next history entry will take, for PS0.
     _riso_status() { _riso_st=$?; _riso_hc=${HISTCMD:-}; }
@@ -211,7 +244,7 @@ else
             PS1=$p
             local here=$PWD
             case $PWD in "$HOME") here='~' ;; "$HOME"/*) here="~${PWD#"$HOME"}" ;; esac
-            _riso_title "${_riso_name:+$_riso_name · }$here"
+            _riso_title "$here" folder
         fi
         return $status_
     }
@@ -227,7 +260,7 @@ else
         local c
         c=$(HISTTIMEFORMAT= builtin history 1)
         c=${c#*[0-9][ *] }
-        [ -n "$c" ] && _riso_title "${_riso_name:+$_riso_name · }$c"
+        [ -n "$c" ] && _riso_title "$c"
     }
     # Kali's blank line between prompts ("PROMPT_COMMAND=echo") rewrites
     # PROMPT_COMMAND on its first run and would drop these hooks; the hook
