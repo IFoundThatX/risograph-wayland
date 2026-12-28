@@ -3,8 +3,7 @@ import qs.services
 
 // .btn: capitals in a raised frame. "default" is the red primary button,
 // "outline" the card one; `small` is the 2px tier (h-9). As wide as its
-// label, or as wide as it is made: a label too long for that is cut, or the
-// note after it, when there is one.
+// label, or as wide as it is made: a label too long for that is cut.
 Raised {
     id: root
 
@@ -12,7 +11,7 @@ Raised {
     property string icon: ""
     property string variant: "outline"
     property bool small: false
-    property string note: ""     // a name after the label, quieter and as written
+    property string over: ""     // a caption over the label: a name, as written
     property string key: ""      // a keycap hint after the label
     property bool caps: true     // false for a label with a time in it, as written
 
@@ -24,12 +23,12 @@ Raised {
     edge: shade(focusRing ? Theme.cyan : Theme.line)
     shadow: edge
     implicitHeight: small ? Theme.controlSmall : Theme.control
-    implicitWidth: Math.ceil(label.implicitWidth + beside + (note !== "" ? row.spacing + after.implicitWidth : 0)) + around
+    implicitWidth: Math.ceil(Math.max(label.implicitWidth, over !== "" ? caption.implicitWidth : 0) + beside) + around
 
     // At half strength while it is of no use.
     function shade(c: color): color { return enabled ? c : Theme.faint(c); }
 
-    readonly property int around: 2 * (Theme.border + (small ? Theme.apart : Theme.gutter))
+    readonly property int around: 2 * (Theme.border + (small || over !== "" ? Theme.apart : Theme.gutter))
     readonly property real beside: (icon !== "" ? sign.width + row.spacing : 0) + (key !== "" ? cap.width + row.spacing : 0)
 
     Keys.onReturnPressed: if (enabled) clicked()
@@ -37,11 +36,14 @@ Raised {
     Keys.onSpacePressed: if (enabled) clicked()
 
     Drawn { id: drawn; word: label }
-    Drawn { id: noted; word: after }
+    Drawn { id: drawnOver; word: caption }
+    // In the middle by what is drawn: from the icon, or the first letter, to the
+    // end of the longer line.
     Row {
         id: row
         readonly property real before: root.icon !== "" ? sign.air : drawn.before
-        readonly property real behind: root.key !== "" ? 0 : (root.note !== "" ? noted.after : drawn.after)
+        readonly property real behind: root.key !== "" ? 0
+            : words.width - Math.max(label.width - drawn.after, root.over !== "" ? caption.width - drawnOver.after : 0)
         x: Math.round((parent.width - width - before + behind) / 2)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.near
@@ -56,29 +58,30 @@ Raised {
             size: root.small ? 15 : 17
             color: label.color
         }
-        Label {
-            id: label
+        Column {
+            id: words
             anchors.verticalCenter: parent.verticalCenter
-            text: root.text
-            visible: text !== ""
-            width: Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside)
-            elide: Text.ElideRight
-            color: root.variant === "default" ? Theme.redInk : Theme.fg
-            size: root.small ? Theme.sizeSmall : Theme.sizeText
-            font.capitalization: root.caps ? Font.AllUppercase : Font.MixedCase
-            font.letterSpacing: size * 0.025
-        }
-        // On the label's line, in the room it leaves.
-        Label {
-            id: after
-            anchors.baseline: label.baseline
-            text: root.note
-            visible: text !== ""
-            width: Math.max(0, Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside - label.width - row.spacing))
-            elide: Text.ElideRight
-            color: root.variant === "default" ? Theme.redInk : Theme.mutedFg
-            size: Theme.sizeSmall
-            font.weight: Font.Medium
+            spacing: Theme.tight
+
+            Meta {
+                id: caption
+                text: root.over
+                visible: text !== ""
+                size: Theme.sizeTiny
+            }
+            // Of a name the end tells as much as the beginning.
+            Label {
+                id: label
+                text: root.text
+                visible: text !== ""
+                width: Math.min(Math.ceil(implicitWidth), root.width - root.around - root.beside)
+                elide: root.over !== "" ? Text.ElideMiddle : Text.ElideRight
+                color: root.variant === "default" ? Theme.redInk : Theme.fg
+                size: root.small || root.over !== "" ? Theme.sizeSmall : Theme.sizeText
+                font.capitalization: root.caps && root.over === "" ? Font.AllUppercase : Font.MixedCase
+                font.letterSpacing: root.over !== "" ? 0 : size * 0.025
+                font.weight: root.over !== "" ? Font.DemiBold : Theme.bold
+            }
         }
         Kbd {
             id: cap

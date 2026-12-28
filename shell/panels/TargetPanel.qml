@@ -192,8 +192,8 @@ Sheet {
             Btn {
                 visible: doing.back
                 width: Theme.span(Target.active ? 1 : 2)
-                text: Target.active ? "Back" : "Back to"
-                note: Target.beforeSame ? "old clock" : Target.before
+                over: "Back to"
+                text: Target.beforeSame ? "the old clock" : Target.before
                 icon: "history"
                 onClicked: root.act(["target", "back", Target.before], true)
             }
