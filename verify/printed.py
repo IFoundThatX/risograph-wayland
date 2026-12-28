@@ -316,7 +316,8 @@ def screens(wide):
             no("nothing on the first row")
         if not api and (not rows[high - 1].startswith(" App Token: ") or sum(r.count("App Tokens") for r in rows) != 1):
             no("the prompt, or where to make a token, is not said once", high - 1)
-    for vpn, high, tab, running, modal in ((v, h, t, r, m) for v in (True, False) for h in (12, 20, 40) for t in range(3) for r in (False, True) for m in (None, {"kind": "help"})):
+    asks = {"kind": "confirm", "prompt": "Start Misregister?", "lead": "The VPN looks down (no tun0/wg0).", "then": None}
+    for vpn, high, tab, running, modal in ((v, h, t, r, m) for v in (True, False) for h in (12, 20, 40) for t in range(3) for r in (False, True) for m in (None, {"kind": "help"}, asks)):
         htb.vpn_up = lambda: vpn
         o, screen = htb.Ui.__new__(htb.Ui), Screen(high, wide, htb.curses.error)
         o.__dict__.update(scr=screen, c={}, flip=False, api=types.SimpleNamespace(user=dict(name="IFoundThatX", plan="vip")), sel=dict(active=0, retired=0, upcoming=0),
@@ -329,7 +330,7 @@ def screens(wide):
 
         def no(what, y):
             wrong.append("riso htb, %dx%d, tab %d: %s\n      |%s" % (wide, high, tab + 1, what, rows[y]))
-        if modal:
+        if modal and modal["kind"] == "help":
             y = next(i for i, r in enumerate(rows) if " KEYS " in r)
             x, last = rows[y].index(" KEYS "), next(i for i, r in enumerate(rows) if "q  esc" in r)
             if rows[last].index("q  esc") != x + 1:
@@ -344,6 +345,15 @@ def screens(wide):
                 if beside.strip():
                     no("something shows beside the keys", i)
             continue
+        # The foot, one line or a reason and its question: a rule over it, and an empty row over that.
+        foot = high - (2 if modal else 1)
+        if rows[foot - 1] != "─" * wide or rows[foot - 2].replace("│", "").strip():
+            no("the foot has no rule over it, or no empty row over that", foot - 1)
+        for y in range(foot, high):
+            if rows[y][0] != " " or rows[y][1] == " ":
+                no("a line of the foot does not begin in the second column", y)
+        if modal and not (rows[foot].startswith(" ! The VPN") and rows[high - 1].rstrip().endswith("(y/n)")):
+            no("the question or its reason is not there", foot)
         if not rows[0].startswith(" HACK THE BOX "):
             no("the header does not begin at the left", 0)
         if rows[0][wide - 1] != " " or ((running or not vpn) and rows[0][wide - 2] == " "):
@@ -352,7 +362,7 @@ def screens(wide):
             no("the tabs do not begin in the second column", 2)
         split = rows[4].find("│")
         right = split - 1 if split >= 0 else wide
-        for y in range(4, high - 3):
+        for y in range(4, foot - 2):
             row = rows[y][:right].rstrip()
             if not row or "machines here" in row:
                 continue

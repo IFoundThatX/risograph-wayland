@@ -1024,7 +1024,9 @@ class Ui:
         self.draw_head(w)
         self.draw_tabs(2, w)
         split = max(46, min(w - 34, int(w * 0.56)))
-        body_top, body_bottom = 4, h - 3
+        # A question with a reason has two lines under the rule.
+        foot = h - 2 if self.modal and self.modal.get("lead") else h - 1
+        body_top, body_bottom = 4, foot - 2
         self.list_rows = body_bottom - body_top
         helping = self.modal and self.modal["kind"] == "help"
         # The details beside the list once there is one, while they get room
@@ -1039,9 +1041,7 @@ class Ui:
             self.draw_detail(body_top, split + 2, w - split - 3, self.list_rows)
         else:
             self.draw_list(body_top, 0, w, self.list_rows)
-        # A question's reason, when it has one, takes the rule's place.
-        if not (self.modal and self.modal.get("lead")):
-            self.put(h - 2, 0, G["rule"] * w, self.a("dim"))
+        self.put(foot - 1, 0, G["rule"] * w, self.a("dim"))
         self.draw_foot(h - 1, w)
         if helping:
             self.draw_help(h, w)
