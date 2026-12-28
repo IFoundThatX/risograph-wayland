@@ -233,7 +233,7 @@ Sheet {
 
                                 Meta {
                                     x: rows.width - width
-                                    width: Math.min(implicitWidth, rows.width - parent.implicitWidth - Theme.gutter)
+                                    width: Math.min(Math.ceil(implicitWidth), rows.width - parent.width - Theme.gutter)
                                     text: group.modelData.caption
                                 }
                             }
