@@ -2020,6 +2020,22 @@ def groups(_):
             after = desk.boxes()
             if any(not near(after[name], before[name], 1) for name in before):
                 raise Wrong(f"a split in a tab came back as {after}, not {before}")
+    # Three side by side, and one of them very wide: on the way back no other
+    # one may get too narrow in between, or sway leaves out what comes after.
+    for wide in "w1", "w3":
+        with Desk() as desk:
+            new(desk, 3)
+            desk.press("super shift l")
+            desk.rest()
+            desk.focus(wide)
+            desk.press("super r", *"l" * 24, "super r")
+            now("one very wide", "H(w1 w2 w3)", wide)
+            before = desk.boxes()
+            desk.press("super w", "super e")
+            now("SUPER W and E", "H(w1 w2 w3)", wide)
+            after = desk.boxes()
+            if any(not near(after[name], before[name], 1) for name in before):
+                raise Wrong(f"a wide one came back as {after}, not {before}")
     # Six title bars in a stack leave a room that is still a bit higher than
     # wide: a window that comes from elsewhere goes under the last one there.
     with Desk() as desk:
@@ -2076,32 +2092,36 @@ def groups(_):
             row = [box[way] for key, box in desk.boxes().items() if key != "w1" or way == 2]
             if max(row) - min(row) > 2:
                 raise Wrong(f"{name} moved out of its split has an old share: {desk.boxes()}")
-    return 29
+    return 33
 
 
 # Tabs or a stack around all there is, whoever made them, and the way out: a
 # number of windows that open, keys (with SUPER), or what there must be then.
 BARS = (
     # On an empty workspace SUPER W is for the windows to come.
-    (["w", 3, "T(w1 w2 w3)", "s", "S(w1 w2 w3)", "e", "H(w1 V(w2 w3))", 1, "H(w1 V(w2 H(w3 w4)))"]),
-    (["s", 1, "e", 2, "H(w1 V(w2 w3))"]),
-    (["w", "e", 2, "H(w1 w2)"]),
-    (["w", 2, "close w1", "close w2", 2, "H(w3 w4)"]),
+    ["w", 3, "T(w1 w2 w3)", "s", "S(w1 w2 w3)", "e", "H(w1 V(w2 w3))", 1, "H(w1 V(w2 H(w3 w4)))"],
+    ["s", 2, "S(w1 w2)", "e", "H(w1 w2)", 1, "H(w1 V(w2 w3))"],
+    ["s", 1, "e", 2, "H(w1 V(w2 w3))"],
+    ["w", "e", 2, "H(w1 w2)"],
+    ["w", 2, "close w1", "close w2", 2, "H(w3 w4)"],
     # Of two windows one is dropped on the title bar of the other.
-    ([2, "drop w2 w1", "T(w1 w2)", "e", "H(w1 w2)", 1, "H(w1 V(w2 w3))"]),
-    ([2, "drop w2 w1", "close w1", "close w2", 2, "H(w3 w4)"]),
+    [2, "drop w2 w1", "T(w1 w2)", "e", "H(w1 w2)", 1, "H(w1 V(w2 w3))"],
+    [2, "drop w2 w1", "close w1", "close w2", 2, "H(w3 w4)"],
     # The windows open while the launcher has the keyboard, or behind the lock.
-    (["w", "panel", 2, "e", "H(w1 w2)", "panel", 1, "H(w1 V(w2 w3))"]),
-    (["w", "lock", 2, "lock", "T(w1 w2)", "e", "H(w1 w2)"]),
+    ["w", "panel", 2, "e", "H(w1 w2)", "panel", 1, "H(w1 V(w2 w3))"],
+    ["w", "lock", 2, "lock", "T(w1 w2)", "e", "H(w1 w2)"],
     # A tab holds a split, and the other tabs close: a bar with one tab. It
     # goes with the first of the three keys.
-    ([2, "w", "v", 1, "close w1", "T(V(w2 w3))", "e", "V(w2 w3)", "e", "H(w2 w3)"]),
-    ([2, "w", "v", 1, "close w1", "w", "T(w2 w3)", "e", "V(w2 w3)"]),
-    ([2, "w", "v", 1, "close w1", "s", "S(w2 w3)", "e", "V(w2 w3)"]),
+    [2, "w", "v", 1, "close w1", "T(V(w2 w3))", "e", "V(w2 w3)", "e", "H(w2 w3)"],
+    [2, "w", "v", 1, "close w1", "w", "T(w2 w3)", "e", "V(w2 w3)"],
+    [2, "w", "v", 1, "close w1", "s", "S(w2 w3)", "e", "V(w2 w3)"],
     # From that split you pick the tabs around it.
-    ([2, "w", "v", 1, "a", "a", "e", "H(w1 V(w2 w3))"]),
+    [2, "w", "v", 1, "a", "a", "e", "H(w1 V(w2 w3))"],
     # The keys come before riso-spiral had a look at the windows.
-    (["w", "wait", 2, "e", "wait", "H(w1 w2)"]),
+    ["w", "wait", 2, "e", "wait", "H(w1 w2)"],
+    # On another screen they are left alone until you go there: the way out
+    # takes the focus along, and the mouse with it.
+    ["screen", 1, "2", "w", "1", 1, "shift 2", "own 2 tabbed", "2", 1, "T(w2 w3)", "e", "H(w2 w3)"],
 )
 
 
@@ -2124,7 +2144,7 @@ def bars(number):
             elif what == "close":
                 desk.shut(*those)
             elif what == "drop":
-                desk.drag("title", *those, (80, 4))
+                desk.drag("title", *those, (93, 4))
             elif what == "panel":
                 panel = desk.client.close_panel(panel) if panel else desk.client.panel()
                 desk.until(lambda: bool(panel) != any(node["focused"] for node in every(desk.tree())), "the panel has the keyboard, or not")
@@ -2134,6 +2154,13 @@ def bars(number):
                 else:
                     desk.client.lock_screen()
                     desk.until(lambda: desk.client.locked, "the screen is locked")
+            elif what == "screen":
+                desk.command("create_output")
+                desk.until(lambda: "2" in spaces(desk.tree()), "the second screen has a workspace")
+            elif what == "own":
+                space, layout = those
+                if (own := spaces(desk.rest())[space]["layout"]) != layout:
+                    raise Wrong(f"workspace {space} is itself {own}, not {layout}\n      after: {', '.join(said)}")
             elif what == "wait":
                 with open(desk.pid_file) as file:
                     os.kill(int(file.read()), signal.SIGCONT if waits else signal.SIGSTOP)
