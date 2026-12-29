@@ -159,6 +159,14 @@ def splits(node):
     return found
 
 
+def outermost(node):
+    """The first level in it that holds more than one other: sway puts the
+    tabs of a workspace into one of their own."""
+    while len(node["nodes"]) == 1 and node["nodes"][0]["nodes"]:
+        node = node["nodes"][0]
+    return node
+
+
 def workspaces(tree):
     return [space for output in tree["nodes"] if not output["name"].startswith("__")
             for space in output["nodes"]]
@@ -338,10 +346,9 @@ def bring(window, other):
     return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
 
 
-def gather(group):
-    """Brings all windows of a group into one row, in their order, with no
+def gather(group, row):
+    """Brings all windows of a group into one row, in this order, with no
     other split around them. In tabs they all have the same share then."""
-    row = windows(group)
     at, who, commands = pivot(row)
     if row[at]["up"] is not group:
         # Up to where the row will be, in the place of what is there.
@@ -415,18 +422,20 @@ def lay(made, row, room, between, nested=False):
                                     else follow(names[window], stays))
                     commands.extend(follow(names[stays], window))
 
+    def turn(who, layout):
+        commands.append(f"{who} layout {SET.get(layout, layout)}")
+
     def enclose(part, there=False):
         """A split of their own for the windows of a part, side by side; or
         they have it already, and others with them that go elsewhere."""
         (layout, _), stays = part, first(part)
-        turn = f"{names[stays]} layout {SET.get(layout, layout)}"
         if not there:
             commands.append(f"{names[stays]} {layout if layout in SPLITS else 'splitv'}")
         elif layout in SPLITS:
-            commands.append(turn)
+            turn(names[stays], layout)
         settle(leaves(part), stays)
         if layout in GROUPS:
-            commands.append(turn)
+            turn(names[stays], layout)
 
     def fill(made, room, between):
         """All that is in a shape, from the outside in."""
@@ -456,8 +465,10 @@ def lay(made, row, room, between, nested=False):
     if nested:
         enclose(made)
     else:
-        commands.append(f"{who} layout {made[0]}")
+        turn(who, made[0] if made[0] in SPLITS else "splith")
         settle(ids(row)[max(0, at - 1):][:2], row[at]["id"])
+        if made[0] in GROUPS:
+            turn(who, made[0])
     fill(made, room, between)
     return commands + [f"unmark {HERE}", f"unmark {FRONT}"]
 
@@ -557,7 +568,7 @@ class Spiral:
         _, focused = active(tree)
         if focused and focused["nodes"] and focused["type"] != "workspace":
             self.picked = focused["id"]
-        commands = (self.rule_old_windows(tiled) or self.wake(focused) or self.inward(free)
+        commands = (self.rule_old_windows(free) or self.wake(focused) or self.inward(free)
                     or next(filter(None, (self.lost(space, split, came) for space in free
                                           for split in splits(space))), None)
                     or [command for space in free for split in splits(space)
@@ -573,17 +584,37 @@ class Spiral:
         # A split by hand is done with once it holds a second window.
         self.by_hand &= {split["nodes"][0]["id"] for space in spaces for split in splits(space)
                          if len(split["nodes"]) == 1}
-        return self.arm(tree, tiled)
+        return self.arm(tree)
 
-    def rule_old_windows(self, tiled):
+    def rule_old_windows(self, spaces):
         """Sends windows that were open before the rules through them, while
-        none has the mark. Not one that floated and was tiled by hand: its
-        own rules would run again too, and it would float again. While one of
-        those has not been through them, the mark stays away (`arm`)."""
-        old = (self.unruled & tiled.keys()) - self.floated
-        self.unruled -= old
-        return ([f"unmark {BELOW}", f"unmark {BESIDE}", *(f"[con_id={key}] mark --add {NEW}" for key in old),
-                 f"unmark {NEW}"] if old else [])
+        none has the mark: a mark on a window does that, whichever it is.
+        Those behind one that fills the screen wait. The rules of base.conf
+        are new to them too, so one that was tiled by hand floats again. It is
+        tiled at once, but sway puts it next to the window you were on last:
+        then its workspace is laid as it was. And a split or tabs that held it
+        alone have gone meanwhile: it gets new ones."""
+        old = [window for space in spaces for window in windows(space) if window["id"] in self.unruled]
+        if not old:
+            return []
+        were = {space["id"]: shape(space) for space in spaces}
+        alone = {window["id"]: window["up"] for window in old
+                 if window["up"]["type"] != "workspace" and len(window["up"]["nodes"]) == 1}
+        self.unruled -= set(ids(old))
+        self.run([f"unmark {BELOW}", f"unmark {BESIDE}", *(command for key in ids(old) for command in (
+            f"[con_id={key}] mark --add {NEW}", f"unmark {NEW}", f"[con_id={key}] floating disable"))])
+        commands = []
+        for space in movable(self.tree()):
+            made, row = were.get(space["id"]), windows(space)
+            if made != shape(space) and row and isinstance(made, tuple) and set(leaves(made)) == set(ids(row)):
+                group = outermost(space)
+                row.sort(key=lambda window: leaves(made).index(window["id"]))
+                commands += gather(group, row) + lay(made, row, size(group), gap(group))
+            for window in row:
+                if (one := alone.get(window["id"])) and window["up"]["id"] != one["id"]:
+                    commands += [f"[con_id={window['id']}] splitv",
+                                 f"[con_id={window['id']}] layout {SET.get(one['layout'], one['layout'])}"]
+        return commands or [f"unmark {NEW}"]
 
     def wake(self, focused):
         """sway gives the focus to a whole workspace when you click beside the
@@ -696,7 +727,7 @@ class Spiral:
                 if self.single(split) and not split["nodes"][0]["nodes"]
                 and split["layout"][-1] != way(size(split["nodes"][0]))]
 
-    def arm(self, tree, tiled):
+    def arm(self, tree):
         """The mark goes to the window you are on, with the side the next one
         opens on. To none when sway does right by itself: on an empty
         workspace, in tabs, behind a fullscreen window, next to a group or to
@@ -705,8 +736,7 @@ class Spiral:
         at = self.beside(space, focused)
         want = {}
         if (at and not at["nodes"] and at["up"]["layout"] in SPLITS and len(at["up"]["nodes"]) > 1
-                and not covered(space) and not endless(space) and not self.unruled & tiled.keys()
-                and re.fullmatch(r"[\w:-]+", space["name"])):
+                and not covered(space) and not endless(space) and re.fullmatch(r"[\w:-]+", space["name"])):
             want = {MARK[way(size(at))]: at["id"]}
         have = {mark: node["id"] for node in every(tree)
                 for mark in node.get("marks", []) if mark in MARK.values()}
@@ -732,10 +762,10 @@ class Spiral:
         return filled(made, row, room, between)
 
     def press(self, what):
+        """One of the three keys, for the windows as you see them."""
         layout = SET.get(what, what)
         tree = self.tree()
-        for step in self.loose, self.inward:
-            # The key is for the windows as you see them.
+        for step in self.rule_old_windows, self.loose, self.inward:
             if commands := step(movable(tree)):
                 self.run(commands)
                 tree = self.tree()
@@ -747,9 +777,7 @@ class Spiral:
             # that floats for itself. A window that floats alone has none.
             self.run([f"layout {layout}"])
             return
-        group = focused if focused and focused["nodes"] else space
-        while len(group["nodes"]) == 1 and group["nodes"][0]["nodes"]:
-            group = group["nodes"][0]       # sway puts the tabs of a workspace into one
+        group = outermost(focused if focused and focused["nodes"] else space)
         at = self.last(group)
         name = f"[con_id={at['id']}]"
         # Tabs with one tab left, and that a group, are a bar for nothing.
@@ -764,24 +792,22 @@ class Spiral:
             # are for that one, and for those that open there.
             made = shape(group)
             if at["id"] not in self.by_hand:
-                commands += gather(group)
+                commands += gather(group, windows(group))
                 if isinstance(made, tuple) and made[0] in SPLITS and not endless(space):
                     self.before.insert(0, made)
             commands.append(f"{name} layout {layout}")
         elif home["layout"] in GROUPS and not commands:
             row, room, between = windows(home), size(home), gap(home)
-            made = self.stood(ids(row), room, between)
-            commands = gather(home)
-            commands += lay(made, row, room, between) if len(row) > 1 else [f"{name} layout split{way(room)}"]
+            commands = gather(home, row)
+            commands += (lay(self.stood(ids(row), room, between), row, room, between) if len(row) > 1
+                         else [f"{name} layout split{way(room)}"])
         elif not commands:
             if len(home["nodes"]) == 1:
                 self.by_hand.add(at["id"])
             commands = [f"{name} layout {layout}"]
         # A mark tells the shell to draw the shadows again: of a new layout
-        # sway tells nobody. It goes to a window that has been through the
-        # rules: they run with a mark, and one that floated would float again.
-        told = next((window["id"] for window in windows(space) if window["id"] not in self.unruled), at["id"])
-        self.run([*commands, f"[con_id={told}] mark --add {HERE}", f"unmark {HERE}"])
+        # sway tells nobody.
+        self.run([*commands, f"{name} mark --add {HERE}", f"unmark {HERE}"])
 
     # ── Events ──
     def take(self):
@@ -803,9 +829,6 @@ class Spiral:
         """Deals with one event; True when the windows are to be looked at."""
         change = event.get("change")
         if kind == WINDOW:
-            if change == "title" and event["container"]["id"] in self.unruled:
-                self.unruled.remove(event["container"]["id"])
-                return True
             return change not in ("title", "mark", "urgent")
         if kind == WORKSPACE and change == "reload":
             self.tell_rules()

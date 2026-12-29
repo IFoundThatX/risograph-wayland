@@ -21,8 +21,9 @@
           opening; and out of tabs or a stack they come back to where they
           would be had they never gone in, with the sizes you gave them
   holds   after each step of a walk a change of theme and new titles in all
-          windows move nothing, and the focus stays where it is; and to press
-          the mouse on a window that has just closed does not end sway
+          windows move nothing, not even a dialog that you tiled by hand, and
+          the focus stays where it is; and to press the mouse on a window that
+          has just closed does not end sway
   lives   riso session brings a killed riso-spiral back, has one at a time,
           and leaves none when sway has ended; one that cannot run is given
           up in so many words, and its keys do what sway has for them
@@ -52,6 +53,7 @@ JOBS = int(os.environ.get("JOBS", str(max(2, min(8, (os.cpu_count() or 2) // 2))
 SHORT = {"splith": "H", "splitv": "V", "tabbed": "T", "stacked": "S"}
 GROUPS = ("tabbed", "stacked")
 BELOW, BESIDE = "_spiral_below", "_spiral_beside"
+DIALOG = "Open File"        # a title that a rule of base.conf lets float
 
 
 OPEN = []       # the desks of this process
@@ -80,8 +82,8 @@ def string(text):
 
 
 class Window:
-    def __init__(self, name):
-        self.name, self.sizes, self.scale, self.open = name, [], None, True
+    def __init__(self, name, title=None):
+        self.name, self.title, self.sizes, self.scale, self.open = name, title or name, [], None, True
         self.slow = False       # it does not draw itself anew before it is told to
         self.asked = None       # sway waits for that
 
@@ -219,10 +221,10 @@ class Client:
         self.send(window.scale, 2, *(window.sizes[-1] if window.sizes else (300, 200)))
         self.send(surface, 6)
 
-    def window(self, name, full=False, fixed=False):
+    def window(self, name, full=False, fixed=False, title=None):
         """`full`: it asks to fill the screen. `fixed`: its size cannot be
         changed, as with a dialog. sway lets that one float."""
-        window = Window(name)
+        window = Window(name, title)
         with self.lock:
             surface = self.new("surface")
             role = self.new("surface role", (surface, window))
@@ -232,7 +234,7 @@ class Client:
             self.send(self.compositor, 0, surface)
             self.send(self.base, 2, role, surface)
             self.send(role, 1, top)
-            self.send(top, 2, name)
+            self.send(top, 2, window.title)
             self.send(top, 3, name)
             if full:
                 self.send(top, 11, 0)
@@ -496,7 +498,6 @@ class Desk:
             self.client = Client(screen)
             self.windows, self.seen, self.came, self.count = {}, [], [], 0
             self.hand = {}          # split by hand, and alone in it: a window and the way of its split
-            self.floated, self.stray = set(), set()     # floated once; and was there at a reload since
             self.whole = None       # the workspace picked with SUPER A, all of it
             self.closed = 0         # when a window closed last
             if helper:
@@ -611,10 +612,8 @@ class Desk:
 
     def unrest(self, tree):
         """What is not as it must be once all is done. What lies behind a
-        fullscreen window waits. And while a window is tiled that floated and
-        saw a reload, there may be no mark: a change of its title would pull
-        it over there. In a square either side will do: at a reload sway makes
-        the title bars a pixel higher, and tells nobody."""
+        fullscreen window waits. In a square either side will do: at a reload
+        sway makes the title bars a pixel higher, and tells nobody."""
         found, parent = [], {}
         for space in spaces(tree).values():
             covered = any(node["fullscreen_mode"] for node in every(space) if node is not space)
@@ -646,7 +645,7 @@ class Desk:
                 _, _, width, height = box(node)
                 want = [{mark: node["app_id"]} for mark, over in ((BESIDE, width - height), (BELOW, height - width)) if over > -8]
         have = {mark: node.get("app_id") for mark, node in marks.items()}
-        if have not in want and (have or not self.stray & self.boxes(tree).keys()):
+        if have not in want:
             found.append(f"marks {have or 'none'}, not {want[0] or 'none'}")
         return found
 
@@ -671,7 +670,6 @@ class Desk:
             tree = self.tree()
             naps = self.naps()
             self.read_events()
-            self.floated |= {name for node in every(tree) if node["type"] == "floating_con" for name in names(node)}
             left = self.unrest(tree) if self.helper else []
             looks = looks + 1 if calm == (tree, naps) else 0
             if not left and naps is not None and looks == 2:
@@ -708,8 +706,6 @@ class Desk:
 
     def press(self, *keys):
         for key in keys:
-            if key == "super shift c":
-                self.stray |= self.floated & self.windows.keys()
             self.client.press(key)
             # A round trip: sway has had the key.
             self.client_sync()
@@ -948,6 +944,16 @@ class Walk:
                 raise Wrong(f"{last} was drawn at {sizes[last]}, {split} at {sizes.get(split)}, others {moved}\n      {show(tree)}")
         return tree
 
+    def dialog(self):
+        """One that floats by a rule. Tiled by hand it is like any other, also
+        after a change of theme: then that rule is new to it."""
+        tree = self.desk.rest()
+        space, name = self.desk.at(tree)[0]["name"], self.desk.new(title=DIALOG).name
+        self.said.append(f"dialog {name}")
+        self.desk.there(names(tree) | {name})
+        self.model.floating.setdefault(space, []).append(name)
+        return self.check(focus=name)
+
     def shut(self, *those):
         """These close, all in one instant."""
         self.said.append(f"close {' '.join(those)}")
@@ -965,7 +971,8 @@ class Walk:
     def go(self, space):
         self.said.append(f"workspace {space}")
         home = self.desk.at(self.desk.rest())[0]["name"]
-        if str(space) != home and self.grouped(home) and not self.model.names(self.model.spaces[home]):
+        if (str(space) != home and self.grouped(home) and not self.model.names(self.model.spaces[home])
+                and not self.model.floating.get(home)):
             self.model.spaces.pop(home)         # it is empty: sway forgets it, tabs and all
         self.desk.press(f"super {space}")
         return self.check()
@@ -1102,7 +1109,7 @@ class Walk:
     def reload(self):
         self.said.append("reload")
         tree = self.desk.rest()
-        focus = self.desk.at(tree)[1].get("app_id")
+        focus, self.arrived = self.desk.at(tree)[1].get("app_id"), None
         self.desk.press("super shift c")
         time.sleep(0.03)
         self.check(focus=focus)
@@ -1111,9 +1118,8 @@ class Walk:
     def titles(self):
         self.said.append("new titles")
         focus = self.desk.at(self.desk.rest())[1].get("app_id")
-        self.desk.stray = set()
-        for name, window in list(self.desk.windows.items()):
-            self.desk.client.title(window, f"{name} {self.steps}")
+        for window in list(self.desk.windows.values()):
+            self.desk.client.title(window, f"{window.title} {self.steps}")
         self.desk.client_sync()
         return self.check(focus=focus)
 
@@ -1133,11 +1139,11 @@ class Walk:
         tiled = self.model.names(self.model.spaces.get(home))
         here = tiled + self.model.floating.get(home, [])
         on, single = name in tiled, name in self.desk.hand
-        can = [("open", 6), ("burst", 1.2), ("go", 1), ("reload", .5), ("titles", .5), ("screen", .4)]
+        can = [("open", 6), ("burst", 1.2), ("dialog", 1), ("go", 1), ("reload", .5), ("titles", .5), ("screen", .4)]
         # Behind a floating window sway itself says which split of yours, still
         # empty, the next one belongs to.
         if len(tiled) > 7 or name not in tiled and self.desk.last(space) in self.desk.hand:
-            can = can[2:]
+            can = can[3:]
         if here:
             can += [("focus", 4), ("shut", 3 + len(here) / 2)]
         else:
@@ -1151,6 +1157,10 @@ class Walk:
         what = r.choices([one for one, _ in can], [weight for _, weight in can])[0]
         if what == "open": self.open()
         elif what == "burst": self.open(count := r.randint(2, 4), pauses=moments(r, count))
+        elif what == "dialog":
+            self.dialog()
+            if r.random() < .7:
+                self.float()
         elif what == "go": self.go(r.randint(1, 3))
         elif what == "focus": self.focus(r.choice(here))
         elif what == "shut": self.shut(r.choice(here))
@@ -1274,32 +1284,57 @@ def still(seed):
     return walk(seed, Walk.reload)
 
 
-def kept(_):
-    """A window that floats by a rule of base.conf and was tiled by hand: it
-    stays tiled when the theme changes."""
+# A dialog that you tiled by hand: the how manieth window it is, of how many,
+# and what you do before the theme changes.
+KEPT = [(at, count, *keys) for at, count in ((1, 1), (1, 2), (2, 2), (1, 4), (2, 4), (4, 4))
+        for keys in ((), ("super r", *"llljj", "super r"), ("super w",), ("super s",))]
+
+
+def kept(number):
+    """It stays where it is, as do the others, with the sizes that you gave
+    them, though it would float by a rule that is new to it now. Also when the
+    next key comes before riso-spiral had a look at the windows."""
+    at, count, *keys = KEPT[number]
     with Desk() as desk:
-        one, name = Walk(desk), "nm-connection-editor"
-        for _ in range(2):
-            one.open()
-        desk.new(name)
-        desk.until(lambda: name in names(desk.tree()), "it opens")
-        one.model.floating["1"] = [name]
-        one.check(focus=name)
-        one.float()
-        for _ in range(3):
-            one.said.append("reload")
+        def see():
+            space, node = desk.at(desk.rest())
+            return stands(space), node.get("app_id"), desk.boxes(), [leaf["app_id"] for leaf in leaves(space) if leaf["visible"]]
+
+        def same(what, one, other):
+            if one[:2] + one[3:] != other[:2] + other[3:] or any(not near(one[2][name], other[2][name], 1) for name in other[2]):
+                raise Wrong(f"a dialog among {count}, {' '.join(keys)}, {what}:\n      {one}\n      {other}")
+
+        one = Walk(desk)
+        for n in range(count):
+            if n + 1 == at:
+                one.dialog()
+                one.float()
+            else:
+                one.open()
+        spiral = see()
+        desk.press(*keys)
+        if len(keys) != 1:
+            spiral = see()
+        for focus in (f"w{count}", "w1", f"w{at}"):
+            desk.focus(focus)
+            before = see()
             desk.press("super shift c")
             time.sleep(0.03)
-            one.check(focus=name)
-        one.open(once=False)            # without a mark: put into its place a moment later
-        # A terminal that floated for a while keeps the mark away only until
-        # it has a new title. The next one is at its place at once again.
-        one.shut(name)
-        one.float()
-        one.float()
-        one.reload()
-        one.open()
-        return one.steps
+            same("a change of theme", see(), before)
+        with open(desk.pid_file) as file:
+            sleeper = int(file.read())
+        desk.focus(f"w{count}")
+        desk.rest()
+        os.kill(sleeper, signal.SIGSTOP)
+        desk.press("super shift c", "super w")
+        os.kill(sleeper, signal.SIGCONT)
+        if count > 1:
+            names_now = " ".join(leaf["app_id"] for leaf in leaves(desk.at(desk.rest())[0]))
+            if see()[0] != f"T({names_now})" or sorted(names_now.split()) != sorted(spiral[2]):
+                raise Wrong(f"a dialog among {count}, a change of theme and SUPER W at once: {see()}")
+            desk.press("super e")
+            same("a change of theme, SUPER W at once and SUPER E", see(), spiral)
+        return one.steps + 5
 
 
 def remains(how):
@@ -1349,7 +1384,7 @@ def wild(seed):
                 what = "close"
             said.append(what)
             if what in ("open", "burst"):
-                there.update(desk.new().name for _ in range(1 if what == "open" else 3))
+                there.update(desk.new(title=r.choice([None] * 7 + [DIALOG])).name for _ in range(1 if what == "open" else 3))
             elif what == "close" and there:
                 name = r.choice(sorted(there))
                 desk.client.close(desk.windows.pop(name).parts)     # it ends, open yet or not
@@ -1366,7 +1401,7 @@ def wild(seed):
             for _ in range(STEPS):
                 tree = desk.rest()
                 if os.environ.get("TRACE"):
-                    print(f"{said[-1] if said else '':18} {show(tree)}   {sorted(desk.floated)} {sorted(desk.stray)}")
+                    print(f"{said[-1] if said else '':18} {show(tree)}")
                 there = names(tree)
                 space, node = desk.at(tree)
                 if space is None:       # sway's own: SUPER V and F on a floating window, then to the scratchpad
@@ -1383,7 +1418,6 @@ def wild(seed):
                                              "super shift 2", "super 1", "super 2", "super f", "super e", "super w"]))
                         time.sleep(pause)
                     desk.hand |= {name: "?" for name in there}
-                    desk.floated |= there       # one may have floated in between
                 elif what == "drag":
                     if drag := shown and drags(r, space, shown):
                         said.append(f"drag {drag}")
@@ -1680,8 +1714,10 @@ def twins(seed, plan=None):
                 plain.command("; ".join([*there, f"layout split{way(box(space))}", *back,
                                          f"{one} layout {space['layout'].replace('stacked', 'stacking')}"]))
             plain.read_events()
-            space, node = plain.at(plain.tree())
-            if (node["type"] == "con" and node["nodes"] and plain.seen and plain.seen[0] not in [leaf["app_id"] for leaf in leaves(node)]
+            tree = plain.tree()
+            space, node = plain.at(tree)
+            last = next((name for name in plain.seen if name in names(tree)), None)
+            if (node["type"] == "con" and node["nodes"] and last and last not in names(node)
                     or node is space and leaves(space) and space["name"] != plain.whole):
                 plain.focus(plain.last(node))
             for space in spaces(plain.tree()).values():
@@ -1880,7 +1916,8 @@ def peeks(seed):
             (before, small), times = see(other), r.choice((1, 1, 4))
             for _ in range(times):
                 do("press", *into, "super e", on=[other])
-            if not small:
+            # A bar with one tab left does not come back (see `BARS`).
+            if not small and not any(len(one["nodes"]) == 1 for one in tabs(space)):
                 # With four side by side half a pixel falls this way or that.
                 even = max([len(one["nodes"]) for one in every(space) if len(one["nodes"]) in (4, 6, 8)], default=0)
                 same(before, see(other)[0], "into tabs and back", by=1 + even * times)
@@ -2122,6 +2159,10 @@ BARS = (
     # On another screen they are left alone until you go there: the way out
     # takes the focus along, and the mouse with it.
     ["screen", 1, "2", "w", "1", 1, "shift 2", "own 2 tabbed", "2", 1, "T(w2 w3)", "e", "H(w2 w3)"],
+    # A dialog that you tiled by hand is alone in them, or in a split of yours,
+    # when the theme changes.
+    ["s", "dialog", "shift c", 1, "S(w1 w2)"],
+    [1, "dialog", "b", "shift c", 1, "H(w1 H(w2 w3))"],
 )
 
 
@@ -2141,6 +2182,10 @@ def bars(number):
                 last = max(names(space), key=lambda name: int(name[1:]))
                 if (stands(space), node.get("app_id") or [leaf["app_id"] for leaf in leaves(node)][-1]) != (step, last):
                     raise Wrong(f"{text(space)}, not {step} with the focus on {last}\n      after: {', '.join(said)}")
+            elif what == "dialog":
+                desk.there(names(desk.tree()) | {desk.new(title=DIALOG).name})
+                desk.press("super shift space")
+                desk.rest()
             elif what == "close":
                 desk.shut(*those)
             elif what == "drop":
@@ -2166,8 +2211,8 @@ def bars(number):
                     os.kill(int(file.read()), signal.SIGCONT if waits else signal.SIGSTOP)
                 waits = not waits
             else:
-                if what == "v":
-                    desk.hand[desk.at(desk.tree())[1]["app_id"]] = "v"
+                if what in ("b", "v"):
+                    desk.hand[desk.at(desk.tree())[1]["app_id"]] = "?"
                 desk.press("super " + step)
                 waits or desk.rest()
     return len(said)
@@ -2389,7 +2434,7 @@ PARTS = {
     "waits": [(waits, [0])],
     "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (groups, [0]), (bars, range(len(BARS))),
              (peeks, range(FROM, FROM + WALKS))],
-    "holds": [(kept, [0]), (remains, [("left", True), ("left", False), ("right", True)]),
+    "holds": [(kept, range(len(KEPT))), (remains, [("left", True), ("left", False), ("right", True)]),
               (still, range(FROM, FROM + WALKS))],
     "lives": [(lives, [0]), (given_up, [True, False])],
 }
