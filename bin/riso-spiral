@@ -327,6 +327,15 @@ def pivot(row):
     return at, f"[con_id={row[at]['id']} con_mark={FRONT}]", [f"mark --add {FRONT}"]
 
 
+def still(focused):
+    """Ends the message here unless this window or group has the focus as sway
+    reads it: one that opened or closed since has moved it. What has it gets a
+    mark, this one loses it again, and where a mark is left there is an error:
+    a mark needs a name. After that sway reads no further."""
+    return [f"mark --add {FRONT}", f"[con_id={focused['id']} con_mark={FRONT}] unmark {FRONT}",
+            f"[con_mark={FRONT}] mark"]
+
+
 def swap(who, window):
     return f"{who} swap container with con_id {window}"
 
@@ -761,8 +770,11 @@ class Spiral:
             made = row[0]
         return filled(made, row, room, between)
 
-    def press(self, what):
-        """One of the three keys, for the windows as you see them."""
+    def press(self, what, again=5):
+        """One of the three keys, for the windows as you see them. When one
+        opens or closes while this works out what to do, or just before sway
+        reads that, it would be for windows that stand otherwise by then: so
+        it is dropped, and this looks again."""
         layout = SET.get(what, what)
         tree = self.tree()
         for step in self.rule_old_windows, self.loose, self.inward:
@@ -787,6 +799,7 @@ class Spiral:
             if node["layout"] in GROUPS and len(node["nodes"]) == 1:
                 commands.append(f"[con_id={inside['id']}] layout splith")
         home = group if group is focused and group["layout"] in GROUPS else at["up"]
+        stood = None
         if what != "split":
             # A window split by hand just now is alone in it: then the tabs
             # are for that one, and for those that open there.
@@ -794,8 +807,10 @@ class Spiral:
             if at["id"] not in self.by_hand:
                 commands += gather(group, windows(group))
                 if isinstance(made, tuple) and made[0] in SPLITS and not endless(space):
-                    self.before.insert(0, made)
-            commands.append(f"{name} layout {layout}")
+                    stood = made
+            # What opens from now on is one more tab. The mark goes at once, or
+            # it would have the one you are on split for it.
+            commands += [f"{name} layout {layout}", f"unmark {BELOW}", f"unmark {BESIDE}"]
         elif home["layout"] in GROUPS and not commands:
             row, room, between = windows(home), size(home), gap(home)
             commands = gather(home, row)
@@ -807,7 +822,15 @@ class Spiral:
             commands = [f"{name} layout {layout}"]
         # A mark tells the shell to draw the shadows again: of a new layout
         # sway tells nobody.
-        self.run([*commands, f"{name} mark --add {HERE}", f"unmark {HERE}"])
+        commands += [f"{name} mark --add {HERE}", f"unmark {HERE}"]
+        first = still(focused) if focused is not space else []
+        if again and self.events.waiting() or len(self.run(first + commands)) <= len(first):
+            # sway has read no further than that, and done nothing.
+            self.run([f"unmark {FRONT}"])
+            if again:
+                self.press(what, again - 1)
+        elif stood:
+            self.before.insert(0, stood)
 
     # ── Events ──
     def take(self):

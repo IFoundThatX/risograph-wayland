@@ -18,8 +18,10 @@
           over
   keys    a walk of keys and drags leaves the windows where a sway without
           riso-spiral has them, with the same splits made by hand before each
-          opening; and out of tabs or a stack they come back to where they
-          would be had they never gone in, with the sizes you gave them
+          opening; out of tabs or a stack they come back to where they
+          would be had they never gone in, with the sizes you gave them; and
+          a key is for the windows that are there when it is done, also when
+          one opens or closes in the same instant
   holds   after each step of a walk a change of theme and new titles in all
           windows move nothing, not even a dialog that you tiled by hand, and
           the focus stays where it is; and to press the mouse on a window that
@@ -2132,6 +2134,79 @@ def groups(_):
     return 33
 
 
+# riso-spiral with a gate in front of one of its functions. While there is one,
+# it stops there.
+GATED = """
+import importlib.machinery, importlib.util, os, time
+loader = importlib.machinery.SourceFileLoader("spiral", {helper!r})
+spiral = importlib.util.module_from_spec(importlib.util.spec_from_loader("spiral", loader))
+loader.exec_module(spiral)
+owner = spiral if hasattr(spiral, {place!r}) else spiral.Spiral
+behind = getattr(owner, {place!r})
+def gated(*these):
+    if os.path.exists({gate!r}):
+        os.rename({gate!r}, {gate!r} + ".here")
+        while os.path.exists({gate!r} + ".here"):
+            time.sleep(.002)
+    return behind(*these)
+setattr(owner, {place!r}, gated)
+spiral.main()
+"""
+# Where the gate is: it knows how the windows stand, and not yet what to do;
+# it is about to say it to sway; it has said it, and has not looked at what
+# came of it. A key with three windows open, what happens meanwhile, how the
+# windows stand then, and after SUPER E. The last window has the focus.
+LATE = [(place, *scene) for place in ("gather", "run", "look") for scene in (
+    ("w", "close w3", "T(w1 w2)", "H(w1 w2)"),
+    ("w", "open", "T(w1 w2 w3 w4)", "H(w1 V(w2 H(w3 w4)))"),
+    ("s", "close w3", "S(w1 w2)", "H(w1 w2)"),
+    ("s", "open", "S(w1 w2 w3 w4)", "H(w1 V(w2 H(w3 w4)))"),
+    ("e", "close w3", "H(w1 w2)"),          # out of tabs
+    ("e", "open", "H(w1 V(w2 H(w3 w4)))"))] + [
+    # One that you are not on: with a move too many the last one would end up
+    # on the next screen.
+    ("gather", "w", "close w2", "T(w1 w3)", "H(w1 w3)"),
+    ("gather", "s", "close w1", "S(w2 w3)", "V(w2 w3)"),
+    ("gather", "e", "close w2", "H(w1 w3)"),
+    ("gather", "e", "close w1", "V(w2 w3)")]
+
+
+def late(number):
+    """A window opens, or one closes, in the same instant as one of the three
+    keys: that is for the windows that are there then."""
+    place, key, what, *wants = LATE[number]
+    with Desk(helper=None) as desk:
+        gate, file = desk.dir + "/gate", desk.dir + "/gated.py"
+        with open(file, "w") as out:
+            out.write(GATED.format(helper=os.path.abspath(HELPER), gate=gate, place=place))
+        desk.start_helper(file)
+        desk.command("create_output")
+        desk.until(lambda: "2" in spaces(desk.tree()), "the second screen has a workspace")
+        for _ in range(3):
+            desk.there(names(desk.tree()) | {desk.new().name})
+            desk.rest()
+        if key == "e":
+            desk.press("super w")
+            desk.rest()
+        open(gate, "w").close()
+        desk.press("super " + key)
+        desk.until(lambda: os.path.exists(gate + ".here"), f"SUPER {key} is at the gate")
+        if what == "open":
+            desk.there(names(desk.tree()) | {desk.new().name})
+        else:
+            desk.shut(what.split()[1])
+        os.remove(gate + ".here")
+        for want in wants:
+            if want is not wants[0]:
+                desk.press("super e")
+            try:
+                desk.until(lambda: stands(desk.at(desk.tree())[0]) == want, want)
+            except Wrong as error:
+                raise Wrong(f"SUPER {key}, and then {what}, at {place}: {error}\n      {show(desk.tree())}") from None
+            desk.rest()
+    return 1 + len(wants)
+
+
 # Tabs or a stack around all there is, whoever made them, and the way out: a
 # number of windows that open, keys (with SUPER), or what there must be then.
 BARS = (
@@ -2433,6 +2508,7 @@ PARTS = {
     "rest": [(wild, range(FROM, FROM + WALKS))],
     "waits": [(waits, [0])],
     "keys": [(plans, range(len(PLANS))), (twins, range(FROM, FROM + WALKS)), (groups, [0]), (bars, range(len(BARS))),
+             (late, range(len(LATE))),
              (peeks, range(FROM, FROM + WALKS))],
     "holds": [(kept, range(len(KEPT))), (remains, [("left", True), ("left", False), ("right", True)]),
               (still, range(FROM, FROM + WALKS))],
