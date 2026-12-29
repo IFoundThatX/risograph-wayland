@@ -59,10 +59,12 @@ its address, its name and how long you have been at it.
 - **Terminals.** foot in the site's palette. The prompt is one line, the box
   as a stamp in its difficulty's colour, the folder and `$`
   (` inkblot  ~/ctf/inkblot $`), and exports `RHOST`, `LHOST`, `TARGET` and
-  `CASE`. In a small terminal the folder goes first and then the box, so that
-  it stays one line. The title bar shows the box's name and the folder, or the
-  command while one runs; tmux passes that title on and gets a status bar to
-  match. `riso` and `flags` complete with Tab in bash and zsh.
+  `CASE`. In a small terminal it gets shorter, so that it stays one line: the
+  folder's own name instead of the whole way, then without the box. In the
+  box's own folder the box alone is enough. The title bar shows the box's name
+  and the folder, or the command while one runs; tmux passes that title on and
+  gets a status bar to match. `riso` and `flags` complete with Tab in bash and
+  zsh.
 
 ![Six screens in both themes: the target panel, the launcher, looks, the key sheet, the lock and the ROOT OWNED stamp](docs/panels.jpg)
 
@@ -384,6 +386,9 @@ They live in `~/.config/risograph/settings`.
   title bar of another one, a window makes tabs with it: `SUPER E` takes them
   apart. And after `SUPER A`, which picks the whole group around a window,
   the next one opens beside or under that group, as one more column or row.
+- **A prompt stands there twice.** Its window got narrower than the prompt, so
+  the terminal wrapped the line, and the shell drew it once more below. Enter
+  gives you one that fits.
 - If the shell dies while the screen is locked, sway keeps the screen
   locked; the shell comes back and takes the lock again, or `swaylock` does
   if the shell keeps failing. `SUPER Esc` locks with `swaylock` too when the

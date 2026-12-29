@@ -17,23 +17,24 @@ command does in column 36 of the same line, or under it where the terminal has n
 room for both.
 No line is wider than the terminal, but for a value that must stay whole.
 
-The prompt is one line that leaves four columns to type in, also in the half
-that the next window leaves of a terminal wider than high, and in the place that
-a window in fullscreen or in tabs goes back to. It shows as much as that allows:
-the box and the whole way, else the folder's own name (nothing in the box's own
-folder), else the box alone, else its $.
+The prompt is one line that leaves four columns to type in. It says as fully as
+the terminal has room for where you are: the box and the whole way, else the box
+and the folder's own name, else the way or that name without the box, else the
+beginning of the name with a "…". Only in the box's own folder, which the box
+names, it keeps to the half that the next window leaves of a terminal wider than
+high: the box and the way, else the box, else its $.
 
 A window's title is no longer than sway's title bar has room for, or than 64
 letters, and no shorter than it must be: a command loses its end, a folder the
-first ones on its way, for a "…". A folder's title stays whole in that half, too:
-the box and the way, else the box alone in the box's own folder. Where the half has
-no room for it, all of the bar counts.
+first ones on its way, for a "…". That of the box's own folder stays whole in that
+half, too: the box and the way, else the box alone. Where the half has no room for
+it, all of the bar counts.
 The terminal's text begins under the first dot of that bar.
 
 It runs the commands in a home made for them, with stand-ins for the desktop's
 programs. RISO_SH names the shell that runs them (dash on Debian and Parrot);
 sh is the default. Standard library only."""
-import collections, fcntl, functools, importlib.machinery, importlib.util, json, os, pty, pwd, random, re, shutil, socket, struct, subprocess, sys, tempfile, termios, time, types
+import collections, fcntl, functools, importlib.machinery, importlib.util, os, pty, pwd, random, re, shutil, socket, struct, subprocess, sys, tempfile, termios, time, types
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import Pool
 
@@ -442,6 +443,7 @@ OPENS = {8: (31, 111), 9: (28, 95), 10: (26, 83), 11: (23, 74), 12: (21, 66), 13
 NAMES = ("", "inkblot", "The-Longest-Box-Name-That-Fits32")
 SCAN = ": nmap -p- --open -sS --min-rate 5000 -vvv -n -Pn 10.10.11.42 -oG allPorts, extractPorts allPorts, nmap -sCV -p22,80,445 -oN nmap/targeted 10.10.11.42 --script=vuln, and what else is typed on one line in a long scan"
 DEEP = "loot/smb/Users/Administrator/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/and/then/some/more/folders/that/go/on/and/on/to/the/very/last/one/of/them/all"
+ODD = 'it$(id)s `id` a \\"folder" with a long & odd name'
 SHELLS = [s for s in ("bash", "zsh") if shutil.which(s)]
 
 
@@ -472,14 +474,14 @@ def environment(top, **more):
                  "XDG_STATE_HOME": top + "/state", "XDG_RUNTIME_DIR": top, "XDG_CONFIG_HOME": top + "/config"}, **more)
 
 
-def fitted(box, way, own, status, columns, host=""):
-    """What a prompt should be: the first of these that leaves four columns, or the last one."""
-    stamp, name, rest = box and " %s  " % box, way.rpartition("/")[2] or way, (status and "✗%s " % status) + "$ "
-    ways = [way + " ", *([] if own else [name + " "]), ""]
-    for text in [stamp + w + rest for w in ways] + [w + rest for w in ways]:
-        if len(host + text) + 4 <= columns:
-            return host + text
-    return host + rest
+def fitted(ask, columns, shell):
+    """What a prompt should be over so many columns: the first of these that leaves four of them."""
+    stamp, name, rest = ask.name and " %s  " % ask.name, ask.way.rpartition("/")[2] or ask.way, (ask.status and "✗%s " % ask.status) + "$ "
+    room = columns - 4 - len(ask.ssh + rest)
+    short = re.sub(r'[\\`$"]', "?", name) if shell == "bash" else name
+    ways = [ask.way + " ", ""] if ask.own else [ask.way + " ", name + " "]
+    found = [text for text in [stamp + way for way in ways] + ways if len(text) <= room]
+    return ask.ssh + (found[0] if found else short[:room - 2] + "… " if room > 5 and not ask.own else "") + rest
 
 
 def typed(shell, top, size, keys, **more):
@@ -502,52 +504,34 @@ def typed(shell, top, size, keys, **more):
 
 
 # A prompt that is asked for: the terminal, the box (its number and its name), the folder (from home, as the title shows it, as the prompt does,
-# and whether it is the box's own), the status before it, the login over SSH, and what sway says of the window.
-Ask = collections.namedtuple("Ask", "points columns lines box name where here way own status ssh desk")
+# and whether it is the box's own), the status before it, and the login over SSH.
+Ask = collections.namedtuple("Ask", "points columns lines box name where here way own status ssh")
 
 
-def desks():
-    """What sway says of a window with the focus, by where it stands; and whether it goes back to a smaller place from there."""
-    ids = iter(range(1, 999))
-    node = lambda kind, layout, inside=(), full=0, floating=(): {
-        "id": next(ids), "type": kind, "layout": layout, "fullscreen_mode": full, "nodes": list(inside), "floating_nodes": list(floating),
-        "focus": [n["id"] for n in (*inside, *floating)][::-1]}
-    win, split = lambda full=0, kind="con": node(kind, "none", full=full), lambda *inside, **more: node("con", "splitv", inside, **more)
-    tabs, stack = lambda *inside: node("con", "tabbed", inside), lambda *inside: node("con", "stacked", inside)
-    # Before the workspace with the focus comes one with tabs and with a window that fills it, and in each workspace a group of tabs without the focus.
-    def desk(*inside, layout="splith", floating=()):
-        others = node("workspace", "tabbed", [tabs(win(), win()), win(full=1)], full=1)
-        here = node("workspace", layout, [tabs(win(), win()), *inside], full=1, floating=floating)
-        return node("root", "splith", [node("output", "output", [others]), node("output", "output", [others, here], full=1)])
-    return {"tile": (desk(win(), split(win(), win())), False), "float": (desk(win(), floating=[win(kind="floating_con")]), False),
-            "full": (desk(win(), split(win(), win(full=1))), True), "global": (desk(win(), win(full=2)), True), "group": (desk(win(), split(win(), win(), full=1)), True),
-            "tabs": (desk(tabs(win(), win())), True), "stack": (desk(win(), stack(win(), win())), True), "deep": (desk(tabs(win(), split(win(), win()))), True),
-            "desk": (desk(win(), layout="tabbed"), True), "over": (desk(win(), floating=[win(kind="floating_con", full=1)]), True)}
-
-
-def prompts(shell, top, asked, **more):
-    """What the shell prints for them, one after the other: the title, the columns that count and the prompt."""
+def prompts(shell, top, asked):
+    """What the shell prints for them, one after the other: the title and the prompt. Meanwhile there is no program to be found."""
     write(top + "/config/foot/foot.ini", "[main]\nfont=JetBrains Mono:size=%d\npad=16x12\n" % asked[0].points)
-    write(top + "/table", "".join("%d|%d|%d|%s|%s|%s|%s\n" % (a.columns, a.lines, a.box, a.where, a.status or 0, a.ssh and "/dev/pts/9", a.desk) for a in asked))
-    hook = '_riso_st=$st; _riso_prompt; echo "$_riso_w ${PS1@P}"' if shell == "bash" else '(exit $st); _riso_precmd; print -r -- "$_riso_w ${(%%)PROMPT}"'
-    write(top + "/all", """alias jq='jq -C' swaymsg='swaymsg -r'
-. '%s/prompt/prompt.sh'
+    write(top + "/table", "".join("%d|%d|%d|%s|%s|%s\n" % (a.columns, a.lines, a.box, a.where, a.status or 0, a.ssh and "/dev/pts/9") for a in asked))
+    hook = '_riso_st=$st; _riso_prompt; echo "${PS1@P}"' if shell == "bash" else '(exit $st); _riso_precmd; print -r -- "${(%%)PROMPT}"'
+    write(top + "/all", """. '%s/prompt/prompt.sh'
+command_not_found_handle() { echo "$1" >> '%s/asks'; }
+command_not_found_handler() { echo "$1" >> '%s/asks'; }
 all() {
-    while IFS='|' read -r c l n where st SSH_TTY DESK; do
-        COLUMNS=$c LINES=$l _riso_target='%s'/state$n/risograph/target; cd '%s/home/'$where; export DESK; %s
+    while IFS='|' read -r c l n where st SSH_TTY; do
+        COLUMNS=$c LINES=$l _riso_target="%s/state$n/risograph/target"; cd "%s/home/$where"; %s
     done < '%s/table'
 }
-_riso_was=; echo BEGIN; all; echo END
+PATH=/none; echo BEGIN; all; echo END
 exit
-""" % (REPO, top, top, hook, top))
+""" % (REPO, top, top, top, top, hook, top))
     with open(top + "/all") as asks:
-        p = subprocess.run([shell, "--norc" if shell == "bash" else "-f", "-i"], stdin=asks, env=environment(top, **more), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+        p = subprocess.run([shell, "--norc" if shell == "bash" else "-f", "-i"], stdin=asks, env=environment(top), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
     return re.findall("\033\\]2;(.*?)\007(.*)\n", p.stdout.decode().partition("BEGIN\n")[2].partition("END\n")[0])
 
 
 def prompt():
     count, plain = 0, lambda text: re.sub("\033\\[[0-9;]*m|[\1\2]", "", text)
-    (before, letter, most), rng = bar(), random.Random(7)
+    before, letter, most = bar()
     room = lambda columns, points: min(most, max(4, int(columns * CELLS[points] / letter + 0.001) - before))
     with tempfile.TemporaryDirectory(prefix="riso-prompt.") as top:
         places, host = [], "%s@%s " % (pwd.getpwuid(os.getuid()).pw_name, socket.gethostname().partition(".")[0])
@@ -556,40 +540,40 @@ def prompt():
             write(top + "/state%d/risograph/target" % n, name and "IP=10.10.11.42\nNAME=%s\nCASE=%s/home/%s\nLEVEL=medium\n" % (name, top, case))
             # bash's \w keeps three folders.
             places += [(n, name, where, here, way or here, where == case and bool(name)) for where, here, way in (
-                ("", "~", ""), (case, "~/" + case, ""), (case + "/www", "~/%s/www" % case, ""), ("ctf", "~/ctf", ""), ("/../.." * 9, "/", ""),
-                (case + "/www/static/css", "~/%s/www/static/css" % case, "~/.../www/static/css"))]
-            os.makedirs(top + "/home/" + case + "/www/static/css")
-        found = desks()
-        for desk, (tree, _) in found.items():
-            write(top + "/desk-" + desk, json.dumps(tree))
-        write(top + "/bin/swaymsg", "#!/bin/sh\n[ \"$*\" = '-t get_tree' ] || exit 1\necho >> '%s/asks'\ncat '%s'/desk-$DESK\n" % (top, top), 0o755)
-        everywhere = [Ask(12, columns, lines, *place, status, ssh, "") for columns in (*range(4, 72, 3), 75, 90, 105, 121, 150, 185, 249) for lines in (1, 5, 13, 30, 59)
+                ("", "~", ""), (case, "~/" + case, ""), (case + "/exploits", "~/%s/exploits" % case, ""), ("ctf", "~/ctf", ""), ("/../.." * 9, "/", ""),
+                (case + "/www/static/css", "~/%s/www/static/css" % case, "~/.../www/static/css"), (case + "/" + ODD, "~/%s/%s" % (case, ODD), ""))]
+            for folder in ("exploits", "www/static/css", ODD):
+                os.makedirs(top + "/home/" + case + "/" + folder)
+        # A target without an address has no stamp that could name its folder.
+        write(top + "/state4/risograph/target", "CASE=%s/home/ctf/none\n" % top)
+        places += [(4, "", "ctf/none", "~/ctf/none", "~/ctf/none", False)]
+        everywhere = [Ask(12, columns, lines, *place, status, ssh) for columns in (*range(4, 72, 3), 12, 57, 75, 90, 105, 121, 150, 185, 249) for lines in (1, 5, 13, 30, 59)
                       for place in places for status, ssh in (("", ""), ("127", ""), ("", host))]
-        walk = [Ask(12, *rng.choice(((10, 1), (10, 5), (18, 8), (26, 5), (26, 13), (42, 19), (58, 13), (58, 30), (121, 30), (124, 35))), *rng.choice(places), "", "", rng.choice(list(found)))
-                for _ in range(500)]
+        # No prompt may depend on the one before: they come in any order.
+        random.Random(7).shuffle(everywhere)
         for shell in SHELLS:
-            for asked, more in ((everywhere, {}), ([a._replace(points=20) for a in everywhere], {}), (walk, {"SWAYSOCK": "none"})):
+            for asked in (everywhere, [a._replace(points=20) for a in everywhere]):
                 write(top + "/asks", "")
-                got, was, asks = prompts(shell, top, asked, PATH=top + "/bin:/usr/bin:/bin", **more), 999, 0
+                got = prompts(shell, top, asked)
                 count += len(got)
                 if len(got) != len(asked):
                     fail("%s: %d prompts, not %d" % (shell, len(got), len(asked)))
                 for a, (title, text) in zip(asked, got):
-                    counts = left(a.columns, a.lines, a.points)
-                    larger = counts > was
-                    asks += larger and bool(more)
-                    was = counts = was if larger and more and found[a.desk][1] else counts
-                    want = "%d %s" % (counts, fitted(a.name, a.way, a.own, a.status, counts, a.ssh))
-                    called = shortened(a.name, a.here, room(a.columns, a.points), "own" if a.own else "folder", room(counts, a.points))
-                    what = "%s at %d points, %d by %d, %s in %s%s" % (shell, a.points, a.columns, a.lines, a.name or "no box", a.here, a.desk and ", " + a.desk)
+                    counts = left(a.columns, a.lines, a.points) if a.own else a.columns
+                    want, called = fitted(a, counts, shell), shortened(a.name, a.here, room(a.columns, a.points), "own" if a.own else "folder", room(counts, a.points))
+                    what = "%s at %d points, %d by %d, %s in %s" % (shell, a.points, a.columns, a.lines, a.name or "no box", a.here)
                     if plain(text) != want:
                         fail("%s: a prompt is not |%s" % (what, want), plain(text))
+                    # Whatever counts for the box's own folder: elsewhere nothing is left out that the terminal has room for as it is.
+                    whole = "%s%s%s %s$ " % (a.ssh, a.name and " %s  " % a.name, a.way, a.status and "✗%s " % a.status)
+                    if not a.own and len(whole) + 4 <= a.columns and plain(text) != whole:
+                        fail("%s: a prompt leaves out what there is room for: |%s" % (what, whole), plain(text))
                     if title != called:
                         fail("%s: its title is not |%s" % (what, called), title)
                 with open(top + "/asks") as f:
-                    said = len(f.read())
-                if said != asks:
-                    fail("%s asks sway %d times in %d prompts, not the %d times its terminal has grown in sway" % (shell, said, len(asked), asks))
+                    said = f.read().split()
+                if said:
+                    fail("%s starts %d programs in %d prompts" % (shell, len(said), len(asked)), " ".join(said[:5]))
         write(top + "/config/foot/foot.ini", "[main]\nfont=JetBrains Mono:size=12\npad=16x12\n")
         # foot gives its terminal two sizes of its own before the desktop's. The first prompt is for the desktop's, however often the shell has
         # to ask for it, up to 16 times; in a terminal of any other size, as 66 columns of a 1440 screen, it asks once and waits for nothing.
@@ -609,7 +593,7 @@ cd '%s'; echo >> asks; read -r rows columns < sizes; [ $(wc -l < sizes) = 1 ] ||
                 out, count = typed(shell, top, first if sizes[0][0] else sizes[0], "exit\n", SWAYSOCK="none", XDG_STATE_HOME=top + "/state2", PATH=top + "/bin:/usr/bin:/bin"), count + 1
                 needed = min(15, next((n for n, size in enumerate(sizes) if size not in (first, OPENS[points])), 15))
                 lines, columns = sizes[min(needed, len(sizes) - 1)]
-                want = fitted("editorial", "~/ctf/editorial", True, "", left(columns or 80, lines or 24, points))
+                want = fitted(Ask(points, columns, lines, 2, "editorial", "", "", "~/ctf/editorial", True, "", ""), left(columns or 80, lines or 24, points), shell)
                 got = plain(re.sub("\033(\\][^\7]*\7|\\[[?0-9;]*[A-Zhl]|=|>)", "", out)).replace("\r", "\n")
                 what = "%s at %d points, sizes %s" % (shell, points, " ".join("%dx%d" % size[::-1] for size in sizes))
                 if not re.search("^" + re.escape(want), got, re.M):
@@ -633,11 +617,11 @@ def bar():
 
 
 def shortened(name, text, room, folder="", half=0):
-    """What a title should be: all of it, or as much as there is room for; a folder's as much as half of its window has room for, too."""
+    """What a title should be: all of it, or as much as there is room for; that of the box's own folder as much as half of its window has room for, too."""
     front = name and name + " · "
     if folder:
         ends = [text] + ["…" + text[n:] for n in range(1, len(text)) if text[n] == "/"]
-        for space in (half, room):
+        for space in (half, room) if folder == "own" else (room,):
             found = [front + end for end in ends if len(front + end) <= space and (end == text or space - len(front) > 8)]
             # Where the last folder's own name has no room, its end is shown.
             found += ["%s…%s" % (front, text[len(front) + 1 - space:])] if not found and space - len(front) > 8 else []
