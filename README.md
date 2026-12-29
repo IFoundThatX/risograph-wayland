@@ -59,9 +59,10 @@ its address, its name and how long you have been at it.
 - **Terminals.** foot in the site's palette. The prompt is one line, the box
   as a stamp in its difficulty's colour, the folder and `$`
   (` inkblot  ~/ctf/inkblot $`), and exports `RHOST`, `LHOST`, `TARGET` and
-  `CASE`. The title bar shows the box's name and the folder, or the command
-  while one runs; tmux passes that title on and gets a status bar to match.
-  `riso` and `flags` complete with Tab in bash and zsh.
+  `CASE`. In a small terminal the folder goes first and then the box, so that
+  it stays one line. The title bar shows the box's name and the folder, or the
+  command while one runs; tmux passes that title on and gets a status bar to
+  match. `riso` and `flags` complete with Tab in bash and zsh.
 
 ![Six screens in both themes: the target panel, the launcher, looks, the key sheet, the lock and the ROOT OWNED stamp](docs/panels.jpg)
 

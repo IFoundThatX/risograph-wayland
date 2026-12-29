@@ -8,6 +8,10 @@
 # failed command leaves ✗ and its status before the $; over SSH, user@host
 # comes first. No blank line between prompts.
 #
+# It stays one line in a small terminal, too. Where there is no room for the
+# whole way it shows the folder's own name, or none in the box's own folder,
+# and in the smallest ones the $ alone.
+#
 # Before every prompt it reads the target (`riso target`) and the VPN
 # address the desktop keeps up to date, and exports them for commands:
 #   RHOST   the box's address          TARGET  its name
@@ -84,25 +88,84 @@ if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ]; then
     unset _riso_c
 fi
 
+# The columns the prompt may count on, in _riso_w. A window that is wider than
+# high gives half of itself to the next one that opens, and what was drawn for
+# all of it would wrap in the half that is left, where bash draws its prompt a
+# second time below the first. So it is that half that counts, from the start.
+# A line is 2.2 times as high as a letter is wide; beside the text a window has
+# 36 px, above and below it 60, and the gap between two takes 16.
+# A window in fullscreen or in tabs goes back to a smaller place: there the room
+# still counts that it had at its last prompt (_riso_was) before it grew.
+_riso_room() {
+    local x=$((${COLUMNS:-80} * _riso_cell + 36))
+    _riso_w=${COLUMNS:-80}
+    [ $x -le $((${LINES:-24} * _riso_cell * 11 / 5 + 60)) ] || _riso_w=$(((x - 88) / 2 / _riso_cell))
+    if [ $_riso_w -gt "${_riso_was:=$_riso_w}" ] && _riso_lent; then _riso_w=$_riso_was; else _riso_was=$_riso_w; fi
+}
+
+# Does the window with the focus fill the screen, or stand in tabs or a stack?
+_riso_lent() {
+    [ -n "${SWAYSOCK:-}" ] && [ "$(command swaymsg -t get_tree 2>/dev/null | command jq '
+        def way: ., (.focus[0] as $id | (.nodes[]?, .floating_nodes[]?) | select(.id == $id) | way);
+        any(way; .layout == "tabbed" or .layout == "stacked" or (.type | endswith("con")) and .fullscreen_mode > 0)' 2>/dev/null)" = true ]
+}
+
+# What the prompt has room for, with four columns left to type in: the box
+# (_riso_b), and the whole way (_riso_d=way) or the folder's own name (name).
+# In the box's own folder that name is on the stamp already.
+_riso_fit() { # [columns the rest takes] [the way] [the folder's name]
+    local n=$((_riso_w - 4 - $1)) b=${_riso_ip:+${_riso_name:-$_riso_ip}}
+    _riso_b= _riso_d=
+    if [ -n "$b" ] && [ $((${#b} + 3)) -le $n ]; then
+        _riso_b=$b
+        n=$((n - ${#b} - 3))
+    fi
+    if [ $((${#2} + 1)) -le $n ]; then _riso_d=way
+    elif [ "$PWD" != "${CASE:-}" ] && [ $((${#3} + 1)) -le $n ]; then _riso_d=name; fi
+}
+
 # The terminal's title: the box, then the command or the folder. No longer than
 # sway's title bar has room for, or sway cuts it through a letter: one is 8 px
 # wide there, the dots take as much as 8 of them, and the bar keeps the
 # terminal's own margins. And no longer than 64 letters, as many as half of a
-# 1280 screen has room for: a window may be halved while its command runs. A
-# command loses its end, a folder the first ones on its way.
+# 1280 screen has room for. A command loses its end. A folder is to stay whole
+# in the half that the next window leaves (_riso_w), too, or the box alone in the
+# box's own folder; where that has no room for it, it is as long as it can be now.
 _riso_title() { # text [folder, if that is what it is]
-    local t=${1//[[:cntrl:]]/ } b=${_riso_name:+$_riso_name · }
-    local n=$((${COLUMNS:-80} * _riso_cell / 8 - 8))
-    [ $n -gt 8 ] || n=8
-    [ $n -le 64 ] || n=64
-    if [ -n "${2:-}" ] && [ $((${#b} + ${#t})) -gt $n ] && [ $((n - ${#b})) -gt 8 ]; then
-        t=${t:$((${#b} + ${#t} + 1 - n))}
-        case $t in */*) t=/${t#*/} ;; esac
-        t=…$t
+    local t=${1//[[:cntrl:]]/ } n
+    _riso_letters "${COLUMNS:-80}"
+    n=$_riso_n
+    if [ -n "${2:-}" ]; then
+        _riso_letters $_riso_w
+        if _riso_way $_riso_n "$t"; then t=$_riso_t
+        elif [ "$PWD" = "${CASE:-}" ] && [ -n "$_riso_name" ] && [ ${#_riso_name} -le $_riso_n ]; then t=$_riso_name
+        elif _riso_way $n "$t"; then t=$_riso_t
+        else t=${_riso_name:-$t}; fi
+    else
+        t=${_riso_name:+$_riso_name · }$t
     fi
-    t=$b$t
     [ ${#t} -le $n ] || t=${t:0:$((n - 1))}…
     printf '\033]2;%s\007' "$t"
+}
+
+# How many letters a title may have over so many columns, in _riso_n.
+_riso_letters() { # columns
+    _riso_n=$(($1 * _riso_cell / 8 - 8))
+    [ $_riso_n -gt 4 ] || _riso_n=4
+    [ $_riso_n -le 64 ] || _riso_n=64
+}
+
+# The title of a folder in that many letters, in _riso_t: the box and the whole
+# way, or the last folders of it after a … where they have more than 8 letters.
+_riso_way() { # letters way
+    local b=${_riso_name:+$_riso_name · }
+    local r=$(($1 - ${#b}))
+    _riso_t=$b$2
+    [ ${#2} -gt $r ] || return 0
+    [ $r -gt 8 ] || return 1
+    _riso_t=${2:$((${#2} + 1 - r))}
+    case $_riso_t in */*) _riso_t=/${_riso_t#*/} ;; esac
+    _riso_t=$b…$_riso_t
 }
 
 # The boxes there are: the folders in the CASES setting.
@@ -176,12 +239,7 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         local st=$?
         _riso_load
         [ "${RISO_PROMPT:-on}" = off ] && return 0
-        local p=
-        [ -n "${SSH_TTY:-}" ] && p='%F{8}%n@%m%f '
-        if [ -n "$_riso_ip" ]; then
-            _riso_level_colour
-            p="$p%{"$'\e[1;'"${_riso_s}m%} ${_riso_name:-$_riso_ip} %{"$'\e[0m'"%} "
-        fi
+        local p= n=2 way
         # The folder as bash's \w shows it with PROMPT_DIRTRIM=3: deeper than
         # three parts after ~/ (or /), the last three, when what goes is
         # longer than the "..." that replaces it. The text itself comes from
@@ -191,12 +249,25 @@ if [ -n "${ZSH_VERSION:-}" ]; then
         cut=${rest%/*/*/*}
         _riso_bytes "$cut"
         if [ "$cut" != "$rest" ] && (( _riso_n > 3 )); then
-            case $here in '~/'*) p="$p%B~/.../%3~%b" ;; *) p="$p%B.../%3~%b" ;; esac
+            case $here in '~/'*) way='~/.../%3~' ;; *) way='.../%3~' ;; esac
         else
-            p="$p%B%~%b"
+            way='%~'
         fi
-        (( st != 0 )) && p="$p %F{1}✗$st%f"
-        if (( EUID == 0 )); then p="$p %B%F{1}#%f%b "; else p="$p %B%F{3}\$%f%b "; fi
+        if [ -n "${SSH_TTY:-}" ]; then
+            p='%F{8}%n@%m%f '
+            rest=${(%):-%n@%m}
+            n=$((n + ${#rest} + 1))
+        fi
+        (( st == 0 )) || n=$((n + ${#st} + 2))
+        _riso_room
+        _riso_fit $n "${(%)way}" "${(%):-%1~}"
+        if [ -n "$_riso_b" ]; then
+            _riso_level_colour
+            p="$p%{"$'\e[1;'"${_riso_s}m%} $_riso_b %{"$'\e[0m'"%} "
+        fi
+        case $_riso_d in way) p="$p%B$way%b " ;; name) p="$p%B%1~%b " ;; esac
+        (( st == 0 )) || p="$p%F{1}✗$st%f "
+        if (( EUID == 0 )); then p="$p%B%F{1}#%f%b "; else p="$p%B%F{3}\$%f%b "; fi
         PROMPT=$p
         RPROMPT=
         _riso_title "$here" folder
@@ -231,19 +302,25 @@ else
         local status_=${_riso_st:-0}
         _riso_load
         if [ "${RISO_PROMPT:-on}" != off ]; then
-            local b='\[\e[1m\]' x='\[\e[0m\]' p=
-            [ -n "${SSH_TTY:-}" ] && p="\[\e[90m\]\u@\h$x "
-            if [ -n "$_riso_ip" ]; then
-                _riso_level_colour
-                p="$p$b\[\e[${_riso_s}m\] ${_riso_name:-$_riso_ip} $x "
-            fi
-            p="$p$b\w$x"
-            [ "$status_" != 0 ] && p="$p \[\e[31m\]✗$status_$x"
-            if [ "${EUID:-1}" = 0 ]; then p="$p $b\[\e[31m\]#$x "
-            else p="$p $b\[\e[33m\]\\\$$x "; fi
-            PS1=$p
-            local here=$PWD
+            local b='\[\e[1m\]' x='\[\e[0m\]' p= n=2 here=$PWD way='\w' name='\W' host='\u@\h '
             case $PWD in "$HOME") here='~' ;; "$HOME"/*) here="~${PWD#"$HOME"}" ;; esac
+            if [ -n "${SSH_TTY:-}" ]; then
+                p="\[\e[90m\]\u@\h$x "
+                host=${host@P}
+                n=$((n + ${#host}))
+            fi
+            [ "$status_" = 0 ] || n=$((n + ${#status_} + 2))
+            _riso_room
+            _riso_fit $n "${way@P}" "${name@P}"
+            if [ -n "$_riso_b" ]; then
+                _riso_level_colour
+                p="$p$b\[\e[${_riso_s}m\] $_riso_b $x "
+            fi
+            case $_riso_d in way) p="$p$b\w$x " ;; name) p="$p$b\W$x " ;; esac
+            [ "$status_" = 0 ] || p="$p\[\e[31m\]✗$status_$x "
+            if [ "${EUID:-1}" = 0 ]; then p="$p$b\[\e[31m\]#$x "
+            else p="$p$b\[\e[33m\]\\\$$x "; fi
+            PS1=$p
             _riso_title "$here" folder
         fi
         return $status_
@@ -306,4 +383,22 @@ else
     complete -F _riso_complete riso 2>/dev/null
     # A file or a folder, too: when no box or word goes on like that.
     complete -o default -F _riso_complete flags 2>/dev/null
+fi
+
+# foot starts the shell before its window has a place: for some milliseconds
+# the terminal is 80 by 24, then as large as the 700 by 500 px foot opens with,
+# where 476 px of lines fit, each 2.2 to 2.5 times as high as a letter is wide.
+# The first prompt waits here for the true size, a third of a second at most.
+if [ -n "${SWAYSOCK:-}" ] && [ "${RISO_PROMPT:-on}" != off ]; then
+    _riso_n=0
+    while _riso_c=$(stty size 2>/dev/null) && [ $_riso_n -lt 15 ]; do
+        if [ "$_riso_c" != "24 80" ]; then
+            [ "${_riso_c#* }" = $((668 / _riso_cell)) ] || break
+            [ $((${_riso_c% *} * _riso_cell * 11 / 5)) -le 476 ] || break
+            [ $(((${_riso_c% *} + 1) * _riso_cell * 5 / 2)) -gt 476 ] || break
+        fi
+        sleep 0.02
+        _riso_n=$((_riso_n + 1))
+    done
+    unset _riso_n _riso_c
 fi
