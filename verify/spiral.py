@@ -1323,13 +1323,13 @@ def kept(number):
             desk.press("super shift c")
             time.sleep(0.03)
             same("a change of theme", see(), before)
-        with open(desk.pid_file) as file:
-            sleeper = int(file.read())
+        if not desk.helper:
+            raise Wrong("no riso-spiral runs here that could come late")
         desk.focus(f"w{count}")
         desk.rest()
-        os.kill(sleeper, signal.SIGSTOP)
+        desk.helper.send_signal(signal.SIGSTOP)
         desk.press("super shift c", "super w")
-        os.kill(sleeper, signal.SIGCONT)
+        desk.helper.send_signal(signal.SIGCONT)
         if count > 1:
             names_now = " ".join(leaf["app_id"] for leaf in leaves(desk.at(desk.rest())[0]))
             if see()[0] != f"T({names_now})" or sorted(names_now.split()) != sorted(spiral[2]):
