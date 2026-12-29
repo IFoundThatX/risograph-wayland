@@ -2168,7 +2168,10 @@ LATE = [(place, *scene) for place in ("gather", "run", "look") for scene in (
     ("gather", "w", "close w2", "T(w1 w3)", "H(w1 w3)"),
     ("gather", "s", "close w1", "S(w2 w3)", "V(w2 w3)"),
     ("gather", "e", "close w2", "H(w1 w3)"),
-    ("gather", "e", "close w1", "V(w2 w3)")]
+    ("gather", "e", "close w1", "V(w2 w3)"),
+    # You are on a dialog then, and the keys are not for that one.
+    ("run", "w", "dialog", "H(w1 V(w2 w3))"),
+    ("run", "e", "dialog", "T(w1 w2 w3)")]
 
 
 def late(number):
@@ -2191,8 +2194,8 @@ def late(number):
         open(gate, "w").close()
         desk.press("super " + key)
         desk.until(lambda: os.path.exists(gate + ".here"), f"SUPER {key} is at the gate")
-        if what == "open":
-            desk.there(names(desk.tree()) | {desk.new().name})
+        if what in ("open", "dialog"):
+            desk.there(names(desk.tree()) | {desk.new(title=DIALOG if what == "dialog" else None).name})
         else:
             desk.shut(what.split()[1])
         os.remove(gate + ".here")
