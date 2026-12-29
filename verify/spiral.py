@@ -58,18 +58,53 @@ BELOW, BESIDE = "_spiral_below", "_spiral_beside"
 DIALOG = "Open File"        # a title that a rule of base.conf lets float
 
 
-OPEN = []       # the desks of this process
+FOLDERS = []    # those of this process
+
+
+def started():
+    """What this process has started, and what that has started: its children,
+    also one that no desk knows yet, and all that have a folder of it."""
+    found = []
+    for path in glob.glob("/proc/[0-9]*"):
+        try:
+            with open(path + "/stat", errors="replace") as file:
+                ours = int(file.read().rsplit(")", 1)[1].split()[1]) == os.getpid()
+            if not ours:
+                with open(path + "/environ", "rb") as file:
+                    env = file.read()
+                ours = any(folder.encode() in env for folder in FOLDERS)
+        except OSError:
+            continue            # somebody else's, or gone by now
+        if ours:
+            found.append(int(path[6:]))
+    return found
 
 
 def not_alone():
-    """For a process of the check: when that is killed, this one closes what
-    it has open and ends too."""
+    """For a process of the check: when that is killed, at Ctrl+C or when the
+    terminal closes, this one ends what it has started, takes its folders away
+    and ends too."""
+    signs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
     def end(*_):
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)       # it may come twice
-        for desk in OPEN[:]:
-            desk.close()
+        for sign in signs:
+            signal.signal(sign, signal.SIG_IGN)     # another one may follow
+        for _ in range(50):
+            left = started()
+            for process in left:
+                try:
+                    os.kill(process, signal.SIGKILL)
+                    os.waitpid(process, 0)
+                except OSError:
+                    pass        # gone by now, or no child to wait for
+            if not left:
+                break
+        for folder in FOLDERS:
+            shutil.rmtree(folder, ignore_errors=True)
         os._exit(1)
-    signal.signal(signal.SIGTERM, end)
+    for sign in signs:
+        if signal.getsignal(sign) != signal.SIG_IGN:        # as with nohup
+            signal.signal(sign, end)
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)      # PR_SET_PDEATHSIG
 
 
@@ -468,7 +503,7 @@ class Desk:
 
     def __init__(self, size=(1280, 800), helper=HELPER, native=False, wait=200):
         self.dir, self.helper, self.sway = tempfile.mkdtemp(prefix="spiral."), None, None
-        OPEN.append(self)
+        FOLDERS.append(self.dir)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.dir, "XDG_RUNTIME_DIR": self.dir, "LANG": "C.UTF-8",
                     "XDG_CONFIG_HOME": self.dir + "/config", "XDG_DATA_HOME": self.dir + "/data",
                     "XDG_STATE_HOME": self.dir + "/state", "XDG_CACHE_HOME": self.dir + "/cache",
@@ -522,9 +557,8 @@ class Desk:
         self.windows, self.seen, self.came, self.count = {}, [], [], 0
 
     def close(self):
-        if self not in OPEN:
+        if self.dir not in FOLDERS:
             return
-        OPEN.remove(self)
         for process in (self.helper, self.sway):
             if process and process.poll() is None:
                 process.terminate()
@@ -534,6 +568,7 @@ class Desk:
                     process.kill()
                     process.wait()
         shutil.rmtree(self.dir, ignore_errors=True)
+        FOLDERS.remove(self.dir)
 
     def __enter__(self):
         return self
@@ -2302,6 +2337,7 @@ def stand_in(tree, event):
     crashed does: its socket stays behind. sway 1.10 says at times that no
     workspace has the focus: riso-spiral goes on, and ends without a word."""
     with tempfile.TemporaryDirectory(prefix="spiral.") as folder, socket.socket(socket.AF_UNIX) as door:
+        FOLDERS.append(folder)
         door.bind(folder + "/sway")
         door.listen()
         door.settimeout(PATIENCE)
@@ -2441,6 +2477,7 @@ def given_up(python):
     again."""
     shell = shutil.which(os.environ.get("RISO_SH", "sh"))
     with Desk(helper=None) as desk, tempfile.TemporaryDirectory(prefix="spiral.") as home:
+        FOLDERS.append(home)
         os.mkdir(home + "/bin")
         shutil.copy(REPO + "/bin/riso", home + "/riso")
         with open(home + "/riso-spiral", "w") as file:

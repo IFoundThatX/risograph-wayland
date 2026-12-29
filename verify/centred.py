@@ -34,7 +34,7 @@ messages, a notice and the lock (verify/scene.qml) in a home made for it, withou
 a screen, in both themes. The pictures are measured by the ink that is seen. A
 lock is a session's own: what it shows is drawn on a plain rectangle here. Needs
 qs (Quickshell). Standard library only."""
-import collections, json, math, os, re, shutil, subprocess, sys, tempfile, types
+import collections, json, math, os, re, shutil, signal, subprocess, sys, tempfile, types
 from multiprocessing import Pool
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -57,9 +57,9 @@ def fail(part, where, what):
     faults.append((part, "%s: %s" % (where, what)))
 
 
-def draw(theme, out):
+def draw(theme, out, inside):
     """The scene in one theme: a picture and a list for each step. Or live, going from state to state."""
-    with tempfile.TemporaryDirectory(prefix="riso-scene.") as top:
+    with tempfile.TemporaryDirectory(prefix="scene.", dir=inside) as top:
         home, data, run, stubs = (os.path.join(top, d) for d in ("home", "home/.local/share", "run", "bin"))
         kept = os.path.join(data, "risograph")
         for d in (kept + "/sway", kept + "/bin", data + "/fonts", data + "/applications", home + "/.config", home + "/.local/state", stubs):
@@ -750,8 +750,8 @@ def wired():
 
 
 def look(job):
-    theme, out = job
-    draw(theme, out)
+    theme, out, inside = job
+    draw(theme, out, inside)
     if theme == "live":
         live(out)
         return faults, counts
@@ -837,10 +837,13 @@ def main():
         print("skipped: there is no Quickshell (qs) here to draw with")
         return 3
     wanted, keep = [a for a in sys.argv[1:] if a in PARTS] or list(PARTS), [a for a in sys.argv[1:] if a not in PARTS]
+    # A terminal that closes is a Ctrl+C here: this folder goes, and all of it.
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:       # not with nohup
+        signal.signal(signal.SIGHUP, signal.default_int_handler)
     with tempfile.TemporaryDirectory(prefix="riso-centred.") as top:
         jobs = ["dark", "light"] + ["live"] * bool({"lines", "sharp", "whole", "still"} & set(wanted))
-        folders = [(theme, os.path.join(keep[0] if keep else top, theme)) for theme in jobs]
-        for _, folder in folders:
+        folders = [(theme, os.path.join(keep[0] if keep else top, theme), top) for theme in jobs]
+        for _, folder, _ in folders:
             os.makedirs(folder, exist_ok=True)
         with Pool(3) as pool:
             for wrong, seen_there in pool.map(look, folders):
